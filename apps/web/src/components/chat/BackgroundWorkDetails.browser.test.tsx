@@ -143,6 +143,7 @@ it("offers to open a subagent running in a linked environment", async () => {
     <ThreadNow
       attention={null}
       syncPhase={null}
+      tasks={null}
       goal={null}
       work={backgroundWorkNowItem({
         environmentId: EnvironmentId.make("mac"),
