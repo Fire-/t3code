@@ -19,6 +19,7 @@ import {
   type DroidToolItemFields,
 } from "./events.ts";
 import { visibleDroidMessage } from "./history.ts";
+import { splitThoughtSections } from "./thoughtSections.ts";
 import {
   droidMessageText,
   droidTaskCompletionOf,
@@ -275,12 +276,17 @@ export function droidTranscriptEntries(
     for (const block of blocksOf(record)) {
       const text = thinkingText(block);
       if (text === undefined) continue;
-      order.push({
-        type: "activity",
-        startedAt: at,
-        completedAt: at,
-        activity: { kind: "reasoning", text },
-      });
+      // One bold-header section per activity, matching what the live stream shows; a section
+      // that is only the blank preamble before the first header shows no empty row.
+      for (const section of splitThoughtSections(text)) {
+        if (section.trim() === "") continue;
+        order.push({
+          type: "activity",
+          startedAt: at,
+          completedAt: at,
+          activity: { kind: "reasoning", text: section },
+        });
+      }
     }
     const message = droidTranscriptMessage(record);
     if (message !== null) order.push({ type: "message", ...message, timestamp: at });

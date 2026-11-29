@@ -46,6 +46,7 @@ import {
   subtractDroidCounts,
 } from "./protocol.ts";
 import { DROID_REASONING_EFFORT_OPTION_ID } from "./sessionSettings.ts";
+import { thoughtSectionBounds } from "./thoughtSections.ts";
 
 export const DROID_DRIVER = ProviderDriverKind.make("droid");
 
@@ -113,6 +114,15 @@ interface StreamBlock {
   readonly droidMessageId: string;
   readonly text: string;
   readonly surface: StreamSurface | undefined;
+  readonly completed: boolean;
+  /** For a thinking block: the sections after the first, each its own reasoning item. */
+  readonly tailSections: ReadonlyArray<ThoughtSection> | undefined;
+}
+
+/** One section of a thinking block beyond the first; the block itself is section 0. */
+interface ThoughtSection {
+  readonly nativeItemId: string;
+  readonly surface: StreamSurface;
   readonly completed: boolean;
 }
 
@@ -326,12 +336,51 @@ function newBlock(
     text: "",
     surface: undefined,
     completed: false,
+    tailSections: undefined,
   };
 }
 
-function blockEvents(
+/**
+ * The events for one reasoning item: a section of a thinking block, or an unsplit block as
+ * section 0. `phase` follows the same shape as `textBlockEvents`.
+ */
+function reasoningEvents(
   ctx: DroidEventContext,
-  block: StreamBlock,
+  nativeItemId: string,
+  surface: StreamSurface,
+  text: string,
+  now: DateTime.Utc,
+  phase: "first" | "update" | "final",
+): ReadonlyArray<ProviderAdapterV2Event> {
+  const streaming = phase !== "final";
+  const status = streaming ? "running" : "completed";
+  const completedAt = streaming ? null : now;
+  const base = itemBase(ctx, nativeItemId, surface.ordinal, surface.startedAt, now);
+  const node =
+    phase === "update"
+      ? []
+      : [nodeEvent(ctx, nativeItemId, "reasoning", status, surface.startedAt, completedAt)];
+  return [
+    ...node,
+    {
+      type: "turn_item.updated",
+      driver: DROID_DRIVER,
+      turnItem: {
+        ...base,
+        status,
+        title: null,
+        completedAt,
+        type: "reasoning",
+        text,
+        streaming,
+      },
+    },
+  ];
+}
+
+function textBlockEvents(
+  ctx: DroidEventContext,
+  block: { readonly nativeItemId: string; readonly text: string },
   surface: StreamSurface,
   now: DateTime.Utc,
   phase: "first" | "update" | "final",
@@ -347,30 +396,12 @@ function blockEvents(
           nodeEvent(
             ctx,
             block.nativeItemId,
-            block.kind === "text" ? "assistant_message" : "reasoning",
+            "assistant_message",
             status,
             surface.startedAt,
             completedAt,
           ),
         ];
-  if (block.kind === "thinking") {
-    return [
-      ...node,
-      {
-        type: "turn_item.updated",
-        driver: DROID_DRIVER,
-        turnItem: {
-          ...base,
-          status,
-          title: null,
-          completedAt,
-          type: "reasoning",
-          text: block.text,
-          streaming,
-        },
-      },
-    ];
-  }
   const messageId = ctx.derive.messageFromProviderItem({
     driver: DROID_DRIVER,
     nativeItemId: block.nativeItemId,
@@ -412,19 +443,47 @@ function blockEvents(
   ];
 }
 
+/** Later sections of a thinking block get item ids derived from the block's own. */
+const sectionNativeItemId = (block: StreamBlock, index: number): string =>
+  index === 0 ? block.nativeItemId : `${block.nativeItemId}:section:${index}`;
+
+/** A thinking block's text, split into the sections streaming has committed so far. */
+interface ThinkingText {
+  readonly text: string;
+  readonly starts: ReadonlyArray<number>;
+  readonly committedEnd: number;
+}
+
+const thinkingTextOf = (block: StreamBlock, final: boolean): ThinkingText => {
+  const bounds = thoughtSectionBounds(block.text, final);
+  return { text: block.text, starts: bounds.starts, committedEnd: bounds.committedEnd };
+};
+
+const thinkingSectionText = (sections: ThinkingText, index: number): string =>
+  sections.text.slice(
+    sections.starts[index] ?? 0,
+    sections.starts[index + 1] ?? sections.committedEnd,
+  );
+
+const withTailSurface = (block: StreamBlock, tail: number, surface: StreamSurface): StreamBlock => {
+  const tails = [...(block.tailSections ?? [])];
+  const current = tails[tail];
+  if (current !== undefined) tails[tail] = { ...current, surface };
+  return { ...block, tailSections: tails };
+};
+
 function mapTextDelta(
   state: DroidMapperState,
   ctx: DroidEventContext,
   notification: DroidNotification,
-  kind: StreamBlock["kind"],
   now: DateTime.Utc,
 ): DroidMapResult {
   const location = blockLocation(notification);
   const delta = asString(notification["textDelta"]);
   if (location === undefined || delta === undefined || delta.length === 0) return unchanged(state);
-  const key = blockKey(kind, location.messageId, location.blockIndex);
+  const key = blockKey("text", location.messageId, location.blockIndex);
   const current =
-    state.blocks.get(key) ?? newBlock(state, ctx, kind, location.messageId, location.blockIndex);
+    state.blocks.get(key) ?? newBlock(state, ctx, "text", location.messageId, location.blockIndex);
   if (current.completed) return unchanged(state);
   const block: StreamBlock = { ...current, text: current.text + delta };
 
@@ -448,7 +507,7 @@ function mapTextDelta(
         nextItemOrdinal: state.nextItemOrdinal + 1,
         blocks: withEntry(state.blocks, key, surfaced),
       },
-      events: blockEvents(ctx, surfaced, surface, now, "first"),
+      events: textBlockEvents(ctx, surfaced, surface, now, "first"),
     };
   }
 
@@ -463,19 +522,227 @@ function mapTextDelta(
   const emitted = { ...block, surface };
   return {
     state: { ...state, blocks: withEntry(state.blocks, key, emitted) },
-    events: blockEvents(ctx, emitted, surface, now, "update"),
+    events: textBlockEvents(ctx, emitted, surface, now, "update"),
   };
+}
+
+/**
+ * Thinking streams as one reasoning item per bold-header section; the block itself is section
+ * 0. A trailing line that could still turn out to be the next section's header is held back
+ * until the line completes, so header text never leaks into the previous section.
+ */
+function mapThinkingDelta(
+  state: DroidMapperState,
+  ctx: DroidEventContext,
+  notification: DroidNotification,
+  now: DateTime.Utc,
+): DroidMapResult {
+  const location = blockLocation(notification);
+  const delta = asString(notification["textDelta"]);
+  if (location === undefined || delta === undefined || delta.length === 0) return unchanged(state);
+  const key = blockKey("thinking", location.messageId, location.blockIndex);
+  const current =
+    state.blocks.get(key) ??
+    newBlock(state, ctx, "thinking", location.messageId, location.blockIndex);
+  if (current.completed) return unchanged(state);
+  const block: StreamBlock = { ...current, text: current.text + delta };
+  const sections = thinkingTextOf(block, false);
+  const events: Array<ProviderAdapterV2Event> = [];
+  let nextItemOrdinal = state.nextItemOrdinal;
+  const tails: Array<ThoughtSection> = [...(block.tailSections ?? [])];
+
+  // Sections that began with this delta: the previous one is done, the new one starts.
+  for (let index = tails.length + 1; index < sections.starts.length; index += 1) {
+    if (index === 1) {
+      if (block.surface !== undefined) {
+        events.push(
+          ...reasoningEvents(
+            ctx,
+            block.nativeItemId,
+            block.surface,
+            thinkingSectionText(sections, 0),
+            now,
+            "final",
+          ),
+        );
+      }
+    } else {
+      const previous = tails[index - 2];
+      if (previous !== undefined && !previous.completed) {
+        events.push(
+          ...reasoningEvents(
+            ctx,
+            previous.nativeItemId,
+            previous.surface,
+            thinkingSectionText(sections, index - 1),
+            now,
+            "final",
+          ),
+        );
+        tails[index - 2] = { ...previous, completed: true };
+      }
+    }
+    const nativeItemId = sectionNativeItemId(block, index);
+    const surface: StreamSurface = {
+      ordinal: nextItemOrdinal,
+      startedAt: now,
+      lastEmittedAt: now,
+      pending: false,
+    };
+    nextItemOrdinal += 1;
+    events.push(
+      ...reasoningEvents(
+        ctx,
+        nativeItemId,
+        surface,
+        thinkingSectionText(sections, index),
+        now,
+        "first",
+      ),
+    );
+    tails.push({ nativeItemId, surface, completed: false });
+  }
+
+  const index = sections.starts.length - 1;
+  const text = thinkingSectionText(sections, index);
+  const stored = (updated: StreamBlock): DroidMapResult => ({
+    state: { ...state, nextItemOrdinal, blocks: withEntry(state.blocks, key, updated) },
+    events,
+  });
+  // A section that is all whitespace stays hidden until real text arrives, as text blocks do.
+  if (block.surface === undefined && index === 0 && text.trim().length === 0) {
+    return stored({ ...block, tailSections: tails });
+  }
+  // The section that began with this delta already announced itself above.
+  if (tails.length > (block.tailSections ?? []).length) {
+    return stored({ ...block, tailSections: tails });
+  }
+
+  const surface = index === 0 ? block.surface : tails[index - 1]?.surface;
+  if (surface === undefined) {
+    const first: StreamSurface = {
+      ordinal: nextItemOrdinal,
+      startedAt: now,
+      lastEmittedAt: now,
+      pending: false,
+    };
+    nextItemOrdinal += 1;
+    events.push(...reasoningEvents(ctx, block.nativeItemId, first, text, now, "first"));
+    return stored({ ...block, surface: first, tailSections: tails });
+  }
+
+  const flushMs = ctx.streamFlushMs ?? 0;
+  const sinceLast = DateTime.toEpochMillis(now) - DateTime.toEpochMillis(surface.lastEmittedAt);
+  if (flushMs > 0 && sinceLast < flushMs) {
+    const pending = { ...surface, pending: true };
+    return stored(
+      index === 0
+        ? { ...block, surface: pending, tailSections: tails }
+        : withTailSurface({ ...block, tailSections: tails }, index - 1, pending),
+    );
+  }
+  const emitted = { ...surface, lastEmittedAt: now, pending: false };
+  events.push(
+    ...reasoningEvents(ctx, sectionNativeItemId(block, index), emitted, text, now, "update"),
+  );
+  return stored(
+    index === 0
+      ? { ...block, surface: emitted, tailSections: tails }
+      : withTailSurface({ ...block, tailSections: tails }, index - 1, emitted),
+  );
 }
 
 function completeBlock(
   ctx: DroidEventContext,
   block: StreamBlock,
   now: DateTime.Utc,
-): { readonly block: StreamBlock; readonly events: ReadonlyArray<ProviderAdapterV2Event> } {
-  if (block.surface === undefined || block.completed) return { block, events: [] };
+  nextItemOrdinal: number,
+): {
+  readonly block: StreamBlock;
+  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly nextItemOrdinal: number;
+} {
+  if (block.kind === "thinking") return completeThinkingBlock(ctx, block, now, nextItemOrdinal);
+  if (block.surface === undefined || block.completed) {
+    return { block, events: [], nextItemOrdinal };
+  }
   return {
     block: { ...block, completed: true, surface: { ...block.surface, pending: false } },
-    events: blockEvents(ctx, block, block.surface, now, "final"),
+    events: textBlockEvents(ctx, block, block.surface, now, "final"),
+    nextItemOrdinal,
+  };
+}
+
+/**
+ * A thinking block completes as one reasoning item per section. Every item's final text equals
+ * the block's full split: sections that streamed show their final text, and one that appears
+ * only now — a header held back until the end — is shown completed straight away. A block
+ * that never surfaced anything stays open, as before.
+ */
+function completeThinkingBlock(
+  ctx: DroidEventContext,
+  block: StreamBlock,
+  now: DateTime.Utc,
+  nextItemOrdinal: number,
+): {
+  readonly block: StreamBlock;
+  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly nextItemOrdinal: number;
+} {
+  if (block.completed) return { block, events: [], nextItemOrdinal };
+  const sections = thinkingTextOf(block, true);
+  const existingTails = block.tailSections ?? [];
+  if (block.surface === undefined && existingTails.length === 0 && block.text.trim() === "") {
+    return { block, events: [], nextItemOrdinal };
+  }
+  const events: Array<ProviderAdapterV2Event> = [];
+  const tails: Array<ThoughtSection> = [...existingTails];
+  let surface = block.surface;
+
+  // Section 0 was finalized when the first tail section started, or never surfaced at all.
+  if (existingTails.length === 0) {
+    const text = thinkingSectionText(sections, 0);
+    if (text.trim().length > 0 || surface !== undefined) {
+      if (surface === undefined) {
+        surface = {
+          ordinal: nextItemOrdinal,
+          startedAt: now,
+          lastEmittedAt: now,
+          pending: false,
+        };
+        nextItemOrdinal += 1;
+      } else {
+        surface = { ...surface, pending: false };
+      }
+      events.push(...reasoningEvents(ctx, block.nativeItemId, surface, text, now, "final"));
+    }
+  }
+  for (let index = 1; index < sections.starts.length; index += 1) {
+    const text = thinkingSectionText(sections, index);
+    const nativeItemId = sectionNativeItemId(block, index);
+    const existing = tails[index - 1];
+    if (existing === undefined) {
+      // Only a header held back until the end can open a section here.
+      const created: StreamSurface = {
+        ordinal: nextItemOrdinal,
+        startedAt: now,
+        lastEmittedAt: now,
+        pending: false,
+      };
+      nextItemOrdinal += 1;
+      events.push(...reasoningEvents(ctx, nativeItemId, created, text, now, "final"));
+      tails.push({ nativeItemId, surface: created, completed: true });
+      continue;
+    }
+    if (existing.completed) continue;
+    const settled = { ...existing.surface, pending: false };
+    events.push(...reasoningEvents(ctx, existing.nativeItemId, settled, text, now, "final"));
+    tails[index - 1] = { ...existing, surface: settled, completed: true };
+  }
+  return {
+    block: { ...block, surface, tailSections: tails, completed: true },
+    events,
+    nextItemOrdinal,
   };
 }
 
@@ -491,12 +758,14 @@ function mapTextComplete(
   const key = blockKey(kind, location.messageId, location.blockIndex);
   const block = state.blocks.get(key);
   // A block that never surfaced stays open: the committed assistant message may still carry text.
-  if (block === undefined || block.surface === undefined || block.completed) {
-    return unchanged(state);
-  }
-  const completed = completeBlock(ctx, block, now);
+  if (block === undefined || block.completed) return unchanged(state);
+  const completed = completeBlock(ctx, block, now, state.nextItemOrdinal);
   return {
-    state: { ...state, blocks: withEntry(state.blocks, key, completed.block) },
+    state: {
+      ...state,
+      nextItemOrdinal: completed.nextItemOrdinal,
+      blocks: withEntry(state.blocks, key, completed.block),
+    },
     events: completed.events,
   };
 }
@@ -511,15 +780,19 @@ function mapRetraction(
   if (messageId === undefined) return unchanged(state);
   const events: Array<ProviderAdapterV2Event> = [];
   const blocks = new Map(state.blocks);
+  let nextItemOrdinal = state.nextItemOrdinal;
   for (const [key, block] of state.blocks) {
     if (block.droidMessageId !== messageId) continue;
-    events.push(...completeBlock(ctx, block, now).events);
+    const completed = completeBlock(ctx, block, now, nextItemOrdinal);
+    events.push(...completed.events);
+    nextItemOrdinal = completed.nextItemOrdinal;
     blocks.delete(key);
   }
   return {
     state: {
       ...state,
       blocks,
+      nextItemOrdinal,
       generations: withEntry(
         state.generations,
         messageId,
@@ -671,10 +944,17 @@ function mapCreateMessage(
     const key = blockKey(kind, messageId, blockIndex);
     const existing = next.blocks.get(key);
     if (existing?.completed) return;
-    if (existing?.surface !== undefined) {
-      const completed = completeBlock(ctx, existing, now);
+    if (
+      existing !== undefined &&
+      (existing.surface !== undefined || existing.tailSections !== undefined)
+    ) {
+      const completed = completeBlock(ctx, existing, now, next.nextItemOrdinal);
       events.push(...completed.events);
-      next = { ...next, blocks: withEntry(next.blocks, key, completed.block) };
+      next = {
+        ...next,
+        nextItemOrdinal: completed.nextItemOrdinal,
+        blocks: withEntry(next.blocks, key, completed.block),
+      };
       return;
     }
     const text = kind === "text" ? asTrimmed(entry["text"]) : undefined;
@@ -687,7 +967,7 @@ function mapCreateMessage(
       pending: false,
     };
     const completed: StreamBlock = { ...base, text, surface, completed: true };
-    events.push(...blockEvents(ctx, completed, surface, now, "final"));
+    events.push(...textBlockEvents(ctx, completed, surface, now, "final"));
     next = {
       ...next,
       nextItemOrdinal: next.nextItemOrdinal + 1,
@@ -706,9 +986,46 @@ export function flushDroidStreams(
   const events: Array<ProviderAdapterV2Event> = [];
   const blocks = new Map(state.blocks);
   for (const [key, block] of state.blocks) {
-    if (block.surface === undefined || !block.surface.pending || block.completed) continue;
+    if (block.completed) continue;
+    if (block.kind === "thinking") {
+      const sections = thinkingTextOf(block, false);
+      const tails = block.tailSections ?? [];
+      let flushed = block;
+      if (tails.length === 0 && block.surface?.pending) {
+        const surface = { ...block.surface, lastEmittedAt: now, pending: false };
+        events.push(
+          ...reasoningEvents(
+            ctx,
+            block.nativeItemId,
+            surface,
+            thinkingSectionText(sections, 0),
+            now,
+            "update",
+          ),
+        );
+        flushed = { ...flushed, surface };
+      }
+      tails.forEach((tail, tailIndex) => {
+        if (tail.completed || !tail.surface.pending) return;
+        const surface = { ...tail.surface, lastEmittedAt: now, pending: false };
+        events.push(
+          ...reasoningEvents(
+            ctx,
+            tail.nativeItemId,
+            surface,
+            thinkingSectionText(sections, tailIndex + 1),
+            now,
+            "update",
+          ),
+        );
+        flushed = withTailSurface(flushed, tailIndex, surface);
+      });
+      if (flushed !== block) blocks.set(key, flushed);
+      continue;
+    }
+    if (block.surface === undefined || !block.surface.pending) continue;
     const surface = { ...block.surface, lastEmittedAt: now, pending: false };
-    events.push(...blockEvents(ctx, block, surface, now, "update"));
+    events.push(...textBlockEvents(ctx, block, surface, now, "update"));
     blocks.set(key, { ...block, surface });
   }
   return events.length === 0 ? unchanged(state) : { state: { ...state, blocks }, events };
@@ -1536,9 +1853,9 @@ export function mapDroidNotification(
     case "create_message":
       return mapCreateMessage(state, ctx, notification, now);
     case "assistant_text_delta":
-      return mapTextDelta(state, ctx, notification, "text", now);
+      return mapTextDelta(state, ctx, notification, now);
     case "thinking_text_delta":
-      return mapTextDelta(state, ctx, notification, "thinking", now);
+      return mapThinkingDelta(state, ctx, notification, now);
     case "assistant_text_complete":
       return mapTextComplete(state, ctx, notification, "text", now);
     case "thinking_text_complete":
@@ -1575,14 +1892,16 @@ export function settleDroidTurn(
 ): DroidMapResult {
   const events: Array<ProviderAdapterV2Event> = [];
   const blocks = new Map(state.blocks);
+  let nextItemOrdinal = state.nextItemOrdinal;
   for (const [key, block] of state.blocks) {
-    const completed = completeBlock(ctx, block, now);
+    const completed = completeBlock(ctx, block, now, nextItemOrdinal);
     events.push(...completed.events);
+    nextItemOrdinal = completed.nextItemOrdinal;
     blocks.set(key, completed.block);
   }
   const status: ToolSettleStatus =
     outcome === "interrupted" || outcome === "cancelled" ? outcome : "failed";
-  let next: DroidMapperState = { ...state, blocks };
+  let next: DroidMapperState = { ...state, blocks, nextItemOrdinal };
   for (const tool of state.tools.values()) {
     if (tool.completed) continue;
     const settled = updateTool(next, ctx, tool, now, { status });

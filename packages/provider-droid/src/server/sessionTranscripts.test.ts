@@ -185,6 +185,30 @@ describe("droidTranscriptEntries", () => {
     ]);
   });
 
+  it("splits a stored thinking block into one reasoning activity per bold-header section", () => {
+    const record = recorder();
+    const entries = droidTranscriptEntries([
+      record("u1", "user", text("Plan it")),
+      record("a1", "assistant", [
+        thinking("**Planning**\n\nFirst.\n\n**Checking**\n\nSecond."),
+        thinking("**Solo**\n\nThe **Label**: not a header stays inside."),
+        ...text("Done."),
+      ]),
+      record("a2", "assistant", [
+        thinking("\n\n**Skipped**\n\nA blank preamble shows no empty row."),
+      ]),
+    ]);
+
+    assert.deepStrictEqual(entries.map(summary), [
+      ["user", "Plan it"],
+      ["reasoning", "**Planning**\n\nFirst.\n\n"],
+      ["reasoning", "**Checking**\n\nSecond."],
+      ["reasoning", "**Solo**\n\nThe **Label**: not a header stays inside."],
+      ["assistant", "Done."],
+      ["reasoning", "**Skipped**\n\nA blank preamble shows no empty row."],
+    ]);
+  });
+
   it("names each call by its tool_use id, and a Script's own calls by the Script", () => {
     const record = recorder();
     const entries = droidTranscriptEntries([

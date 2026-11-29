@@ -320,6 +320,131 @@ describe("assistant text and reasoning [VAL-TURN-007]", () => {
     assert.strictEqual(new Set(turnItems(events).map((item) => item.id)).size, 2);
   });
 
+  it("[VAL-TURN-007] splits a thinking block into one reasoning item per bold-header section", () => {
+    const { events, perNotification } = feed([
+      thinkingDelta("**Planning the fix**\n\n"),
+      thinkingDelta("Look at events.ts.\n\n"),
+      thinkingDelta("**Checking tests**\n\n"),
+      thinkingDelta("Add cases."),
+      thinkingComplete(),
+    ]);
+    const reasoning = turnItems(events).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    const base = `provider-turn-1:reasoning:${MESSAGE_ID}:0`;
+    assert.deepStrictEqual(
+      [...new Set(reasoning.map((item) => item.nativeItemRef?.nativeId))],
+      [base, `${base}:section:1`],
+      "section 0 keeps the block's own item id; later sections derive theirs from it",
+    );
+    const last = (nativeId: string) =>
+      reasoning.filter((item) => item.nativeItemRef?.nativeId === nativeId).at(-1);
+    assert.strictEqual(last(base)?.text, "**Planning the fix**\n\nLook at events.ts.\n\n");
+    assert.strictEqual(last(`${base}:section:1`)?.text, "**Checking tests**\n\nAdd cases.");
+    for (const item of [last(base), last(`${base}:section:1`)]) {
+      assert.strictEqual(item?.status, "completed");
+      assert.strictEqual(item?.streaming, false);
+    }
+    // The first section completes as soon as the second one starts, not only at the block's end.
+    const afterThird = turnItems(perNotification[2] ?? []).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    assert.strictEqual(
+      afterThird.find((item) => item.nativeItemRef?.nativeId === base)?.status,
+      "completed",
+    );
+    assert.strictEqual(
+      afterThird.find((item) => item.nativeItemRef?.nativeId === `${base}:section:1`)?.status,
+      "running",
+    );
+  });
+
+  it("[VAL-TURN-007] holds a header line split across deltas out of the previous section", () => {
+    const { events, perNotification } = feed([
+      thinkingDelta("**Planning the fix**\n\nWorking.\n\n"),
+      thinkingDelta("**Chec"),
+      thinkingDelta("king tests**\n\n"),
+      thinkingDelta("Run."),
+      thinkingComplete(),
+    ]);
+    const base = `provider-turn-1:reasoning:${MESSAGE_ID}:0`;
+    // While the header is still incomplete, no section item has seen its text.
+    const afterPartial = turnItems(perNotification[1] ?? []).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    for (const item of afterPartial) {
+      assert.ok(
+        !item.text.includes("**Chec"),
+        "partial header text leaked before its line completed",
+      );
+      assert.strictEqual(item.nativeItemRef?.nativeId, base, "a new section started too early");
+    }
+    for (const item of turnItems(events)) {
+      if (item.type !== "reasoning") continue;
+      if (item.nativeItemRef?.nativeId === base) {
+        assert.ok(!item.text.includes("**Chec"), "partial header text leaked into section 0");
+      }
+    }
+    const last = (nativeId: string) =>
+      turnItems(events)
+        .flatMap((item) => (item.type === "reasoning" ? [item] : []))
+        .filter((item) => item.nativeItemRef?.nativeId === nativeId)
+        .at(-1);
+    assert.strictEqual(last(base)?.text, "**Planning the fix**\n\nWorking.\n\n");
+    assert.strictEqual(last(`${base}:section:1`)?.text, "**Checking tests**\n\nRun.");
+  });
+
+  it("[VAL-TURN-007] keeps a bold line that a later delta turns into inline bold in one item", () => {
+    const { events } = feed([
+      thinkingDelta("Working.\n\n**Label**"),
+      thinkingDelta(": inline, not a header.\n\nMore."),
+      thinkingComplete(),
+    ]);
+    const reasoning = turnItems(events).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    assert.strictEqual(new Set(reasoning.map((item) => item.nativeItemRef?.nativeId)).size, 1);
+    assert.strictEqual(
+      reasoning.at(-1)?.text,
+      "Working.\n\n**Label**: inline, not a header.\n\nMore.",
+    );
+    assert.strictEqual(reasoning.at(-1)?.status, "completed");
+  });
+
+  it("[VAL-TURN-007] keeps inline bold and an unpreceded bold line inside one reasoning item", () => {
+    const text =
+      "**Planning**\n\nThe **file**: events.ts.\n\n**Label**: a bold label, not a header.\nNo blank above.\n**Not a header**\n\nTail.";
+    const { events } = feed([thinkingDelta(text), thinkingComplete()]);
+    const reasoning = turnItems(events).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    assert.strictEqual(new Set(reasoning.map((item) => item.nativeItemRef?.nativeId)).size, 1);
+    assert.strictEqual(reasoning.at(-1)?.text, text);
+    assert.strictEqual(reasoning.at(-1)?.status, "completed");
+  });
+
+  it("[VAL-TURN-007] leaves a thinking block without headers as one item with the unchanged id", () => {
+    const plain = feed([thinkingDelta("Just "), thinkingDelta("thinking.")]).events;
+    const { events } = feed([
+      thinkingDelta("Just "),
+      thinkingDelta("thinking, with a **bold phrase** mid-paragraph."),
+      thinkingComplete(),
+    ]);
+    const reasoning = turnItems(events).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    assert.strictEqual(new Set(reasoning.map((item) => item.nativeItemRef?.nativeId)).size, 1);
+    assert.strictEqual(
+      reasoning[0]?.nativeItemRef?.nativeId,
+      turnItems(plain)[0]?.nativeItemRef?.nativeId,
+      "a block without headers keeps the item id it has always had",
+    );
+    assert.strictEqual(
+      reasoning.at(-1)?.text,
+      "Just thinking, with a **bold phrase** mid-paragraph.",
+    );
+  });
+
   it("[VAL-TURN-007] completes a streamed block when the committed assistant message arrives without a completion", () => {
     const { perNotification } = feed([
       textDelta("Created it."),
