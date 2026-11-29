@@ -1,5 +1,6 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
@@ -675,6 +676,31 @@ describe("thread action undo", () => {
     expect(await actions.archiveThread(thread)).toBe(true);
     expect(readThreadUndoNotice()).toBeNull();
   });
+});
+
+it("pins a thread just below the top pinned thread", async () => {
+  const thread = makeThread();
+  state.shells = [
+    thread,
+    makeThread({
+      id: ThreadId.make("pinned-top"),
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "g",
+    }),
+    makeThread({
+      id: ThreadId.make("pinned-late"),
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "t",
+    }),
+  ];
+  expect(await useThreadListActions().pinThread(thread)).toBe(true);
+  expect(state.requests).toEqual([
+    {
+      action: "pin",
+      environmentId: primaryEnvironmentId,
+      input: { threadId: thread.id, orderKey: pinOrderKeyBetween("g", "t") },
+    },
+  ]);
 });
 
 describe("thread archive guard", () => {
