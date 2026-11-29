@@ -841,7 +841,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
-it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
+it.effect("an MCP pin lands just below the top pinned thread, as a client pin does", () => {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let targetPinnedAt: DateTime.Utc | null = null;
   const pinnedAt = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
@@ -868,8 +868,8 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
     expect(first.isError).toBe(false);
     const orderKey = (dispatched[0] as { readonly orderKey?: string }).orderKey;
     expect(dispatched[0]).toMatchObject({ type: "thread.pin", threadId: "pin-target" });
-    // The smallest key among pinned threads is "g"; the unpinned "b" and keyless pin are ignored.
-    expect(orderKey).toBe(pinOrderKeyBetween(null, "g"));
+    // The pinned keys are "g" (top) and "t"; the unpinned "b" and keyless pin are ignored.
+    expect(orderKey).toBe(pinOrderKeyBetween("g", "t"));
 
     // A thread the handler last saw pinned still gets a key: an unpin can commit
     // before this command, and the reducer ignores the key if the pin holds.

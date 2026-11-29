@@ -15,7 +15,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import { secondInPinnedRunOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
@@ -515,12 +515,10 @@ export function useThreadListActions(): {
     }
     selectionHaptic();
     const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
-    let firstKey: string | null = null;
-    for (const shell of shells) {
-      if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
-      if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
-    }
-    const orderKey = restoreOrderKey ?? pinOrderKeyBetween(null, firstKey) ?? undefined;
+    const pinnedKeys = shells.flatMap((shell) =>
+      shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+    );
+    const orderKey = restoreOrderKey ?? secondInPinnedRunOrderKey(pinnedKeys) ?? undefined;
     ThreadUndo.invalidate("pin", scopedThreadKey(thread.environmentId, thread.id));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));

@@ -7,7 +7,11 @@ import {
 } from "@t3tools/shared/pinOrderKey";
 import type { EnvironmentThreadShell } from "./models.ts";
 
-export { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+export {
+  generateSpreadPinOrderKeys,
+  pinOrderKeyBetween,
+  secondInPinnedRunOrderKey,
+} from "@t3tools/shared/pinOrderKey";
 
 export interface ThreadSortInput {
   readonly createdAt: string;
