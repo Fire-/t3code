@@ -473,3 +473,29 @@ describe("citation comment on touch", () => {
     expect(onRestoreFocus).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("citation comment quick replies", () => {
+  it("saves a quick reply in one tap", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+
+    await clickButton("Yes");
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("Yes");
+    expect(textarea()).toBeNull();
+  });
+
+  it("puts a quick reply ahead of a typed comment", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    await typeComment("but check the tests first");
+
+    await clickButton("Rec");
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      "Go with your recommendation. but check the tests first",
+    );
+  });
+});

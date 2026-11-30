@@ -13236,5 +13236,12 @@
   "9a0d4e2bbb72187d": "Drücke Leertaste oder Eingabe, um einen Block aufzunehmen. Verschiebe ihn mit den Pfeiltasten, lege ihn mit Leertaste oder Eingabe ab und brich mit Escape ab.",
   "e4ed2fe1630d8098": "{item} ist über {target}.",
   "b0fd34adb523d69c": "{item} bei {target} abgelegt.",
-  "f8dbc1bf18416476": "{item} ist wieder an seinem Platz."
+  "f8dbc1bf18416476": "{item} ist wieder an seinem Platz.",
+  "2e7604ee432daa24": "Yes",
+  "7adbf6a2b73cab21": "No",
+  "71ad66e9ec7ce915": "Rec",
+  "d2e368a0cbe3943e": "Go with your recommendation",
+  "2e212f24bc29ed6a": "Rec: go with your recommendation",
+  "e6b36833f4528d71": "Later",
+  "8a7438ee63bc225b": "Quick replies"
 }

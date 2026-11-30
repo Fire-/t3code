@@ -13239,5 +13239,17 @@
   "9a0d4e2bbb72187d": "Aby podnieść blok, naciśnij Spację lub Enter. Przesuwaj go strzałkami, upuść Spacją lub Enterem, a anuluj Escape.",
   "e4ed2fe1630d8098": "{item} jest nad {target}.",
   "b0fd34adb523d69c": "Upuszczono {item} na {target}.",
-  "f8dbc1bf18416476": "{item} wrócił na swoje miejsce."
+  "f8dbc1bf18416476": "{item} wrócił na swoje miejsce.",
+  "5e7160216953fa70": "{name}. Edit comment",
+  "773dde97b9cea7cc": "Edit file comment",
+  "b0cd18997c03860a": "Add file comment",
+  "a451333e821dde06": "File comment, {file} {range}: {quote}",
+  "2e7604ee432daa24": "Yes",
+  "7adbf6a2b73cab21": "No",
+  "71ad66e9ec7ce915": "Rec",
+  "d2e368a0cbe3943e": "Go with your recommendation",
+  "2e212f24bc29ed6a": "Rec: go with your recommendation",
+  "e6b36833f4528d71": "Later",
+  "8a7438ee63bc225b": "Quick replies",
+  "87c55b17e6eb9e7c": "Cite selection"
 }
