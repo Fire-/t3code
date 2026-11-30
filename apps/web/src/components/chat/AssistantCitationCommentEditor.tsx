@@ -84,6 +84,24 @@ export function AssistantCitationCommentEditor({
       if (text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) onSubmit(text);
     });
   };
+  // One tap answers a cited question; a typed comment follows the reply.
+  const submitQuickReply = (reply: string) => {
+    speech.submitAfterDictation((text) => {
+      const typed = text.trim();
+      const answer = typed ? `${reply}. ${typed}` : reply;
+      if (answer.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) onSubmit(answer);
+    });
+  };
+  const quickReplies = [
+    { label: gt("Yes", { $context: "quick reply to a cited question" }) },
+    { label: gt("No", { $context: "quick reply to a cited question" }) },
+    {
+      label: gt("Rec", { $context: "quick reply, short for: go with your recommendation" }),
+      reply: gt("Go with your recommendation"),
+      ariaLabel: gt("Rec: go with your recommendation"),
+    },
+    { label: gt("Later", { $context: "quick reply to a cited question" }) },
+  ];
   const submitAndSend = () => {
     speech.submitAfterDictation((text) => {
       if (text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) (onSubmitAndSend ?? onSubmit)(text);
@@ -141,6 +159,23 @@ export function AssistantCitationCommentEditor({
           </T>
         </p>
       ) : null}
+      <div role="group" aria-label={gt("Quick replies")} className="mt-1 flex flex-wrap gap-1.5">
+        {quickReplies.map((quick) => (
+          <Button
+            key={quick.label}
+            variant="outline"
+            size="xs"
+            // Like Cancel, out of the Tab order: Tab then Enter from the comment must save it.
+            tabIndex={-1}
+            disabled={speech.preparing || (commentTooLong && !speech.blocksSubmission)}
+            aria-label={quick.ariaLabel}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => submitQuickReply(quick.reply ?? quick.label)}
+          >
+            {quick.label}
+          </Button>
+        ))}
+      </div>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <TextFieldSpeechControls speech={speech} />
         {/* Wrap as a pair so the recording pill never pushes Save alone onto a new row under Cancel. */}
