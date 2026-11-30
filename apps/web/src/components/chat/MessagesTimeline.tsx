@@ -14,9 +14,10 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
@@ -77,7 +78,10 @@ import {
   resolveDisclosureRevealScrollDelta,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureTappedAssistantBlock,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { useCitationCommentOpen } from "./citationCommentPresence";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
@@ -491,6 +495,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   useLayoutEffect(() => {
     if (keyboardMayResizeList) listRef.current?.cancelScroll();
   }, [keyboardMayResizeList, listRef]);
+  const [tapCite, setTapCite] = useState<{
+    readonly messageId: MessageId;
+    /** Sending a message ends the mode; a new latest user message shows it was sent. */
+    readonly latestUserMessageId: MessageId | null;
+  } | null>(null);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -516,6 +525,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
     setFullscreenAppRowId(null);
+    setTapCite(null);
     paintedExpandedRunIds = rememberedPosition?.disclosures?.runs ?? new Set();
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
@@ -804,6 +814,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
+  const latestUserRow = rows.findLast(
+    (row) => row.kind === "message" && row.message.role === "user",
+  );
+  const latestUserMessageId = latestUserRow?.kind === "message" ? latestUserRow.message.id : null;
+  const canTapCite =
+    coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
+  const tapCiteMessageId =
+    !identityChanged &&
+    canTapCite &&
+    tapCite !== null &&
+    tapCite.latestUserMessageId === latestUserMessageId
+      ? tapCite.messageId
+      : null;
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1213,6 +1236,34 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    tapCiteMessageId,
+    onToggleTapCite: canTapCite
+      ? (messageId) =>
+          setTapCite(tapCiteMessageId === messageId ? null : { messageId, latestUserMessageId })
+      : undefined,
+    onTapCite: (target) => {
+      if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
+      // A long press selects text, which the Cite chip offers instead.
+      if (window.getSelection()?.isCollapsed === false) return;
+      const tapped = captureTappedAssistantBlock(target);
+      const messageId = tapped?.source.dataset.assistantCitationSource;
+      if (
+        !tapped ||
+        messageId !== tapCiteMessageId ||
+        tapped.selector.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH
+      ) {
+        return;
+      }
+      onCiteAssistantText(
+        {
+          version: 1,
+          ...citationThreadRef,
+          messageId: MessageId.make(messageId),
+          ...tapped.selector,
+        },
+        { source: tapped.source, range: tapped.range, viewport: timelineViewportElement },
+      );
+    },
   };
   const compactionAwaitingRow =
     isCompacting &&

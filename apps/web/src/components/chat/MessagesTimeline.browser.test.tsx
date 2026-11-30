@@ -3373,3 +3373,135 @@ describe("MessagesTimeline on touch", () => {
     expect(screen.distanceFromEnd()).toBeLessThan(2);
   });
 });
+
+describe("MessagesTimeline tap to cite", () => {
+  const markdown = [
+    "Questions:",
+    "",
+    "1. Merge the branch into main?",
+    "2. Keep the `model` copy?",
+    "   - Nested detail",
+    "",
+    "Closing paragraph with [a link](https://example.com/).",
+  ].join("\n");
+
+  async function renderResponse({
+    coarsePointer = true,
+    onCiteAssistantText = vi.fn<
+      NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>
+    >(() => true),
+  }: {
+    coarsePointer?: boolean;
+    onCiteAssistantText?: ReturnType<
+      typeof vi.fn<NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>>
+    >;
+  } = {}) {
+    await using stack = new AsyncDisposableStack();
+    if (coarsePointer) {
+      const realMatchMedia = window.matchMedia.bind(window);
+      const touch = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementation((query) =>
+          realMatchMedia(query === "(pointer: coarse)" ? "all" : query),
+        );
+      stack.adopt(touch, (spy) => spy.mockRestore());
+    }
+    const props = {
+      ...baseProps(),
+      routeThreadKey: `${ENVIRONMENT_ID}:thread-tap-${Math.random().toString(36).slice(2)}`,
+      onCiteAssistantText,
+    };
+    const entries = [
+      message("Ask me things", {}, "question"),
+      message(markdown, { role: "assistant" }, "answer"),
+    ];
+    const screen = stack.use(
+      await renderElement(<MessagesTimeline {...props} timelineEntries={entries} />),
+    );
+    const item = (text: string) =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-assistant-citation-source] li, [data-assistant-citation-source] p",
+        ),
+      ].find((element) => element.textContent?.startsWith(text))!;
+    await expect.element(page.getByText(/Closing paragraph/)).toHaveStyle({
+      pointerEvents: "auto",
+    });
+    const cleanup = stack.move();
+    return Object.assign(screen, {
+      props,
+      entries,
+      item,
+      onCiteAssistantText,
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+  }
+
+  it("cites a whole list item or paragraph per tap while it is on", async () => {
+    await using screen = await renderResponse();
+    const toggle = page.getByRole("button", { name: "Cite items" });
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await click(screen.item("Merge the branch"));
+    await click(screen.item("Keep the"));
+    await click(screen.item("Closing paragraph"));
+
+    const cited = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation.text);
+    expect(cited).toEqual([
+      "Merge the branch into main?",
+      "Keep the model copy?",
+      "Closing paragraph with a link.",
+    ]);
+    const [citation, anchor] = screen.onCiteAssistantText.mock.calls[0]!;
+    expect(citation.messageId).toBe("answer");
+    expect(anchor?.range.toString()).toBe("Merge the branch into main?");
+  });
+
+  it("leaves taps on links and code to them", async () => {
+    await using screen = await renderResponse();
+    await page.getByRole("button", { name: "Cite items" }).click();
+    const code = screen.item("Keep the").querySelector("code")!;
+    const link = screen.item("Closing paragraph").querySelector("a")!;
+    link.addEventListener("click", (event) => event.preventDefault());
+
+    await click(code);
+    await click(link);
+
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("turns off from its toggle and once a message is sent", async () => {
+    await using screen = await renderResponse();
+    const toggle = page.getByRole("button", { name: "Cite items" });
+    await toggle.click();
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+
+    await toggle.click();
+    await screen.rerender(
+      <MessagesTimeline
+        {...screen.props}
+        timelineEntries={[...screen.entries, message("Answers", {}, "sent")]}
+      />,
+    );
+
+    await expect
+      .element(page.getByRole("button", { name: "Cite items" }))
+      .toHaveAttribute("aria-pressed", "false");
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("hides tap-to-cite on a fine pointer", async () => {
+    await using screen = await renderResponse({ coarsePointer: false });
+    await expect.element(page.getByRole("button", { name: "Cite items" })).not.toBeInTheDocument();
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+});
