@@ -73,6 +73,7 @@ export interface FakeDroidRequest {
 export interface FakeDroidProcess {
   /** The pid the process reports; no real process has it. */
   readonly pid: number;
+  readonly isAlive: () => boolean;
   /**
    * The signals that reached the process group through `FakeDroid.deliverGroupSignals`, in
    * order, probes excluded. Any signal ends the process, as it ends a Droid that does not trap it.
@@ -438,6 +439,7 @@ const makeFakeProcess = Effect.fnUntraced(function* (
 
   const process: FakeDroidProcess = {
     pid,
+    isAlive: () => alive,
     signals: () => signals,
     frames: () => frames,
     requests: () =>

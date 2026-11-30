@@ -31,6 +31,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -55,6 +56,7 @@ import {
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 
 import { DroidSettings } from "../settings.ts";
 import { DroidAuthSignal } from "./authSignal.ts";
@@ -107,6 +109,12 @@ import {
   makeRedactor,
   type DroidRpcEvent,
 } from "./rpc.ts";
+import {
+  appendIdentity,
+  identityBlock,
+  identityBlockIn,
+  rewriteSessionIdentity,
+} from "./sessionIdentity.ts";
 import {
   droidHoldsSettings,
   droidModelCatalog,
@@ -335,6 +343,7 @@ interface PendingDroidRequest {
 
 interface DroidThreadState {
   providerThread: OrchestrationV2ProviderThread;
+  identity: string;
   activeTurn: ActiveDroidTurn | null;
   history: ReadonlyArray<DroidHistoryMessage>;
   /** The thread's newest proposed plan; a later proposal supersedes it. */
@@ -557,17 +566,19 @@ const droidT3McpServers = (session: McpProviderSessionConfig | undefined) =>
         ],
       };
 
-/**
- * Droid stores the system prompt with the session at `initialize_session`; loads and forks keep it
- * and nothing can change it later.
- */
-const droidSystemPrompt = (hasT3Mcp: boolean) => ({
-  type: "preset",
-  preset: "droid",
-  append:
-    buildRuntimeInstructions({ harness: "Droid" }) +
-    (hasT3Mcp ? T3_CODE_ORCHESTRATION_INSTRUCTIONS + DROID_T3_TOOL_INSTRUCTIONS : ""),
-});
+const droidSystemPrompt = (hasT3Mcp: boolean, identity: string) =>
+  ({
+    type: "preset",
+    preset: "droid",
+    append: appendIdentity(
+      buildRuntimeInstructions({ harness: "Droid" }) +
+        (hasT3Mcp ? T3_CODE_ORCHESTRATION_INSTRUCTIONS + DROID_T3_TOOL_INSTRUCTIONS : ""),
+      identity,
+    ),
+  }) as const;
+
+const loadedIdentity = (result: unknown) =>
+  identityBlockIn(field(field(field(result, "settings"), "systemPrompt"), "append"));
 
 const cancelReply = (kind: PendingDroidRequestKind): unknown =>
   kind.type === "permission"
@@ -614,7 +625,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
     ) {
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
-      const rpc = yield* makeDroidRpcRuntime({
+      const launch = makeDroidRpcRuntime({
         binaryPath: options.settings.binaryPath || "droid",
         cwd,
         env: processEnvironment,
@@ -638,6 +649,16 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             }),
         ),
       );
+      const openProcess = Effect.fnUntraced(function* () {
+        const processScope = yield* Scope.fork(scope);
+        const rpc = yield* launch.pipe(
+          Scope.provide(processScope),
+          Effect.onError(() => Scope.close(processScope, Exit.void)),
+        );
+        return { scope: processScope, rpc };
+      });
+      let process = yield* openProcess();
+      let rpc = process.rpc;
       const now = yield* DateTime.now;
       let sessionEntity: OrchestrationV2ProviderSession = {
         id: input.providerSessionId,
@@ -728,6 +749,33 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             request("droid.load_session", { sessionId, loadAllMessages: true, ...servers }),
           ),
         );
+      const readIdentity = (threadId: ThreadId | null) =>
+        ThreadIdentity.get(host.paths.stateDir, threadId ?? input.threadId).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+          Effect.map(identityBlock),
+        );
+      const loadSessionWithIdentity = Effect.fnUntraced(function* (
+        sessionId: string,
+        threadId: ThreadId | null,
+        identity: string,
+      ) {
+        const servers = yield* t3McpServers(threadId);
+        yield* rewriteSessionIdentity(
+          droidHome,
+          sessionId,
+          droidSystemPrompt("mcpServers" in servers, ""),
+          identity,
+        ).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+        );
+        return yield* request("droid.load_session", {
+          sessionId,
+          loadAllMessages: true,
+          ...servers,
+        });
+      });
       const boundNativeId = () => threadState?.providerThread.nativeThreadRef?.nativeId;
 
       const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
@@ -1757,10 +1805,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         yield* handleNotification(event.notification);
       });
 
-      const handleEnd = (cause: Cause.Cause<unknown> | undefined) =>
+      const handleEnd = (child: typeof process, cause: Cause.Cause<unknown> | undefined) =>
         permit
           .withPermits(1)(
             Effect.gen(function* () {
+              if (child !== process) return;
               ended = true;
               // Whatever the wake held died with the process, and its offer is no longer current.
               pendingWake = null;
@@ -1798,32 +1847,51 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
               }
             }),
           )
-          .pipe(Effect.ensuring(Deferred.succeed(eventsEnded, undefined)));
+          .pipe(
+            Effect.ensuring(
+              Effect.suspend(() =>
+                child === process ? Deferred.succeed(eventsEnded, undefined) : Effect.void,
+              ),
+            ),
+          );
 
-      yield* rpc.events.pipe(
-        Stream.runForEach((event) =>
-          permit.withPermits(1)(
-            handleEvent(event).pipe(
-              Effect.catchCauseIf(
-                (cause) => !Cause.hasInterruptsOnly(cause),
-                (cause) => logWarning(`Droid event handling failed: ${Cause.pretty(cause)}`),
+      const pump = (child: typeof process) =>
+        child.rpc.events.pipe(
+          Stream.runForEach((event) =>
+            permit.withPermits(1)(
+              Effect.suspend(() =>
+                child !== process
+                  ? Effect.void
+                  : handleEvent(event).pipe(
+                      Effect.catchCauseIf(
+                        (cause) => !Cause.hasInterruptsOnly(cause),
+                        (cause) =>
+                          logWarning(`Droid event handling failed: ${Cause.pretty(cause)}`),
+                      ),
+                    ),
               ),
             ),
           ),
-        ),
-        Effect.matchCauseEffect({
-          onSuccess: () => handleEnd(undefined),
-          onFailure: (cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : handleEnd(cause)),
-        }),
-        Effect.forkIn(scope),
-      );
-
-      // Added after the pump so it runs first on close, while the pump can still publish the stop.
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          closing = true;
-        }).pipe(Effect.andThen(rpc.close), Effect.ignore),
-      );
+          Effect.matchCauseEffect({
+            onSuccess: () => handleEnd(child, undefined),
+            onFailure: (cause) =>
+              Cause.hasInterruptsOnly(cause) ? Effect.void : handleEnd(child, cause),
+          }),
+          Effect.interruptible,
+          Effect.forkIn(child.scope),
+        );
+      const watchProcess = Effect.fnUntraced(function* (child: typeof process) {
+        yield* pump(child);
+        // Close before stopping the pump so it can publish the end of the current process.
+        yield* Scope.addFinalizer(
+          child.scope,
+          Effect.suspend(() => {
+            if (child === process) closing = true;
+            return child.rpc.close;
+          }).pipe(Effect.ignore),
+        );
+      });
+      yield* watchProcess(process);
 
       /**
        * Sends one full settings frame. `known` takes the frame first so the echoes Droid sends for
@@ -1931,12 +1999,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
       ) {
         const servers = yield* t3McpServers(appThreadId);
+        const identity = yield* readIdentity(appThreadId);
         const result = yield* request("droid.initialize_session", {
           machineId: "default",
           cwd,
           ...droidSettingsParams(settings),
           ...servers,
-          systemPrompt: droidSystemPrompt("mcpServers" in servers),
+          systemPrompt: droidSystemPrompt("mcpServers" in servers, identity),
         });
         const sessionId = field(result, "sessionId");
         if (!Predicate.isString(sessionId) || sessionId.length === 0) {
@@ -1946,6 +2015,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         const providerThread = bindThread(sessionId, row, appThreadId, at);
         const state: DroidThreadState = {
           providerThread,
+          identity,
           activeTurn: null,
           history: [],
           latestPlan: undefined,
@@ -1975,8 +2045,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         nativeId: string,
         row: OrchestrationV2ProviderThread,
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
+        identity?: string,
       ) {
-        const result = yield* loadSession(nativeId, appThreadId).pipe(
+        const result = yield* (
+          identity === undefined
+            ? loadSession(nativeId, appThreadId)
+            : loadSessionWithIdentity(nativeId, appThreadId, identity)
+        ).pipe(
           Effect.tapError((error) =>
             logWarning(`Droid could not load session ${nativeId}: ${describeFailure(error)}`),
           ),
@@ -1985,6 +2060,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         const providerThread = bindThread(nativeId, row, appThreadId, at);
         const state: DroidThreadState = {
           providerThread,
+          identity: identity ?? loadedIdentity(result),
           activeTurn: null,
           history: visibleDroidHistory(field(field(result, "session"), "messages")),
           latestPlan: undefined,
@@ -2057,9 +2133,55 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (current !== null) yield* retireBackground(current, "interrupted");
         threadState = null;
         known = {};
-        const state = yield* adoptSession(nativeId, row, appThreadId);
+        const identity = yield* readIdentity(appThreadId);
+        const state = yield* adoptSession(nativeId, row, appThreadId, identity);
         return state.providerThread;
       });
+
+      const refreshIdentity = Effect.fnUntraced(function* (
+        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+      ) {
+        const current = threadState;
+        const nativeId = current?.providerThread.nativeThreadRef?.nativeId;
+        if (
+          current === null ||
+          nativeId == null ||
+          nativeId !== turnInput.providerThread.nativeThreadRef?.nativeId ||
+          current.activeTurn !== null ||
+          ended ||
+          closing ||
+          pendingWake !== null ||
+          (turnInput.message.createdBy === "agent" &&
+            turnInput.message.creationSource === "provider")
+        )
+          return;
+        const identity = yield* readIdentity(turnInput.threadId);
+        if (current.identity === identity) return;
+
+        yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const previous = process;
+            process = yield* openProcess();
+            rpc = process.rpc;
+            yield* previous.rpc.close;
+            yield* Scope.close(previous.scope, Exit.void);
+            yield* watchProcess(process);
+            yield* adoptSession(
+              nativeId,
+              current.providerThread,
+              turnInput.threadId,
+              identity,
+            ).pipe(
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  stopRequested = true;
+                  ended = true;
+                }).pipe(Effect.andThen(Effect.suspend(() => rpc.close))),
+              ),
+            );
+          }),
+        );
+      }, permit.withPermits(1));
 
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
@@ -2192,6 +2314,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       const startTurn = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
       ) {
+        yield* refreshIdentity(turnInput);
         const state = threadState;
         if (state === null) return yield* protocolError("Droid session has no registered thread");
         if (ended) return yield* protocolError("The Droid process has exited");
@@ -2685,6 +2808,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       ) {
         const result = yield* loadSession(nativeId, state.providerThread.appThreadId);
         noteLoadedSession(result);
+        state.identity = loadedIdentity(result);
         state.history = visibleDroidHistory(field(field(result, "session"), "messages"));
         // The counts belong to the retired session.
         turn.mapper = { ...turn.mapper, sessionUsage: undefined, turnBaseline: undefined };
@@ -2764,6 +2888,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       const compactThread = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
       ) {
+        yield* refreshIdentity(turnInput);
         const state = threadState;
         if (state === null) return yield* protocolError("Droid session has no registered thread");
         if (ended) return yield* protocolError("The Droid process has exited");
@@ -2966,6 +3091,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           if (hosted !== null) yield* retireBackground(hosted, "interrupted");
           threadState = {
             providerThread,
+            identity: loadedIdentity(forked.loaded),
             activeTurn: null,
             history: visibleDroidHistory(field(field(forked.loaded, "session"), "messages")),
             latestPlan: undefined,
