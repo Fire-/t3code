@@ -114,6 +114,7 @@ import {
   identityBlock,
   identityBlockIn,
   rewriteSessionIdentity,
+  verifySessionIdentitySettings,
 } from "./sessionIdentity.ts";
 import {
   droidHoldsSettings,
@@ -679,6 +680,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       // Event handling and the start of a turn exclude each other, so a terminal cannot overtake
       // the events that open its turn and a turn is never installed while another settles.
       const permit = yield* Semaphore.make(1);
+      // Held only across an identity restart so setRuntimeMode waits for the new session without blocking on permit.
+      const restartGate = yield* Semaphore.make(1);
 
       let threadState: DroidThreadState | null = null;
       /**
@@ -753,7 +756,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         ThreadIdentity.get(host.paths.stateDir, threadId ?? input.threadId).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, pathService),
-          Effect.map(identityBlock),
+          Effect.map((identity) => Option.some(identityBlock(identity))),
+          Effect.catch((error) =>
+            logWarning(
+              `Droid could not read thread identity for ${String(threadId ?? input.threadId)}: ${describeFailure(error)}`,
+            ).pipe(Effect.as(Option.none())),
+          ),
         );
       const loadSessionWithIdentity = Effect.fnUntraced(function* (
         sessionId: string,
@@ -761,20 +769,22 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         identity: string,
       ) {
         const servers = yield* t3McpServers(threadId);
-        yield* rewriteSessionIdentity(
-          droidHome,
-          sessionId,
-          droidSystemPrompt("mcpServers" in servers, ""),
-          identity,
-        ).pipe(
+        const applied = yield* rewriteSessionIdentity(droidHome, sessionId, identity).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, pathService),
+          Effect.as(true),
+          Effect.catch((error) =>
+            logWarning(
+              `Droid could not update session identity for ${sessionId}: ${describeFailure(error)}`,
+            ).pipe(Effect.as(false)),
+          ),
         );
-        return yield* request("droid.load_session", {
+        const result = yield* request("droid.load_session", {
           sessionId,
           loadAllMessages: true,
           ...servers,
         });
+        return { result, applied };
       });
       const boundNativeId = () => threadState?.providerThread.nativeThreadRef?.nativeId;
 
@@ -1971,7 +1981,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           asked.modelSelection,
         );
         if (settingsOwed || !droidHoldsSettings(known, desired)) yield* sendSettings(desired);
-      });
+      }, restartGate.withPermits(1));
 
       /** A session answered `initialize_session`: it holds what was sent, as Droid reports it. */
       const noteStartedSession = (sent: DroidSessionSettings, result: unknown) => {
@@ -1999,7 +2009,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
       ) {
         const servers = yield* t3McpServers(appThreadId);
-        const identity = yield* readIdentity(appThreadId);
+        const identity = Option.getOrElse(yield* readIdentity(appThreadId), () => "");
         const result = yield* request("droid.initialize_session", {
           machineId: "default",
           cwd,
@@ -2047,9 +2057,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
         identity?: string,
       ) {
-        const result = yield* (
+        const { result, applied } = yield* (
           identity === undefined
-            ? loadSession(nativeId, appThreadId)
+            ? loadSession(nativeId, appThreadId).pipe(
+                Effect.map((result) => ({ result, applied: false })),
+              )
             : loadSessionWithIdentity(nativeId, appThreadId, identity)
         ).pipe(
           Effect.tapError((error) =>
@@ -2060,7 +2072,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         const providerThread = bindThread(nativeId, row, appThreadId, at);
         const state: DroidThreadState = {
           providerThread,
-          identity: identity ?? loadedIdentity(result),
+          identity: applied && identity !== undefined ? identity : loadedIdentity(result),
           activeTurn: null,
           history: visibleDroidHistory(field(field(result, "session"), "messages")),
           latestPlan: undefined,
@@ -2134,7 +2146,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         threadState = null;
         known = {};
         const identity = yield* readIdentity(appThreadId);
-        const state = yield* adoptSession(nativeId, row, appThreadId, identity);
+        const state = yield* adoptSession(
+          nativeId,
+          row,
+          appThreadId,
+          Option.getOrUndefined(identity),
+        );
         return state.providerThread;
       });
 
@@ -2148,6 +2165,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           nativeId == null ||
           nativeId !== turnInput.providerThread.nativeThreadRef?.nativeId ||
           current.activeTurn !== null ||
+          hasBackgroundWork(current) ||
           ended ||
           closing ||
           pendingWake !== null ||
@@ -2155,31 +2173,54 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             turnInput.message.creationSource === "provider")
         )
           return;
-        const identity = yield* readIdentity(turnInput.threadId);
-        if (current.identity === identity) return;
+        const desired = yield* readIdentity(turnInput.threadId);
+        if (Option.isNone(desired) || current.identity === desired.value) return;
+        const identity = desired.value;
+        const settingsReady = yield* verifySessionIdentitySettings(droidHome, nativeId).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+          Effect.as(true),
+          Effect.catch((error) =>
+            logWarning(
+              `Droid could not update session identity for ${nativeId}: ${describeFailure(error)}`,
+            ).pipe(Effect.as(false)),
+          ),
+        );
+        if (!settingsReady) return;
 
-        yield* Effect.uninterruptible(
-          Effect.gen(function* () {
-            const previous = process;
-            process = yield* openProcess();
-            rpc = process.rpc;
-            yield* previous.rpc.close;
-            yield* Scope.close(previous.scope, Exit.void);
-            yield* watchProcess(process);
-            yield* adoptSession(
-              nativeId,
-              current.providerThread,
-              turnInput.threadId,
-              identity,
-            ).pipe(
-              Effect.onError(() =>
-                Effect.sync(() => {
-                  stopRequested = true;
-                  ended = true;
-                }).pipe(Effect.andThen(Effect.suspend(() => rpc.close))),
-              ),
-            );
-          }),
+        yield* restartGate.withPermits(1)(
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              if (ended || closing) return;
+              const next = yield* openProcess().pipe(
+                Effect.catch((error) =>
+                  logWarning(
+                    `Droid could not restart to apply thread identity: ${describeFailure(error)}`,
+                  ).pipe(Effect.as(undefined)),
+                ),
+              );
+              if (next === undefined) return;
+              const previous = process;
+              process = next;
+              rpc = process.rpc;
+              yield* previous.rpc.close;
+              yield* Scope.close(previous.scope, Exit.void);
+              yield* watchProcess(process);
+              yield* adoptSession(
+                nativeId,
+                current.providerThread,
+                turnInput.threadId,
+                identity,
+              ).pipe(
+                Effect.onError(() =>
+                  Effect.sync(() => {
+                    stopRequested = true;
+                    ended = true;
+                  }).pipe(Effect.andThen(Effect.suspend(() => rpc.close))),
+                ),
+              );
+            }),
+          ),
         );
       }, permit.withPermits(1));
 

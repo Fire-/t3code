@@ -88,20 +88,16 @@ export function droidTranscriptRecords(text: string): ReadonlyArray<DroidTranscr
 // Droid names sessions by UUID; any other name could reach outside the sessions folder.
 const SESSION_FILE_NAME = /^[\w-]+$/u;
 
-/**
- * Where a session's transcript is. Its folder is named for the cwd with symlinks resolved (`/tmp`
- * is `-private-tmp`), so every folder is looked in rather than one derived; some sessions sit at
- * the top.
- */
-export const findDroidSessionTranscript = Effect.fn("findDroidSessionTranscript")(function* (
+const findDroidSessionFile = Effect.fn("findDroidSessionFile")(function* (
   home: string,
   sessionId: string,
+  extension: string,
 ) {
   if (!SESSION_FILE_NAME.test(sessionId)) return undefined;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const sessions = path.join(home, DROID_HOME_DIRECTORY, DROID_SESSIONS_DIRECTORY);
-  const fileName = `${sessionId}.jsonl`;
+  const fileName = `${sessionId}${extension}`;
   const folders = yield* fileSystem.readDirectory(sessions).pipe(Effect.orElseSucceed(() => []));
   for (const relative of [fileName, ...folders.map((folder) => path.join(folder, fileName))]) {
     const file = path.join(sessions, relative);
@@ -109,6 +105,17 @@ export const findDroidSessionTranscript = Effect.fn("findDroidSessionTranscript"
   }
   return undefined;
 });
+
+/**
+ * Where a session's transcript is. Its folder is named for the cwd with symlinks resolved (`/tmp`
+ * is `-private-tmp`), so every folder is looked in rather than one derived; some sessions sit at
+ * the top.
+ */
+export const findDroidSessionTranscript = (home: string, sessionId: string) =>
+  findDroidSessionFile(home, sessionId, ".jsonl");
+
+export const findDroidSessionSettings = (home: string, sessionId: string) =>
+  findDroidSessionFile(home, sessionId, ".settings.json");
 
 /** Session id and title from `session_start`; the model of the latest assistant message. */
 export function foldDroidTranscriptFields(
