@@ -179,6 +179,10 @@
       "types": "./src/server/textGenerationUtils.ts",
       "import": "./src/server/textGenerationUtils.ts"
     },
+    "./server/threadIdentity": {
+      "types": "./src/server/threadIdentity.ts",
+      "import": "./src/server/threadIdentity.ts"
+    },
     "./server/threadTitleContext": {
       "types": "./src/server/threadTitleContext.ts",
       "import": "./src/server/threadTitleContext.ts"
