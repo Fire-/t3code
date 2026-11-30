@@ -78,6 +78,7 @@ import {
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { useCitationCommentOpen } from "./citationCommentPresence";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -220,6 +221,16 @@ const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
 const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+  animated: true,
+} as const satisfies MaintainScrollAtEndOptions;
+// A soft keyboard resizes the list as it opens and closes. Re-pinning the end each time moves
+// the text under the reader: up as the keyboard opens, then back down as it closes.
+const TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+  on: { ...TIMELINE_MAINTAIN_SCROLL_AT_END.on, layout: false },
+} as const satisfies MaintainScrollAtEndOptions;
+const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD,
   animated: true,
 } as const satisfies MaintainScrollAtEndOptions;
 
@@ -472,6 +483,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const citationCommentOpen = useCitationCommentOpen();
+  // The comment box is where a touch reader opens the soft keyboard while reading the thread.
+  const keyboardMayResizeList = coarsePointer && citationCommentOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops an in-flight end-follow scroll before a soft keyboard resize lets its retry jump the list
+  useLayoutEffect(() => {
+    if (keyboardMayResizeList) listRef.current?.cancelScroll();
+  }, [keyboardMayResizeList, listRef]);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -1527,8 +1546,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 fullscreenAppRowId !== null
                   ? false
                   : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
-                    ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                    : TIMELINE_MAINTAIN_SCROLL_AT_END
+                    ? keyboardMayResizeList
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+                    : keyboardMayResizeList
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END
               }
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.

@@ -40,6 +40,7 @@ import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
+import { holdCitationCommentOpen } from "./citationCommentPresence";
 import { V2LifecycleRow } from "./V2LifecycleRow";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -3284,4 +3285,91 @@ it("opens adjacent subagent previews without repeating the hover delay", async (
   await userEvent.hover(second);
   await act(() => vi.advanceTimersByTime(1));
   expect(second.element()).toHaveAttribute("data-popup-open");
+});
+
+describe("MessagesTimeline on touch", () => {
+  function useTouch() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+  }
+
+  async function renderAtEnd() {
+    await using stack = new AsyncDisposableStack();
+    const props = baseProps();
+    const container = document.createElement("div");
+    container.style.cssText = "height: 600px; width: 400px; display: flex; flex-direction: column;";
+    const screen = stack.use(
+      await render(
+        <MessagesTimeline
+          {...props}
+          timelineEntries={Array.from({ length: 16 }, (_, index) =>
+            message(
+              `Paragraph ${index} `.repeat(12),
+              { role: index % 2 ? "assistant" : "user" },
+              `m-${index}`,
+            ),
+          )}
+        />,
+        { container },
+      ),
+    );
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const distanceFromEnd = () =>
+      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    const lastMessage = page.getByText(/Paragraph 15/);
+    await expect.element(lastMessage).toHaveStyle({ pointerEvents: "auto" });
+    await vi.waitFor(() => {
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      expect(distanceFromEnd()).toBeLessThan(2);
+      expect(lastMessage.element().checkVisibility({ opacityProperty: true })).toBe(true);
+      expect(props.listRef.current!.getState().scrollLength).toBe(600);
+    });
+    // Stand-in for the soft keyboard, which resizes the layout viewport under the list.
+    const resize = async (height: number) => {
+      container.style.height = `${height}px`;
+      await vi.waitFor(() => {
+        expect(viewport.clientHeight).toBe(height);
+        expect(props.listRef.current!.getState().scrollLength).toBe(height);
+      });
+    };
+    const cleanup = stack.move();
+    return Object.assign(screen, {
+      list: props.listRef.current!,
+      viewport,
+      distanceFromEnd,
+      resize,
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+  }
+
+  it("re-pins the end through a resize when no comment box is open", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd();
+    const before = screen.viewport.scrollTop;
+
+    await screen.resize(300);
+
+    await vi.waitFor(() => expect(screen.viewport.scrollTop).toBeCloseTo(before + 300, -1));
+  });
+
+  it("keeps the text under the reader while the keyboard opens and closes for a comment", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd();
+    let release!: () => void;
+    await act(async () => {
+      release = holdCitationCommentOpen();
+    });
+    using _comment = { [Symbol.dispose]: release };
+    await vi.waitFor(() => expect(screen.list.getState().isFollowingEnd).toBe(true));
+    const before = screen.viewport.scrollTop;
+
+    await screen.resize(300);
+    expect(screen.viewport.scrollTop).toBe(before);
+    await screen.resize(600);
+
+    expect(screen.viewport.scrollTop).toBe(before);
+    expect(screen.distanceFromEnd()).toBeLessThan(2);
+  });
 });

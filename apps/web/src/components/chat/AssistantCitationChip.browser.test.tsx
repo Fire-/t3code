@@ -135,14 +135,25 @@ function mount(
   sourceAnchor: AssistantCitationSourceAnchor | undefined,
   onSave: () => boolean,
   chipCitation: AssistantCitation = citation,
+  options?: {
+    wrap?: (chip: ReactNode) => ReactNode;
+    onRestoreFocus?: () => void;
+  },
 ) {
+  const wrap = options?.wrap ?? ((chip: ReactNode) => chip);
   function Composer() {
     const [open, setOpen] = useState(true);
-    return (
+    return wrap(
       <AssistantCitationChip
         citation={chipCitation}
-        commentEditor={{ open, sourceAnchor, onOpenChange: setOpen, onSave }}
-      />
+        commentEditor={{
+          open,
+          sourceAnchor,
+          onOpenChange: setOpen,
+          onSave,
+          ...(options?.onRestoreFocus ? { onRestoreFocus: options.onRestoreFocus } : {}),
+        }}
+      />,
     );
   }
   return render(
@@ -366,5 +377,99 @@ describe("citation comment dictation", () => {
     finish("dictated comment");
 
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith("dictated comment"));
+  });
+});
+
+describe("citation comment on touch", () => {
+  function useTouch() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+  }
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="popover-popup"]');
+  const composerSurface = (chip: ReactNode) => (
+    <div
+      data-chat-composer-main-surface="true"
+      style={{ position: "fixed", left: 16, right: 16, bottom: 8, height: 96 }}
+    >
+      {chip}
+    </div>
+  );
+
+  it("opens without focusing the comment field, focuses on tap, and does not restore focus on close", async () => {
+    using _touch = useTouch();
+    using source = setup();
+    const onRestoreFocus = vi.fn();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+        onRestoreFocus,
+      },
+    );
+    await vi.waitFor(() => expect(popup()?.getBoundingClientRect().width).toBeGreaterThan(0));
+    await expect.element(page.getByRole("button", { name: "Start voice input" })).toBeVisible();
+
+    expect(textarea()).not.toBeNull();
+    expect(document.activeElement).not.toBe(textarea());
+
+    await userEvent.click(textarea()!);
+    expect(document.activeElement).toBe(textarea());
+
+    await clickButton("Cancel");
+    expect(textarea()).toBeNull();
+    expect(onRestoreFocus).not.toHaveBeenCalled();
+  });
+
+  it("docks above the composer at its width instead of at the cited text", async () => {
+    using _touch = useTouch();
+    using source = setup();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+      },
+    );
+    const surface = document.querySelector<HTMLElement>(
+      '[data-chat-composer-main-surface="true"]',
+    )!;
+    await vi.waitFor(() => {
+      const rect = popup()!.getBoundingClientRect();
+      const composer = surface.getBoundingClientRect();
+      expect(rect.width).toBeCloseTo(composer.width, 0);
+      expect(rect.left).toBeCloseTo(composer.left, 0);
+      expect(rect.bottom).toBeLessThanOrEqual(composer.top);
+      expect(composer.top - rect.bottom).toBeLessThan(16);
+    });
+  });
+
+  it("keeps desktop focus and cited-text anchoring on a fine pointer", async () => {
+    using source = setup();
+    const onRestoreFocus = vi.fn();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+        onRestoreFocus,
+      },
+    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
+
+    const surface = document.querySelector<HTMLElement>(
+      '[data-chat-composer-main-surface="true"]',
+    )!;
+    const rect = popup()!.getBoundingClientRect();
+    const composer = surface.getBoundingClientRect();
+    expect(rect.bottom).toBeLessThan(composer.top - 32);
+
+    await clickButton("Cancel");
+    expect(onRestoreFocus).toHaveBeenCalledTimes(1);
   });
 });
