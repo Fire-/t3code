@@ -1,11 +1,16 @@
 /**
- * Gemini models write their thinking as sections, each opened by a line that is nothing but a
- * bold header (`**Planning the fix**`). Droid flattens them into one thinking block, so the
- * boundaries are found again here — in one place, for both the live event mapper and the
- * transcript importer.
+ * Droid flattens a model's bold-header thinking sections into one block; both the live mapper
+ * and the importer find them again here. Gemini puts a header on its own line after a blank
+ * line; Droid joins OpenAI summary parts with no separator, so theirs ends a line (`Done.**B**`).
  */
 
 const BOLD_HEADER_LINE = /^\*\*[^*\n]+\*\*$/u;
+
+/** A bold phrase ending its line, right after a sentence end. */
+const GLUED_HEADER = /(?<=[.!?…)"'”’])\*\*[^*\n]+\*\*[ \t]*$/u;
+
+/** The tail of an unfinished line that could still grow into a glued header. */
+const GLUED_HEADER_SO_FAR = /(?<=[.!?…)"'”’])(?:\*\*?|\*\*[^*\n]+\*{0,2}[ \t]*)$/u;
 
 /** The line from `start` to `end` is a section header: nothing on it but a bold phrase. */
 const isHeaderLine = (text: string, start: number, end: number): boolean =>
@@ -20,9 +25,17 @@ const headerLineSoFar = (line: string): boolean => {
   return (
     trimmed.length === 0 ||
     /^\*{1,2}$/u.test(trimmed) ||
-    /^\*\*[^*\n]*$/u.test(trimmed) ||
+    /^\*\*[^*\n]*\*?$/u.test(trimmed) ||
     /^\*\*[^*\n]+\*\*[ \t]*$/u.test(trimmed)
   );
+};
+
+/** Where the unfinished line starting at `lineStart` stops being safe to commit. */
+const heldBackFrom = (text: string, lineStart: number): number => {
+  const line = text.slice(lineStart);
+  if (headerLineSoFar(line)) return lineStart;
+  const glued = GLUED_HEADER_SO_FAR.exec(line);
+  return glued ? lineStart + glued.index : text.length;
 };
 
 export interface ThoughtSectionBounds {
@@ -36,9 +49,10 @@ export interface ThoughtSectionBounds {
 }
 
 /**
- * A header only opens a section at the block start or directly after a blank line, and only
- * once its line is complete. While streaming (`final` false), a trailing line that could
- * still become a header is held back past `committedEnd` instead.
+ * A header line only opens a section at the block start or directly after a blank line; a
+ * glued header opens one where its `**` starts. Either counts only once its line is complete.
+ * While streaming (`final` false), a trailing line that could still become a header is held
+ * back past `committedEnd` instead.
  */
 export function thoughtSectionBounds(text: string, final: boolean): ThoughtSectionBounds {
   const starts: Array<number> = [0];
@@ -48,14 +62,16 @@ export function thoughtSectionBounds(text: string, final: boolean): ThoughtSecti
     const newline = text.indexOf("\n", lineStart);
     const lineEnd = newline === -1 ? text.length : newline;
     const lineComplete = newline !== -1 || final;
-    if (lineStart > 0 && previousBlank && lineComplete && isHeaderLine(text, lineStart, lineEnd)) {
-      starts.push(lineStart);
+    if (lineComplete) {
+      if (lineStart > 0 && previousBlank && isHeaderLine(text, lineStart, lineEnd)) {
+        starts.push(lineStart);
+      } else {
+        const glued = GLUED_HEADER.exec(text.slice(lineStart, lineEnd));
+        if (glued) starts.push(lineStart + glued.index);
+      }
     }
     if (newline === -1) {
-      return {
-        starts,
-        committedEnd: !final && headerLineSoFar(text.slice(lineStart)) ? lineStart : text.length,
-      };
+      return { starts, committedEnd: final ? text.length : heldBackFrom(text, lineStart) };
     }
     previousBlank = text.slice(lineStart, lineEnd).trim() === "";
     lineStart = newline + 1;

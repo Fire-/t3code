@@ -196,6 +196,7 @@ describe("droidTranscriptEntries", () => {
       ]),
       record("a2", "assistant", [
         thinking("\n\n**Skipped**\n\nA blank preamble shows no empty row."),
+        thinking("**Glued**\n\nPrepared.**Next part**\n\nFor the meatballs."),
       ]),
     ]);
 
@@ -206,6 +207,8 @@ describe("droidTranscriptEntries", () => {
       ["reasoning", "**Solo**\n\nThe **Label**: not a header stays inside."],
       ["assistant", "Done."],
       ["reasoning", "**Skipped**\n\nA blank preamble shows no empty row."],
+      ["reasoning", "**Glued**\n\nPrepared."],
+      ["reasoning", "**Next part**\n\nFor the meatballs."],
     ]);
   });
 

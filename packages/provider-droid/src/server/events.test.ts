@@ -394,6 +394,31 @@ describe("assistant text and reasoning [VAL-TURN-007]", () => {
     assert.strictEqual(last(`${base}:section:1`)?.text, "**Checking tests**\n\nRun.");
   });
 
+  it("[VAL-TURN-007] splits at a header Droid glued onto the previous section's last sentence", () => {
+    const { events } = feed([
+      thinkingDelta("**Organizing data**\n\nPrepared."),
+      thinkingDelta("**Struct"),
+      thinkingDelta("uring meatballs**"),
+      thinkingDelta("\n\nFor the meatballs."),
+      thinkingComplete(),
+    ]);
+    const reasoning = turnItems(events).flatMap((item) =>
+      item.type === "reasoning" ? [item] : [],
+    );
+    const base = `provider-turn-1:reasoning:${MESSAGE_ID}:0`;
+    for (const item of reasoning) {
+      if (item.nativeItemRef?.nativeId !== base) continue;
+      assert.ok(!item.text.includes("**Struct"), "glued header text leaked into section 0");
+    }
+    const last = (nativeId: string) =>
+      reasoning.filter((item) => item.nativeItemRef?.nativeId === nativeId).at(-1);
+    assert.strictEqual(last(base)?.text, "**Organizing data**\n\nPrepared.");
+    assert.strictEqual(
+      last(`${base}:section:1`)?.text,
+      "**Structuring meatballs**\n\nFor the meatballs.",
+    );
+  });
+
   it("[VAL-TURN-007] keeps a bold line that a later delta turns into inline bold in one item", () => {
     const { events } = feed([
       thinkingDelta("Working.\n\n**Label**"),
