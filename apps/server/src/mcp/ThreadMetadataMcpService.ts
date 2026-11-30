@@ -186,6 +186,13 @@ const make = Effect.gen(function* () {
   ) {
     const threadId = yield* targetId(scope, input.threadId);
     const { stateDir } = yield* ServerConfig.ServerConfig;
+    if (input.action === "get") {
+      yield* readTarget(scope, threadId);
+      const stored = yield* ThreadIdentity.get(stateDir, threadId).pipe(
+        Effect.mapError(identityStoreFailure),
+      );
+      return { threadId, identity: stored ?? null };
+    }
     return yield* commands.withLock(
       threadId,
       Effect.gen(function* () {
@@ -196,8 +203,6 @@ const make = Effect.gen(function* () {
         }
         const stored = yield* Effect.gen(function* () {
           switch (input.action) {
-            case "get":
-              return yield* ThreadIdentity.get(stateDir, threadId);
             case "clear":
               return yield* ThreadIdentity.clear(stateDir, threadId);
             case "set": {

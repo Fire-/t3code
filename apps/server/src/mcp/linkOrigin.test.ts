@@ -468,6 +468,127 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
     }),
   );
 
+  it.effect(
+    "lets read-only clients and lower-mode threads read an identity without allowing writes",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const higherThreadId = ThreadId.make("thread:identity-higher");
+        const lowerThreadId = ThreadId.make("thread:identity-lower");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:identity-higher"),
+          threadId: higherThreadId,
+          projectId,
+          title: "Higher mode thread",
+          modelSelection: { instanceId, model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:identity-lower"),
+          threadId: lowerThreadId,
+          projectId,
+          title: "Lower mode thread",
+          modelSelection: { instanceId, model: "gpt-5" },
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("dispatch:identity-lower"),
+          threadId: lowerThreadId,
+          messageId: MessageId.make("msg:identity-lower"),
+          createdBy: "user",
+          creationSource: "web",
+          text: "Inspect the other thread's identity.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+
+        const identity = { name: "Lark", note: "Keep this." };
+        const seeded = yield* call(claudeCode, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "set",
+          ...identity,
+        });
+        assert.equal(seeded.isError, false, JSON.stringify(seeded.content));
+
+        // Read-only MCP client may get, may not set or clear.
+        const reader = clientScope("reader", false, "read-only");
+        const readOnlyGet = yield* call(reader, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "get",
+        });
+        assert.equal(readOnlyGet.isError, false, JSON.stringify(readOnlyGet.content));
+        assert.deepEqual(readOnlyGet.structuredContent, { threadId: higherThreadId, identity });
+        assert.equal(
+          failureCode(
+            yield* call(reader, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "set",
+              name: "Wren",
+            }),
+          ),
+          "capability_denied",
+        );
+        assert.equal(
+          failureCode(
+            yield* call(reader, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "clear",
+            }),
+          ),
+          "capability_denied",
+        );
+
+        // Lower-mode thread may get a higher-mode thread's identity, may not set or clear it.
+        const lowerScope: McpInvocationContext.McpInvocationScope = {
+          ...claudeCode,
+          client: undefined,
+          thread: {
+            threadId: lowerThreadId,
+            providerInstanceId: instanceId,
+            providerSessionId: "identity-lower",
+          },
+        };
+        const lowerGet = yield* call(lowerScope, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "get",
+        });
+        assert.equal(lowerGet.isError, false, JSON.stringify(lowerGet.content));
+        assert.deepEqual(lowerGet.structuredContent, { threadId: higherThreadId, identity });
+        assert.equal(
+          failureCode(
+            yield* call(lowerScope, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "set",
+              name: "Wren",
+            }),
+          ),
+          "runtime_mode_escalation_denied",
+        );
+        assert.equal(
+          failureCode(
+            yield* call(lowerScope, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "clear",
+            }),
+          ),
+          "runtime_mode_escalation_denied",
+        );
+      }),
+  );
+
   it.effect("is not fenced when the link has full access, but still says where it came from", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
