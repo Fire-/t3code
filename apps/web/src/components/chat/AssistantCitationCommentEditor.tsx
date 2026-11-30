@@ -20,6 +20,8 @@ import { Button } from "../ui/button";
 export type AssistantCitationCommentDictation = {
   /** False when nothing is being dictated; otherwise `settle` gets the comment once it is transcribed. */
   finish: (settle: (comment: string) => void) => boolean;
+  /** Whether speech is being recorded or transcribed into the comment. */
+  active: () => boolean;
 };
 
 export function AssistantCitationCommentEditor({
@@ -77,6 +79,7 @@ export function AssistantCitationCommentEditor({
       speech.submitAfterDictation(settle);
       return true;
     },
+    active: () => speech.blocksSubmission || speech.preparing,
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
   const submit = () => {

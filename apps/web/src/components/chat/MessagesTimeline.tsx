@@ -14,7 +14,6 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
-  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
   type AssistantCitation,
   type EnvironmentId,
   MessageId,
@@ -78,7 +77,7 @@ import {
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import {
-  captureTappedAssistantBlock,
+  captureTapCiteItem,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { useCitationCommentOpen } from "./citationCommentPresence";
@@ -1161,15 +1160,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
       // A long press selects text, which the Cite chip offers instead.
       if (window.getSelection()?.isCollapsed === false) return;
-      const tapped = captureTappedAssistantBlock(target);
+      const tapped = captureTapCiteItem(target);
       const messageId = tapped?.source.dataset.assistantCitationSource;
-      if (
-        !tapped ||
-        messageId !== tapCiteMessageId ||
-        tapped.selector.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH
-      ) {
-        return;
-      }
+      if (!tapped || messageId !== tapCiteMessageId) return;
       onCiteAssistantText(
         {
           version: 1,

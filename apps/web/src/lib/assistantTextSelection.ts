@@ -1,4 +1,4 @@
-import { type AssistantCitation } from "@t3tools/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
 
 import { mathWrapperOf } from "../markdown-clipboard";
 
@@ -226,6 +226,17 @@ export function captureTappedAssistantBlock(
   if (block.tagName === "LI" && nestedList) range.setEndBefore(nestedList);
   const captured = captureRenderedTextRange(source, range, true);
   return captured === null ? null : { source, ...captured };
+}
+
+/** What a tap cites in a response in "Cite items" mode, or null where the tap cites nothing. */
+export function captureTapCiteItem(
+  target: EventTarget | null,
+): ReturnType<typeof captureTappedAssistantBlock> {
+  if (!(target instanceof Element) || !target.closest('[data-tap-cite="true"]')) return null;
+  const tapped = captureTappedAssistantBlock(target);
+  return tapped && tapped.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
+    ? tapped
+    : null;
 }
 
 /** How much of a response a reply carries: enough to recognise it, not to resend it. */

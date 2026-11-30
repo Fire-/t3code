@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  captureTapCiteItem,
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
@@ -194,6 +195,8 @@ export function AssistantCitationChip({
     sourceAnchor?: AssistantCitationSourceAnchor | undefined;
     onOpenChange: (open: boolean) => void;
     onCancel?: () => void;
+    /** A new cite whose box stays open for a tap on another item; that item's cite replaces it. */
+    onYieldToNextCite?: () => void;
     onSave: (comment: string) => boolean;
     onSaveAndSend?: (comment: string) => boolean;
     onDraftChange?: (comment: string) => void;
@@ -241,6 +244,15 @@ export function AssistantCitationChip({
       });
     return !finishing && settleDraft(reason);
   };
+  // Closing an empty new cite keeps its chip, and the tap's click is about to cite the tapped
+  // item; staying open lets that cite take this one's place. A typed comment closes and saves.
+  const yieldsToTappedItem = (reason: string, event: Event | undefined): boolean =>
+    reason === "outside-press" &&
+    commentEditor?.onYieldToNextCite !== undefined &&
+    !citation.comment &&
+    !draftCommentRef.current?.trim() &&
+    dictationRef.current?.active() !== true &&
+    captureTapCiteItem(event?.target ?? null) !== null;
   // The timeline virtualizes rows and folds finished turns, so cited text can vanish mid-typing.
   // Re-anchor at the chip instead of closing, which would drop the typist into the composer.
   const onSourceUnavailable = useEffectEvent(() => {
@@ -318,6 +330,11 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            if (!open && yieldsToTappedItem(eventDetails.reason, eventDetails.event)) {
+              eventDetails.cancel();
+              commentEditor.onYieldToNextCite?.();
+              return;
+            }
             if (!open && !settleDraftOnClose(eventDetails.reason)) {
               eventDetails.cancel();
               return;
