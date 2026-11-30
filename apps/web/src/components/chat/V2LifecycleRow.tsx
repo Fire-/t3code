@@ -519,7 +519,7 @@ function SubagentTimelineLink(props: {
   });
   const toggleDetail = () => {
     const next = !expanded;
-    ctx.onToggleWorkEntry(props.anchorRowId ?? detailKey, !next);
+    ctx.onToggleWorkEntry(props.anchorRowId ?? detailKey);
     if (next) ctx.workGroupViewState.expandedEntries.add(detailKey);
     else ctx.workGroupViewState.expandedEntries.delete(detailKey);
     setExpanded(next);
