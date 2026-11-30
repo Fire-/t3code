@@ -156,12 +156,15 @@ export const rewriteSessionIdentity = Effect.fn("Droid.rewriteSessionIdentity")(
   }
 
   const next = yield* encodeSettings(nextSettings);
+  // Droid keeps session settings owner-only; temp files would otherwise get the umask default.
+  const mode = (yield* fs.stat(settingsPath)).mode & 0o777;
   const replace = Effect.fnUntraced(function* (destination: string, contents: string) {
     const temp = yield* fs.makeTempFileScoped({
       directory: path.dirname(settingsPath),
       prefix: ".settings-identity-",
     });
     yield* fs.writeFileString(temp, contents);
+    yield* fs.chmod(temp, mode);
     yield* fs.rename(temp, destination);
   });
   yield* replace(`${settingsPath}.bak-identity`, previous);

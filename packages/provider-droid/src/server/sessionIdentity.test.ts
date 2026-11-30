@@ -66,6 +66,23 @@ describe("rewriteSessionIdentity", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("keeps the settings file's permissions on the rewrite and its backup", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-droid-id-" });
+      const sessions = path.join(home, ".factory", "sessions");
+      yield* fs.makeDirectory(sessions, { recursive: true });
+      const settingsPath = path.join(sessions, "s-3.settings.json");
+      yield* fs.writeFileString(settingsPath, `${JSON.stringify({ model: "m" })}\n`);
+      yield* fs.chmod(settingsPath, 0o600);
+
+      yield* rewriteSessionIdentity(home, "s-3", alpha);
+      assert.strictEqual((yield* fs.stat(settingsPath)).mode & 0o777, 0o600);
+      assert.strictEqual((yield* fs.stat(`${settingsPath}.bak-identity`)).mode & 0o777, 0o600);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("keeps systemPrompt when extra keys remain after clearing an empty append", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
