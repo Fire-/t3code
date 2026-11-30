@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -41,6 +42,8 @@ const state = vi.hoisted(() => ({
     };
     session: { status: "ready" | "stopped" } | null;
     latestTurn: null;
+    pinnedAt?: string | null;
+    pinOrderKey?: string | null;
   }[],
   familyThreads: [] as {
     id: ThreadId;
@@ -497,5 +500,32 @@ describe("thread action permissions", () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+});
+
+describe("pin placement", () => {
+  it("places a new pin just below the top pinned thread", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-top"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "g",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().pinThread(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "pin",
+        input: { threadId: "thread", orderKey: pinOrderKeyBetween("g", "t") },
+      }),
+    ]);
   });
 });
