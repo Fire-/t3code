@@ -215,6 +215,11 @@ it("a reply cite comment being typed stays open and focused when the running tur
   });
   await userEvent.click(page.getByRole("button", { name: "Cite selection" }));
   const commentBox = page.getByRole("textbox", { name: "Comment on selected text" });
+  // Docked above the composer on a coarse pointer, the box waits for a tap before it takes
+  // focus, so the soft keyboard only opens when the user asks for it.
+  await expect.element(commentBox).toBeVisible();
+  expect(document.activeElement).not.toBe(commentBox.element());
+  await userEvent.click(commentBox);
   await expect.element(commentBox).toHaveFocus();
   await userEvent.keyboard("half");
 
