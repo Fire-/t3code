@@ -6,6 +6,7 @@ import {
   CommandId,
   ContextTransferId,
   EnvironmentId,
+  MessageId,
   NodeId,
   type OrchestrationV2Run,
   ProjectId,
@@ -382,6 +383,11 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       // Not the user's own thread, nor another link's.
       assert.equal(failureCode(yield* rename(laptop, users)), "capability_denied");
       assert.equal(failureCode(yield* rename(desk, ownLaunch)), "capability_denied");
+      const identity = (scope: McpInvocationContext.McpInvocationScope, threadId: ThreadId) =>
+        call(scope, "t3_thread_identity", { threadId, action: "set", name: "Lark" });
+      assert.equal((yield* identity(laptop, ownLaunch)).isError, false);
+      assert.equal(failureCode(yield* identity(laptop, users)), "capability_denied");
+      assert.equal(failureCode(yield* identity(desk, ownLaunch)), "capability_denied");
       assert.equal((yield* projections.getThreadShell(users))?.title, "The user's own");
       // An ordinary outside agent is not fenced.
       assert.equal((yield* rename(claudeCode, users)).isError, false);
@@ -407,6 +413,58 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       // Reads are not fenced.
       const read = yield* call(laptop, "t3_thread_read", { threadId: users });
       assert.equal(read.isError, false);
+    }),
+  );
+
+  it.effect("sets, gets, and clears identities over MCP, defaulting to the caller's thread", () =>
+    Effect.gen(function* () {
+      const threadId = yield* usersOwnThread;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("identity:active-run"),
+        threadId,
+        messageId: MessageId.make("identity:first-message"),
+        createdBy: "user",
+        creationSource: "web",
+        text: "Choose your name.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const scope: McpInvocationContext.McpInvocationScope = {
+        ...claudeCode,
+        client: undefined,
+        thread: { threadId, providerInstanceId: instanceId, providerSessionId: "identity" },
+      };
+      const child = yield* launch(scope, "Child with its own identity", {
+        identity: { name: "Wren" },
+      });
+      const invoke = (args: Record<string, unknown>) => call(scope, "t3_thread_identity", args);
+      const unset = { threadId, identity: null };
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, unset);
+      const identity = { name: "Lark", note: "Named together." };
+      assert.deepEqual(
+        (yield* invoke({ action: "set", name: "  Lark  ", note: identity.note })).structuredContent,
+        { threadId, identity },
+      );
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, {
+        threadId,
+        identity,
+      });
+      for (const args of [
+        { action: "set" },
+        { action: "set", name: "Lark\nWren" },
+        { action: "set", name: "Lark", note: "x".repeat(501) },
+        { action: "get", name: "Wren" },
+      ]) {
+        assert.instanceOf(yield* Effect.flip(invoke(args)), McpSchema.InvalidParams);
+      }
+      assert.deepEqual((yield* invoke({ action: "clear" })).structuredContent, unset);
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, unset);
+      assert.deepEqual((yield* invoke({ action: "get", threadId: child })).structuredContent, {
+        threadId: child,
+        identity: { name: "Wren" },
+      });
     }),
   );
 

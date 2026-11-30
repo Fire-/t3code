@@ -175,6 +175,15 @@ const handlers = {
         return yield* service.update(scope, input);
       }),
   ),
+  t3_thread_identity: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
+        return yield* service.identity(scope, input);
+      }),
+  ),
   t3_thread_send: McpToolAccess.afterForwarding(
     McpToolAccess.writesThreads(
       (input) => [input.threadId],
