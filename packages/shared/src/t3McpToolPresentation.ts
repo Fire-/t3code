@@ -557,10 +557,13 @@ export function resolveT3McpToolDefinition(
     const query = fields?.query ?? asSummaryInput(fields?.args)?.query;
     if (typeof query === "string" && query.trim() !== "") return PULL_REQUEST_SEARCH;
   }
-  const action = fields?.action ?? asSummaryInput(fields?.args)?.action;
-  if (name === "t3_thread_identity" && typeof action === "string") {
-    const identityAction = THREAD_IDENTITY_ACTIONS[action];
-    if (identityAction !== undefined) return identityAction;
+  const action = fields?.action;
+  if (
+    name === "t3_thread_identity" &&
+    typeof action === "string" &&
+    Object.hasOwn(THREAD_IDENTITY_ACTIONS, action)
+  ) {
+    return THREAD_IDENTITY_ACTIONS[action]!;
   }
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(T3_MCP_TOOLS, actionTool)

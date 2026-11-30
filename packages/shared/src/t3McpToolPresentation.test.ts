@@ -97,4 +97,12 @@ describe("resolveT3McpSummaryAction", () => {
       "thread-identity-update",
     );
   });
+
+  it("falls back to the generic thread identity label for unknown actions", () => {
+    for (const action of ["toString", "constructor", "rename"]) {
+      expect(resolveT3McpToolPresentation("t3_thread_identity", { action })?.displayName).toBe(
+        "Manage thread identity",
+      );
+    }
+  });
 });
