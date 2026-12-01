@@ -6,7 +6,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { topOfStandardPinTierOrderKey } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  bottomOfLeadingPinTierOrderKey,
+  isLeadingPinTierKey,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -922,6 +926,23 @@ export function useThreadActions() {
     });
   };
 
+  /** Moves a pinned thread between the top tier and the standard tier: a
+      standard pin goes below every top-tier pin, a top-tier pin back to the
+      top of the standard tier. */
+  const toggleTopPinTier = (target: ScopedThreadRef) => {
+    const thread = readThreadShell(target);
+    if (!thread || thread.pinnedAt == null) return AsyncResult.success(undefined);
+    const pinnedKeys = readThreadShells().flatMap((shell) =>
+      shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+    );
+    const orderKey = isLeadingPinTierKey(thread.pinOrderKey)
+      ? topOfStandardPinTierOrderKey(pinnedKeys)
+      : bottomOfLeadingPinTierOrderKey(pinnedKeys);
+    return orderKey === null
+      ? AsyncResult.success(undefined)
+      : reorderPinnedThread(target, orderKey);
+  };
+
   const reorderActiveThread = async (target: ScopedThreadRef, orderKey: string) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -1075,6 +1096,7 @@ export function useThreadActions() {
     unpinThread,
     confirmAndUnpinThread,
     reorderPinnedThread,
+    toggleTopPinTier,
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
