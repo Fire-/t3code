@@ -2926,7 +2926,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             cwd,
             detail: "fatal: not a git repository (or any of the parent directories): .git",
           });
-        const layerService = OrchestratorMcpService.layer.pipe(
+        const layerService = layerMcp.pipe(
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               isNonGitProject: () => Effect.succeed(true),
