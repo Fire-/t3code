@@ -18,11 +18,6 @@ import {
   expandAssistantCitationsForProvider,
   expandTaskCitationsForProvider,
 } from "./assistantCitations.ts";
-
-/** The provider form of every inline cite: task cites carry their own block beside the assistant quotes. */
-export function expandCitationsForProvider(text: string): string {
-  return expandAssistantCitationsForProvider(expandTaskCitationsForProvider(text));
-}
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -34,6 +29,11 @@ const CONTEXT_LINK = new RegExp(
   String.raw`(!?)\[([^[\]\n]{0,${MAX_LINK_LABEL_LENGTH}})\]\((${COMPOSER_CONTEXT_HREF_PREFIX}[^\s)]{1,200})\)`,
   "g",
 );
+
+/** The provider form of every inline cite: task cites carry their own block beside the assistant quotes. */
+export function expandCitationsForProvider(text: string): string {
+  return expandAssistantCitationsForProvider(expandTaskCitationsForProvider(text));
+}
 
 // The digest alone distinguishes producer ids sharing the truncated 48-character slug.
 function fnv1a64(value: string): string {

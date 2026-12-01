@@ -144,6 +144,7 @@ import {
   TaskCitationChip,
   TaskCiteStepsContext,
   taskCitationStaleness,
+  type TaskCiteStepStatus,
 } from "./chat/TaskCitationChip";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import { getTimelinePageScrollKey } from "./chat/pageScrollController";
@@ -239,6 +240,8 @@ export interface ComposerPromptEditorProps {
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => void;
+  /** The live to-do list for task cite staleness; null, as in a queued preview, hides it. */
+  taskCiteSteps?: ReadonlyArray<TaskCiteStepStatus> | null | undefined;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
 }
 
@@ -1085,17 +1088,19 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   // effect). Its collapsed cursor cannot represent a caret inside unknown `$name` text, so retain
   // the exact Markdown offset here.
   return (
-    <ComposerPromptEditorTiptapInner
-      key={props.literalText ? "literal" : props.richTextEnabled ? "rich" : "plain"}
-      {...props}
-      restoreFocusRef={restoreFocusRef}
-      initialExpandedCursor={
-        selection?.value === props.value && selection.cursor === props.cursor
-          ? selection.expandedCursor
-          : expandCollapsedComposerCursor(props.value, props.cursor, props.literalText)
-      }
-      onChange={onChange}
-    />
+    <TaskCiteStepsContext value={props.taskCiteSteps ?? null}>
+      <ComposerPromptEditorTiptapInner
+        key={props.literalText ? "literal" : props.richTextEnabled ? "rich" : "plain"}
+        {...props}
+        restoreFocusRef={restoreFocusRef}
+        initialExpandedCursor={
+          selection?.value === props.value && selection.cursor === props.cursor
+            ? selection.expandedCursor
+            : expandCollapsedComposerCursor(props.value, props.cursor, props.literalText)
+        }
+        onChange={onChange}
+      />
+    </TaskCiteStepsContext>
   );
 }
 

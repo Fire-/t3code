@@ -306,6 +306,8 @@ interface ComposerSendInput {
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
+  /** The thread's live to-do list, for the send-time stale notes on task cites. */
+  readonly todoList: ThreadTodoListPresentation | null;
 }
 
 /**
@@ -314,12 +316,7 @@ interface ComposerSendInput {
  * thread, a feedback upload, and resuming an interrupted run. Each path restores the draft
  * when it fails.
  */
-export function useComposerSend(
-  input: ComposerSendInput & {
-    /** The thread's live to-do list, for the send-time stale notes on task cites. */
-    readonly todoList: ThreadTodoListPresentation | null;
-  },
-) {
+export function useComposerSend(input: ComposerSendInput) {
   const {
     environmentId,
     routeThreadKey,

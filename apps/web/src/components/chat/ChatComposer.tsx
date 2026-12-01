@@ -181,6 +181,7 @@ import {
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
+import { type TaskCiteStepStatus } from "./TaskCitationChip";
 import {
   ComposerContextActionsContext,
   composerContextRecordsFromDraft,
@@ -400,6 +401,8 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
+  /** The thread's live to-do list, so task cite chips can dim when their item drifts. */
+  taskCiteSteps?: ReadonlyArray<TaskCiteStepStatus> | null | undefined;
   canOperateThread: boolean;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
@@ -644,6 +647,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onRestoreEditingQueuedAttachment,
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
+    taskCiteSteps,
   } = props;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -4130,6 +4134,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <ComposerContextActionsContext value={composerContextActions}>
                   <ComposerPromptEditor
                     draftKey={composerDraftTargetKey}
+                    taskCiteSteps={taskCiteSteps}
                     // Switching threads lands focus here, so the label names the thread.
                     ariaLabel={
                       activeThread
