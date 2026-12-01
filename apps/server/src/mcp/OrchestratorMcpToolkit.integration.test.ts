@@ -1,6 +1,7 @@
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as ServerConfig from "../config.ts";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -266,6 +267,7 @@ describe("orchestrator MCP toolkit", () => {
         }),
       ]);
       const layerTest = layerOrchestratorToolkit.pipe(
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-toolkit-" })),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(layerOrchestration),
         Layer.provide(

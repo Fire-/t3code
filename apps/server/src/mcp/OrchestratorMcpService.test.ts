@@ -31,6 +31,8 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -85,10 +87,15 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
-const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-  Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+const layerIdentityConfig = ServerConfig.layerTest(process.cwd(), {
+  prefix: "t3-mcp-identity-",
+}).pipe(Layer.provideMerge(NodeServices.layer));
+const layerMcp = OrchestratorMcpService.layer.pipe(Layer.provideMerge(layerIdentityConfig));
+const layerLaunchStubs = Layer.mergeAll(
+  Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
 );
+const layerOrchestratorService = layerMcp.pipe(Layer.provide(layerLaunchStubs));
 
 describe("OrchestratorMcpService", () => {
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
@@ -2811,7 +2818,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           cwd,
           detail: "fatal: not a git repository (or any of the parent directories): .git",
         });
-      const layerService = OrchestratorMcpService.layer.pipe(
+      const layerService = layerMcp.pipe(
         Layer.provide(
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             isNonGitProject: () => Effect.succeed(true),
@@ -3496,7 +3503,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.layerTest(),
         );
-        const layerService = OrchestratorMcpService.layer.pipe(
+        const layerService = layerMcp.pipe(
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               prepareRun: (input) =>
@@ -3533,6 +3540,13 @@ describe("OrchestratorMcpService provider resolution", () => {
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
         const accepted = yield* Ref.make(false);
+        const identity = { name: "Wren" };
+        const renamed = { name: "Lark" };
+        const observed: Array<ThreadIdentity.ThreadIdentity | undefined> = [];
+        const identityServices = yield* Layer.build(layerIdentityConfig);
+        const { stateDir } = yield* ServerConfig.ServerConfig.pipe(
+          Effect.provide(identityServices),
+        );
         const everyCandidateDisabled = yield* Ref.make(false);
         const task = {
           id: taskId,
@@ -3583,7 +3597,14 @@ describe("OrchestratorMcpService provider resolution", () => {
                 ),
               ),
             dispatch: (command) =>
-              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+              ThreadIdentity.get(
+                stateDir,
+                IdAllocator.derive.delegatedTaskThread({ commandId: command.commandId }),
+              ).pipe(
+                Effect.tap((stored) => Effect.sync(() => observed.push(stored))),
+                Effect.orDie,
+                Effect.provide(identityServices),
+                Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
                 Effect.andThen(Ref.set(accepted, true)),
                 Effect.as({
                   sequence: 1,
@@ -3624,8 +3645,15 @@ describe("OrchestratorMcpService provider resolution", () => {
             target: { driverKind: ProviderDriverKind.make("codex") },
             mode: "async",
             clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
           });
           assert.equal(first.status, "running");
+          const firstCommand = (yield* Ref.get(dispatched))[0] as { commandId: CommandId };
+          yield* ThreadIdentity.set(
+            stateDir,
+            IdAllocator.derive.delegatedTaskThread({ commandId: firstCommand.commandId }),
+            renamed,
+          ).pipe(Effect.provide(identityServices));
 
           yield* Ref.set(everyCandidateDisabled, true);
 
@@ -3634,6 +3662,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             target: { driverKind: ProviderDriverKind.make("codex") },
             mode: "async",
             clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
           });
           assert.equal(retry.status, "running");
 
@@ -3643,7 +3672,16 @@ describe("OrchestratorMcpService provider resolution", () => {
             modelSelection: { instanceId: string; model: string };
           };
           assert.equal(retryCommand.modelSelection.instanceId, codexInstanceId);
-        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+          assert.deepEqual(observed, [identity, renamed]);
+        }).pipe(
+          Effect.provide(
+            OrchestratorMcpService.layer.pipe(
+              Layer.provide(layerLaunchStubs),
+              Layer.provide(layerDependencies),
+              Layer.provide(Layer.succeedContext(identityServices)),
+            ),
+          ),
+        );
       }),
   );
 
@@ -4351,7 +4389,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       /** Stores each keyed create under the id its key derives, as the real service does. */
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
-      OrchestratorMcpService.layer.pipe(
+      layerMcp.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(
           Layer.mock(GitVcsDriver.GitVcsDriver)({
@@ -4634,7 +4672,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
     ) =>
-      OrchestratorMcpService.layer.pipe(
+      layerMcp.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(
