@@ -370,6 +370,22 @@ it("reuses the parse of a remounted message that has stable extensions", async (
   expect(parses()).toBe(2);
 });
 
+it("renders a sent task cite as a quote card with its comment", async () => {
+  setup();
+  const text =
+    "[Task: Already did](t3-task-cite://v1/acp-step-2?text=Waiting+on+fire%3A+confirm+the+tab+renders&index=2&total=4&status=pending&comment=Already+did&note=now-completed)";
+  await using screen = await renderText(text, { extensions: USER_MESSAGE });
+  const card = screen.container.querySelector<HTMLElement>('[aria-label^="Cited task:"]');
+  if (!card) throw new Error("no task cite card rendered");
+  await expect.element(card).toBeVisible();
+  expect(card.textContent).toContain("#2 of 4");
+  expect(card.textContent).toContain("Waiting on fire: confirm the tab renders");
+  // The comment rides in the same copy boundary, right under the quote.
+  expect(card.closest<HTMLElement>("[data-markdown-copy]")?.textContent).toContain("Already did");
+  // The cite is not a bare link: sanitization must keep the t3-task-cite href for the card.
+  expect(screen.container.querySelector("a")).toBeNull();
+});
+
 it("highlights a code block's own source when an earlier block of the same length was cached", async () => {
   setup();
   const highlightedText = (container: HTMLElement) =>
