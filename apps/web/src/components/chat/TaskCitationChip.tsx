@@ -1,7 +1,9 @@
 import {
+  matchTaskCitationStep,
   serializeTaskCitation,
   taskCitationLabel,
   type TaskCitation,
+  type TaskCiteLiveStep,
 } from "@t3tools/shared/assistantCitations";
 import { useGT } from "gt-react";
 import {
@@ -38,14 +40,16 @@ function TaskStatusGlyph({ status }: { status: TaskCitation["status"] }) {
 }
 
 /** How the live list drifted from the cited snapshot while the chip waits in the draft. */
-export type TaskCitationStaleness = "changed" | "gone";
+export type TaskCitationStaleness =
+  | { readonly kind: "changed"; readonly liveStatus: TaskCitation["status"] }
+  | { readonly kind: "gone" };
 
 const omitComment = (citation: TaskCitation): TaskCitation => {
   const { comment: _comment, ...quoted } = citation;
   return quoted;
 };
 
-export type TaskCiteStepStatus = { readonly id: string; readonly status: TaskCitation["status"] };
+export type TaskCiteStepStatus = TaskCiteLiveStep;
 
 /** The live list's steps at the composer; null, as in a queued message preview, hides staleness. */
 export const TaskCiteStepsContext = createContext<ReadonlyArray<TaskCiteStepStatus> | null>(null);
@@ -55,9 +59,9 @@ export function taskCitationStaleness(
   steps: ReadonlyArray<TaskCiteStepStatus> | null,
 ): TaskCitationStaleness | undefined {
   if (!steps) return undefined;
-  const step = steps.find((candidate) => candidate.id === citation.stepId);
-  if (!step) return "gone";
-  return step.status === citation.status ? undefined : "changed";
+  const step = matchTaskCitationStep(citation, steps);
+  if (!step) return { kind: "gone" };
+  return step.status === citation.status ? undefined : { kind: "changed", liveStatus: step.status };
 }
 
 /**
@@ -118,9 +122,9 @@ export function TaskCitationChip({
   };
   const label = taskCitationLabel(taskCitation);
   const staleLabel =
-    staleness === "gone"
+    staleness?.kind === "gone"
       ? gt("Task is no longer in the current list")
-      : staleness === "changed"
+      : staleness?.kind === "changed"
         ? gt("Task changed since it was cited")
         : null;
   const composerLabel = (
@@ -131,7 +135,11 @@ export function TaskCitationChip({
       </ContextChipLabel>
       {staleness ? (
         <span aria-hidden className="shrink-0 opacity-70 [&_svg]:size-[0.85em]">
-          {staleness === "gone" ? <CircleAlertIcon /> : <TaskStatusGlyph status="completed" />}
+          {staleness.kind === "gone" ? (
+            <CircleAlertIcon />
+          ) : (
+            <TaskStatusGlyph status={staleness.liveStatus} />
+          )}
         </span>
       ) : null}
       {staleLabel ? <span className="sr-only">{staleLabel}</span> : null}

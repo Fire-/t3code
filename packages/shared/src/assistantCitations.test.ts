@@ -19,6 +19,7 @@ import {
   expandTaskCitationsForProvider,
   formatAssistantCitationHref,
   formatTaskCitationHref,
+  matchTaskCitationStep,
   parseAssistantCitationHref,
   parseTaskCitationHref,
   renderAssistantCitationsAsText,
@@ -415,8 +416,8 @@ describe("task citation references", () => {
     const marker = serializeTaskCitation(taskCitation);
     const prompt = `Look at ${marker}.`;
     const annotated = annotateTaskCitationsForSend(prompt, [
-      { id: "step:1", status: "completed" },
-      { id: "step:7", status: "completed" },
+      { id: "step:1", text: "Something else", status: "completed" },
+      { id: "step:7", text: taskCitation.text, status: "completed" },
     ]);
     expect(collectTaskCitations(annotated)[0]?.citation.note).toBe("now-completed");
     // The rest of the href stays identical, so the chip still parses the same.
@@ -425,7 +426,7 @@ describe("task citation references", () => {
 
   it("annotates a cite whose item disappeared from the list", () => {
     const annotated = annotateTaskCitationsForSend(serializeTaskCitation(taskCitation), [
-      { id: "step:1", status: "pending" },
+      { id: "step:1", text: "Something else", status: "pending" },
     ]);
     expect(collectTaskCitations(annotated)[0]?.citation.note).toBe("missing");
     expect(annotateTaskCitationsForSend(serializeTaskCitation(taskCitation), null)).toContain(
@@ -435,14 +436,56 @@ describe("task citation references", () => {
 
   it("leaves a current cite and its existing note alone", () => {
     const marker = serializeTaskCitation(taskCitation);
-    const steps = [{ id: "step:7", status: "pending" as const }];
+    const steps = [{ id: "step:7", text: taskCitation.text, status: "pending" as const }];
     expect(annotateTaskCitationsForSend(marker, steps)).toBe(marker);
     const stale = serializeTaskCitation({ ...taskCitation, note: "now-completed" });
     // A still-open editor can annotate twice; the newest truth replaces the old note.
     expect(annotateTaskCitationsForSend(stale, steps)).toBe(marker);
     // The snapshot still says pending, so a completed item keeps its changed note.
-    expect(annotateTaskCitationsForSend(stale, [{ id: "step:7", status: "completed" }])).toBe(
-      stale,
+    expect(
+      annotateTaskCitationsForSend(stale, [
+        { id: "step:7", text: taskCitation.text, status: "completed" },
+      ]),
+    ).toBe(stale);
+  });
+
+  // Droid step ids are positional (`todo-${index}`), so the text decides where a cite landed.
+  it("matches a cite whose text moved to a different positional id", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-1" });
+    const steps = [
+      { id: "todo-0", text: "A step inserted above the cited one", status: "pending" as const },
+      { id: "todo-1", text: "The step that used to sit above the cited one", status: "completed" },
+      { id: "todo-2", text: taskCitation.text, status: "pending" as const },
+      { id: "todo-3", text: "The step after the cited one", status: "pending" as const },
+    ] as const;
+    expect(annotateTaskCitationsForSend(marker, steps)).toBe(marker);
+    expect(matchTaskCitationStep({ stepId: "todo-1", text: taskCitation.text }, steps)).toBe(
+      steps[2],
     );
+  });
+
+  it("treats a same-id different-text cite as gone", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-1" });
+    const steps = [
+      { id: "todo-1", text: "Rewritten beyond recognition", status: "pending" as const },
+    ] as const;
+    expect(matchTaskCitationStep({ stepId: "todo-1", text: taskCitation.text }, steps)).toBe(
+      undefined,
+    );
+    expect(annotateTaskCitationsForSend(marker, steps)).toContain("note=missing");
+  });
+
+  it("prefers the same id among steps that share the text", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-2" });
+    const steps = [
+      { id: "todo-1", text: taskCitation.text, status: "running" as const },
+      { id: "todo-2", text: taskCitation.text, status: "completed" as const },
+    ] as const;
+    expect(matchTaskCitationStep({ stepId: "todo-2", text: taskCitation.text }, steps)).toBe(
+      steps[1],
+    );
+    expect(
+      collectTaskCitations(annotateTaskCitationsForSend(marker, steps))[0]?.citation.note,
+    ).toBe("now-completed");
   });
 });

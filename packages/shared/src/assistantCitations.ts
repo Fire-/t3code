@@ -470,23 +470,47 @@ export function citationsToPlainText(prompt: string): string {
   return taskCitationsToPlainText(assistantCitationsToPlainText(prompt));
 }
 
+/** A step of the live list the composer can match a citation against. */
+export type TaskCiteLiveStep = {
+  readonly id: string;
+  readonly text: string;
+  readonly status: TaskCitationStatus;
+};
+
+/**
+ * Finds the live step a citation refers to. Some providers number steps by position (Droid's
+ * `todo-${index}`), so the exact text decides; when several steps share the text, the one whose
+ * id also matches wins.
+ */
+export function matchTaskCitationStep(
+  citation: Pick<TaskCitation, "stepId" | "text">,
+  steps: ReadonlyArray<TaskCiteLiveStep>,
+): TaskCiteLiveStep | undefined {
+  const byText = steps.filter((step) => step.text === citation.text);
+  if (byText.length === 0) return undefined;
+  return byText.find((step) => step.id === citation.stepId) ?? byText[0];
+}
+
 /**
  * Right before send, records how each cited snapshot drifted from the live list. The note rides
  * in the href: the chip and the quote card render the same, and the provider expansion reads it.
  */
 export function annotateTaskCitationsForSend(
   prompt: string,
-  steps: ReadonlyArray<{ readonly id: string; readonly status: TaskCitationStatus }> | null,
+  steps: ReadonlyArray<TaskCiteLiveStep> | null,
 ): string {
   const matches = collectTaskCitations(prompt);
   if (matches.length === 0) return prompt;
-  const stepsById = new Map((steps ?? []).map((step) => [step.id, step.status]));
   return prompt.replace(TASK_CITATION_LINK, (source: string, _label: string, href: string) => {
     const citation = parseTaskCitationHref(href);
     if (!citation) return source;
-    const status = stepsById.get(citation.stepId);
+    const step = steps ? matchTaskCitationStep(citation, steps) : undefined;
     const note: TaskCitationStaleNote | undefined =
-      status === undefined ? "missing" : status === citation.status ? undefined : `now-${status}`;
+      step === undefined
+        ? "missing"
+        : step.status === citation.status
+          ? undefined
+          : `now-${step.status}`;
     if (note === citation.note) return source;
     const { note: _previousNote, ...snapshot } = citation;
     return serializeTaskCitation(note === undefined ? snapshot : { ...snapshot, note });
