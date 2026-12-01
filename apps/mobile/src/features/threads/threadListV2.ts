@@ -996,6 +996,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -1007,6 +1008,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: true,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
     });
@@ -1018,6 +1020,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
     });

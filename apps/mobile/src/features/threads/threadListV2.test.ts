@@ -680,9 +680,14 @@ describe("buildThreadListV2Items", () => {
   it("marks the boundary between top-tier and standard pinned threads", () => {
     const { items } = buildThreadListV2Items({
       threads: [
-        makeThread({ id: ThreadId.make("home"), pinnedAt: NOW, pinOrderKey: "0t" }),
-        makeThread({ id: ThreadId.make("waiting"), pinnedAt: NOW, pinOrderKey: "g" }),
-        makeThread({ id: ThreadId.make("late"), pinnedAt: NOW, pinOrderKey: "t" }),
+        makeThread({ id: ThreadId.make("home"), title: "home", pinnedAt: NOW, pinOrderKey: "0t" }),
+        makeThread({
+          id: ThreadId.make("waiting"),
+          title: "waiting",
+          pinnedAt: NOW,
+          pinOrderKey: "g",
+        }),
+        makeThread({ id: ThreadId.make("late"), title: "late", pinnedAt: NOW, pinOrderKey: "t" }),
       ],
       environmentId: null,
       searchQuery: "",
@@ -698,8 +703,13 @@ describe("buildThreadListV2Items", () => {
   it("omits the pin tier marker unless both tiers have pinned threads", () => {
     const { items } = buildThreadListV2Items({
       threads: [
-        makeThread({ id: ThreadId.make("waiting"), pinnedAt: NOW, pinOrderKey: "g" }),
-        makeThread({ id: ThreadId.make("late"), pinnedAt: NOW, pinOrderKey: "t" }),
+        makeThread({
+          id: ThreadId.make("waiting"),
+          title: "waiting",
+          pinnedAt: NOW,
+          pinOrderKey: "g",
+        }),
+        makeThread({ id: ThreadId.make("late"), title: "late", pinnedAt: NOW, pinOrderKey: "t" }),
       ],
       environmentId: null,
       searchQuery: "",

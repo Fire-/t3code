@@ -235,10 +235,15 @@ export function planPinnedReorder(input: {
     keysById,
     reservedKeys,
     movedId,
-    movedTier:
-      preserveLeadingTier === true
-        ? pinnedMovedTier({ beforeKey, afterKey, movedKey: keysById.get(movedId) ?? null })
-        : undefined,
+    ...(preserveLeadingTier === true
+      ? {
+          movedTier: pinnedMovedTier({
+            beforeKey,
+            afterKey,
+            movedKey: keysById.get(movedId) ?? null,
+          }),
+        }
+      : {}),
   });
   return orderedIds.flatMap((id, index) => {
     const key = keys[index]!;

@@ -929,7 +929,7 @@ export function useThreadActions() {
   /** Moves a pinned thread between the top tier and the standard tier: a
       standard pin goes below every top-tier pin, a top-tier pin back to the
       top of the standard tier. */
-  const toggleTopPinTier = (target: ScopedThreadRef) => {
+  const toggleTopPinTier = async (target: ScopedThreadRef) => {
     const thread = readThreadShell(target);
     if (!thread || thread.pinnedAt == null) return AsyncResult.success(undefined);
     const pinnedKeys = readThreadShells().flatMap((shell) =>
