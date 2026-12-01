@@ -134,7 +134,9 @@ it("closes a popup left open when the card switches inline, and reopens from the
 
   useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", false);
   await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} />);
-  await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("region", { name: "Thread details" }).getByText("Details for thread-b"))
+    .toBeVisible();
   await setOpen(false);
 
   await screen.rerender(<Card threadRef={threadB} inline={false} fixture={fixture} />);
@@ -151,7 +153,9 @@ it("does not reopen the popover when the card returns from inline mode", async (
 
   useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", false);
   await screen.rerender(<Card threadRef={threadB} inline fixture={fixture} />);
-  await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("region", { name: "Thread details" }).getByText("Details for thread-b"))
+    .toBeVisible();
 
   await screen.rerender(<Card threadRef={threadB} inline={false} fixture={fixture} />);
   await expect.element(page.getByText("Details for thread-b")).not.toBeInTheDocument();
@@ -198,6 +202,7 @@ it("reopens after a normal close", async () => {
 
 it("returns to full density when hidden items make the content fit", async () => {
   using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
   await using screen = await render(<Card threadRef={threadB} inline fixture={fixture} rows={6} />);
   const card = page.getByRole("region", { name: "Thread details" });
   await expect.element(card).toHaveAttribute("data-density", "compact");
@@ -208,6 +213,7 @@ it("returns to full density when hidden items make the content fit", async () =>
 
 it("keeps full density when many automations make the content tall", async () => {
   using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
   await using _screen = await render(
     <Card threadRef={threadB} inline fixture={fixture} rows={2} automationRows={6} />,
   );
@@ -219,6 +225,7 @@ it("keeps full density when many automations make the content tall", async () =>
 
 it("stays full while expanded server rows overflow", async () => {
   using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
   await using _screen = await render(
     <Card threadRef={threadB} inline fixture={fixture} rows={2} serverOverflowRows={4} />,
   );
@@ -229,6 +236,7 @@ it("stays full while expanded server rows overflow", async () => {
 
 it("stays full while expanded issue rows overflow", async () => {
   using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
   await using _screen = await render(
     <Card threadRef={threadB} inline fixture={fixture} rows={2} issueListRows={6} />,
   );
@@ -239,6 +247,7 @@ it("stays full while expanded issue rows overflow", async () => {
 
 it("keeps the repository list reachable after Show more expands it", async () => {
   using fixture = setup();
+  useRightPanelStore.getState().setThreadPanelOpen(threadB, "inline", true);
   for (let index = 1; index <= 30; index++) {
     useThreadRepositoryPinsStore
       .getState()
