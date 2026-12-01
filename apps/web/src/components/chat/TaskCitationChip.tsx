@@ -219,6 +219,17 @@ export function TaskCitationChip({
                     side: "top",
                     align: "end",
                     width: "md",
+                    // A collapsed mobile composer leaves the trigger without a box; anchoring to
+                    // nothing pins the popover to the viewport corner, so dock on the surface
+                    // like the coarse branch does.
+                    anchor: () => {
+                      const trigger = commentTriggerRef.current;
+                      if (trigger && trigger.getBoundingClientRect().width > 0) return trigger;
+                      return (
+                        trigger?.closest<HTMLElement>('[data-chat-composer-main-surface="true"]') ??
+                        trigger
+                      );
+                    },
                   } as const))}
               initialFocus={() => {
                 // Focus would open the soft keyboard; tapping the field opens it instead.
