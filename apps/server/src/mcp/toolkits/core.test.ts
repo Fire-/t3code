@@ -23,7 +23,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
-import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+import { topOfStandardPinTierOrderKey } from "@t3tools/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
@@ -844,7 +844,7 @@ it.effect("a client caller targets any thread within its ceiling and cannot act 
   ),
 );
 
-it.effect("an MCP pin lands above every existing pin, as a client pin does", () => {
+it.effect("an MCP pin lands at the top of the standard pin tier, as a client pin does", () => {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let targetPinnedAt: DateTime.Utc | null = null;
   const pinnedAt = DateTime.makeUnsafe("2026-11-10T00:00:00.000Z");
@@ -871,8 +871,9 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
     expect(first.isError).toBe(false);
     const orderKey = (dispatched[0] as { readonly orderKey?: string }).orderKey;
     expect(dispatched[0]).toMatchObject({ type: "thread.pin", threadId: "pin-target" });
-    // The smallest key among pinned threads is "g"; the unpinned "b" and keyless pin are ignored.
-    expect(orderKey).toBe(pinOrderKeyBetween(null, "g"));
+    // The pinned keys are "0g" (top tier), "g" and "t"; the unpinned "b" and
+    // keyless pin are ignored.
+    expect(orderKey).toBe(topOfStandardPinTierOrderKey(["0g", "g", "t"]));
 
     // A thread the handler last saw pinned still gets a key: an unpin can commit
     // before this command, and the reducer ignores the key if the pin holds.
@@ -900,6 +901,7 @@ it.effect("an MCP pin lands above every existing pin, as a client pin does", () 
             },
             listActiveShellIndex: () =>
               Effect.succeed([
+                indexEntry("pinned-home", true, "0g"),
                 indexEntry("pinned-late", true, "t"),
                 indexEntry("pinned-top", true, "g"),
                 indexEntry("pinned-keyless", true, null),
