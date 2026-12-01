@@ -465,6 +465,11 @@ export function taskCitationsToPlainText(prompt: string): string {
   });
 }
 
+/** Plain text for previews, search and titles: both cite kinds show their quote as text. */
+export function citationsToPlainText(prompt: string): string {
+  return taskCitationsToPlainText(assistantCitationsToPlainText(prompt));
+}
+
 /**
  * Right before send, records how each cited snapshot drifted from the live list. The note rides
  * in the href: the chip and the quote card render the same, and the provider expansion reads it.
@@ -483,9 +488,8 @@ export function annotateTaskCitationsForSend(
     const note: TaskCitationStaleNote | undefined =
       status === undefined ? "missing" : status === citation.status ? undefined : `now-${status}`;
     if (note === citation.note) return source;
-    return serializeTaskCitation(
-      note === undefined ? { ...citation, note: undefined } : { ...citation, note },
-    );
+    const { note: _previousNote, ...snapshot } = citation;
+    return serializeTaskCitation(note === undefined ? snapshot : { ...snapshot, note });
   });
 }
 
