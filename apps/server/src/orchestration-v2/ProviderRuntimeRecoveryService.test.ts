@@ -959,6 +959,7 @@ it.effect(
       assert.deepEqual(committedInput?.cancelUnsettledEffects?.effectTypes, [
         "provider-session.apply-model-selection",
         "provider-session.apply-thread-title",
+        "provider-session.runtime-mode.set",
         "provider-turn.start",
         "provider-turn.interrupt",
         "provider-turn.steer",
