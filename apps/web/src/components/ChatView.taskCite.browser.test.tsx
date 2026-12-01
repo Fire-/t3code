@@ -68,6 +68,7 @@ async function openTaskCiteThread(name: string) {
     { id: "step-1", text: "Reload the phone tab", status: "completed" },
     { id: "step-2", text: "Waiting on fire: confirm the tab renders", status: "pending" },
     { id: "step-3", text: "Waiting on fire: resend the screenshot", status: "pending" },
+    { id: "step-4", text: "Waiting on fire (phone): double-tap Send", status: "pending" },
   ]);
   const environment = installFakeEnvironment([thread]);
   __setClientSettingsForTests({
@@ -83,9 +84,9 @@ async function openTaskCiteThread(name: string) {
   await expect.element(opening).toBeVisible();
   return {
     opening,
-    tasksLine: page.getByRole("button", { name: /Tasks 1\/3/ }),
+    tasksLine: page.getByRole("button", { name: /Tasks 1\/4/ }),
     waitingRow: page.getByRole("button", { name: /Waiting on fire: resend the screenshot/ }),
-    waitingPill: page.getByRole("button", { name: "Waiting (2)" }),
+    waitingPill: page.getByRole("button", { name: "Waiting (3)" }),
     plainRow: page.getByRole("button", { name: /Reload the phone tab/ }),
     commentBox: page.getByRole("textbox", { name: "Comment on the cited task" }),
     prompt: () => readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id)) ?? "",
@@ -115,7 +116,7 @@ it("tapping a Tasks row cites the item, closes the popover and docks the comment
   await vi.waitFor(() => expect(thread.taskChips()).toHaveLength(1));
   await vi.waitFor(() =>
     expect(
-      document.querySelector('[data-slot="popover-popup"][aria-label="Tasks 1/3"]'),
+      document.querySelector('[data-slot="popover-popup"][aria-label="Tasks 1/4"]'),
     ).toBeNull(),
   );
   expect(thread.taskChips()[0]).toContain("resend the screenshot");
@@ -123,7 +124,7 @@ it("tapping a Tasks row cites the item, closes the popover and docks the comment
   await expect.element(thread.commentBox).toBeVisible();
   // The quote preview stands in for the closed popover: index, status and the task text.
   const preview = document.querySelector<HTMLElement>('[data-task-cite-preview="true"]');
-  expect(preview?.textContent).toContain("#3 of 3");
+  expect(preview?.textContent).toContain("#3 of 4");
   expect(preview?.textContent).toContain("Not started");
   expect(preview?.textContent).toContain("Waiting on fire: resend the screenshot");
   // Unfocused on touch, so the soft keyboard stays down until the field is tapped.
@@ -154,11 +155,21 @@ it("the Waiting pill filters the popover down to the steps waiting on fire", asy
   await expect.element(thread.waitingRow).toBeVisible();
   await vi.waitFor(() =>
     expect(
-      document.querySelector('[data-slot="popover-popup"][aria-label="Tasks 1/3"]')?.textContent ??
+      document.querySelector('[data-slot="popover-popup"][aria-label="Tasks 1/4"]')?.textContent ??
         "",
     ).not.toContain("Reload the phone tab"),
   );
   // The pill toggles back to the whole list.
   await userEvent.click(thread.waitingPill);
   await expect.element(thread.plainRow).toBeVisible();
+
+  // With the filter on, a row still cites its position in the full list, not in the filtered one:
+  // "resend the screenshot" is the second waiting step but the third item overall.
+  await userEvent.click(thread.waitingPill);
+  await act(() => tap(thread.waitingRow.element()));
+  await vi.waitFor(() => expect(thread.taskChips()).toHaveLength(1));
+  const preview = document.querySelector<HTMLElement>('[data-task-cite-preview="true"]');
+  expect(preview?.textContent).toContain("#3 of 4");
+  expect(thread.prompt()).toContain("index=3");
+  expect(thread.prompt()).toContain("total=4");
 });

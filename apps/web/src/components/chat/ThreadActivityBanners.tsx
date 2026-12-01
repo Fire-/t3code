@@ -202,7 +202,7 @@ export function runStopNowItem(input: {
 }
 
 /** Steps whose text asks fire for something, per the shared to-do convention. */
-const WAITING_ON_FIRE_PREFIX = "Waiting on fire:";
+const WAITING_ON_FIRE = /^Waiting on fire\b/;
 
 /**
  * The Tasks popover's rows. Tapping a row cites the item into the composer and closes the
@@ -214,7 +214,7 @@ function TaskCiteListDetails(input: {
 }) {
   const gt = useGT();
   const [waitingOnly, setWaitingOnly] = useState(false);
-  const waitingSteps = input.steps.filter((step) => step.text.startsWith(WAITING_ON_FIRE_PREFIX));
+  const waitingSteps = input.steps.filter((step) => WAITING_ON_FIRE.test(step.text));
   const shownSteps = waitingOnly ? waitingSteps : input.steps;
   const row = (step: ThreadTodoListPresentation["steps"][number], position: number) => {
     const content = (
@@ -287,7 +287,9 @@ function TaskCiteListDetails(input: {
           {gt("Waiting ({count})", { count: waitingSteps.length })}
         </button>
       ) : null}
-      <ol className="flex flex-col gap-1">{shownSteps.map(row)}</ol>
+      <ol className="flex flex-col gap-1">
+        {shownSteps.map((step) => row(step, input.steps.indexOf(step)))}
+      </ol>
     </div>
   );
 }
