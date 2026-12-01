@@ -14,7 +14,15 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
+import {
+  expandAssistantCitationsForProvider,
+  expandTaskCitationsForProvider,
+} from "./assistantCitations.ts";
+
+/** The provider form of every inline cite: task cites carry their own block beside the assistant quotes. */
+export function expandCitationsForProvider(text: string): string {
+  return expandAssistantCitationsForProvider(expandTaskCitationsForProvider(text));
+}
 import { replaceThreadLinks, threadLinkCandidates } from "./threadLinks.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
@@ -447,12 +455,12 @@ export function projectComposerContextForProvider(input: {
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  if (occurrences.length === 0) return expandCitationsForProvider(input.text);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
   }
-  const body = expandAssistantCitationsForProvider(
+  const body = expandCitationsForProvider(
     replaceComposerContextReferences(input.text, (occurrence) =>
       formatComposerContextProviderMarker(
         recordsById.get(occurrence.contextId)?.kind ?? occurrence.kind,

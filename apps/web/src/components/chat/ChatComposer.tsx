@@ -64,6 +64,7 @@ import { formatComposerModelMention } from "@t3tools/client-runtime/composer-mod
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { serializeTaskCitation, type TaskCitation } from "@t3tools/shared/assistantCitations";
 import { type FolderDropTarget, folderDropTarget, resolveDroppedFolderPath } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
@@ -352,6 +353,7 @@ export interface ChatComposerHandle {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  citeTaskItem: (taskCitation: TaskCitation) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -1936,6 +1938,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         sourceAnchor: AssistantCitationSourceAnchor;
         insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
       };
+      taskCitationComment?: {
+        start: number;
+        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
+      };
     },
   ): boolean => {
     if (
@@ -1971,6 +1977,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         citationStart: options.citationComment.start,
         sourceAnchor: options.citationComment.sourceAnchor,
         insertedSpaces: options.citationComment.insertedSpaces,
+      });
+    }
+    if (options?.taskCitationComment) {
+      composerEditorRef.current?.requestTaskCitationComment({
+        previousValue: currentText,
+        value: next.text,
+        citationStart: options.taskCitationComment.start,
+        insertedSpaces: options.taskCitationComment.insertedSpaces,
       });
     }
     promptRef.current = next.text;
@@ -2937,13 +2951,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     options?: {
       ensureLeadingBoundary?: boolean;
       citationCommentAnchor?: AssistantCitationSourceAnchor;
+      taskCitationComment?: boolean;
       clipboardPaste?: PastedComposerClipboard;
     },
   ): boolean => {
     if (
       text.length === 0 ||
       !canInsertComposerText ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
+      ((options?.citationCommentAnchor || options?.taskCitationComment) &&
+        !composerEditorRef.current)
     ) {
       return false;
     }
@@ -2975,7 +2991,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             },
             focusEditorAfterReplace: false,
           }
-        : undefined,
+        : options?.taskCitationComment
+          ? {
+              taskCitationComment: {
+                start: cursor + (needsLeadingSpace ? 1 : 0),
+                insertedSpaces: { before: needsLeadingSpace, after: rangeEnd === cursor },
+              },
+              focusEditorAfterReplace: false,
+            }
+          : undefined,
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -3517,6 +3541,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
         );
       },
+      citeTaskItem: (taskCitation) =>
+        insertComposerTextStable(`${serializeTaskCitation(taskCitation)} `, "cursor", {
+          ensureLeadingBoundary: true,
+          taskCitationComment: true,
+        }),
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
