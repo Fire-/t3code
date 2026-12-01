@@ -1,6 +1,9 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { topOfStandardPinTierOrderKey } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  pinOrderKeyBetween,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
@@ -704,6 +707,49 @@ it("pins a thread at the top of the standard tier, below top-tier pins", async (
       action: "pin",
       environmentId: primaryEnvironmentId,
       input: { threadId: thread.id, orderKey: topOfStandardPinTierOrderKey(["0g", "g", "t"]) },
+    },
+  ]);
+});
+
+it("keeps a standard pin at the bottom of the top tier", async () => {
+  const thread = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "g" });
+  state.shells = [
+    thread,
+    makeThread({
+      id: ThreadId.make("pinned-home"),
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "0t",
+    }),
+  ];
+  expect(await useThreadListActions().toggleTopPinThread(thread)).toBe(true);
+  expect(state.requests).toEqual([
+    {
+      action: "reorderPin",
+      environmentId: primaryEnvironmentId,
+      input: { threadId: thread.id, orderKey: pinOrderKeyBetween("0t", null) },
+    },
+  ]);
+});
+
+it("moves a top-tier pin back to the top of the standard tier", async () => {
+  const thread = makeThread({ pinnedAt: "2026-09-02T00:00:00.000Z", pinOrderKey: "0g" });
+  state.shells = [
+    thread,
+    makeThread({
+      id: ThreadId.make("pinned-late"),
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "t",
+    }),
+  ];
+  expect(await useThreadListActions().toggleTopPinThread(thread)).toBe(true);
+  expect(state.requests).toEqual([
+    {
+      action: "reorderPin",
+      environmentId: primaryEnvironmentId,
+      input: {
+        threadId: thread.id,
+        orderKey: topOfStandardPinTierOrderKey(["0g", "t"]),
+      },
     },
   ]);
 });

@@ -3,7 +3,7 @@ import { createInboxReturnTracker } from "@t3tools/client-runtime/state/thread-i
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
+import { pinOrderKeyBetween, planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -677,6 +677,37 @@ describe("buildThreadListV2Items", () => {
     expect(layout.settledShelfHeaderIndex).toBe(1);
   });
 
+  it("marks the boundary between top-tier and standard pinned threads", () => {
+    const { items } = buildThreadListV2Items({
+      threads: [
+        makeThread({ id: ThreadId.make("home"), pinnedAt: NOW, pinOrderKey: "0t" }),
+        makeThread({ id: ThreadId.make("waiting"), pinnedAt: NOW, pinOrderKey: "g" }),
+        makeThread({ id: ThreadId.make("late"), pinnedAt: NOW, pinOrderKey: "t" }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(items.map((item) => [item.thread.id, item.pinTierDivider])).toEqual([
+      ["home", false],
+      ["waiting", true],
+      ["late", false],
+    ]);
+  });
+
+  it("omits the pin tier marker unless both tiers have pinned threads", () => {
+    const { items } = buildThreadListV2Items({
+      threads: [
+        makeThread({ id: ThreadId.make("waiting"), pinnedAt: NOW, pinOrderKey: "g" }),
+        makeThread({ id: ThreadId.make("late"), pinnedAt: NOW, pinOrderKey: "t" }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(items.every((item) => item.pinTierDivider !== true)).toBe(true);
+  });
+
   it("keeps settled threads in the tail and filters by search query", () => {
     const { items } = buildThreadListV2Items({
       threads: [
@@ -1254,6 +1285,36 @@ describe("mobile move availability", () => {
       expect(assignments![0]!.orderKey > "dd" && assignments![0]!.orderKey < "ff").toBe(true);
     },
   );
+
+  it("keeps a waiting pin waiting when dropped at the tier boundary", () => {
+    const ordered = rows("pinned", ["0t", "g", "t"]);
+    const plan = createThreadMovePlanner({
+      ordered,
+      section: "pinned",
+      reorderableEnvironmentIds: new Set([environmentId, oldEnvironment]),
+    });
+    const assignments = plan(`${environmentId}:move-2`, {
+      targetId: `${environmentId}:move-0`,
+      placement: "after",
+    });
+    expect(assignments).toHaveLength(1);
+    expect(assignments![0]!.orderKey).toBe(pinOrderKeyBetween(null, "g"));
+  });
+
+  it("keeps a top-tier pin top-tier when dropped at the tier boundary", () => {
+    const ordered = rows("pinned", ["0g", "0b", "m"]);
+    const plan = createThreadMovePlanner({
+      ordered,
+      section: "pinned",
+      reorderableEnvironmentIds: new Set([environmentId, oldEnvironment]),
+    });
+    const assignments = plan(`${environmentId}:move-0`, {
+      targetId: `${oldEnvironment}:move-1`,
+      placement: "after",
+    });
+    expect(assignments).toHaveLength(1);
+    expect(assignments![0]!.orderKey).toBe(pinOrderKeyBetween("0b", null));
+  });
 });
 
 describe("thread drag destinations", () => {

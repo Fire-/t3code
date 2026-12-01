@@ -9,7 +9,9 @@ import {
 import type { EnvironmentThreadShell } from "./models.ts";
 
 export {
+  bottomOfLeadingPinTierOrderKey,
   generateSpreadPinOrderKeys,
+  isLeadingPinTierKey,
   pinOrderKeyBetween,
   topOfStandardPinTierOrderKey,
 } from "@t3tools/shared/pinOrderKey";
@@ -248,7 +250,7 @@ export function planPinnedReorder(input: {
     tier at the Home/Waiting boundary: a drop between the tiers leaves the
     dragged row's tier alone, while dropping strictly above a Home row
     promotes and strictly below a Waiting row demotes. */
-function pinReorderKeyBetween(input: {
+export function pinReorderKeyBetween(input: {
   readonly beforeKey: string | null;
   readonly afterKey: string | null;
   readonly movedKey: string | null;
@@ -283,7 +285,7 @@ function pinnedMovedTier(input: {
     tier: each tier spreads independently, top-tier keys prefixed with
     `LEADING_ORDER_TIER`. `movedTier` overrides the moved row's tier; without
     it every row takes the tier of its own key. */
-function tieredPinnedSpreadKeys(input: {
+export function tieredPinnedSpreadKeys(input: {
   readonly orderedIds: readonly string[];
   readonly keysById: ReadonlyMap<string, string | null | undefined>;
   readonly reservedKeys?: ReadonlySet<string>;
