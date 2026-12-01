@@ -17,6 +17,8 @@ type Options = {
 // only an armed press blocks page scrolling; arming earlier would make the sidebar unscrollable.
 const TOUCH_ARM_DELAY = 300;
 const TOUCH_ABORT_DISTANCE = 8;
+// Phone vibration motors need time to spin up, so pulses much shorter than this are not felt.
+const TOUCH_ARM_VIBRATION = 40;
 
 export class SidebarPointerSensor {
   static activators = [
@@ -64,7 +66,7 @@ export class SidebarPointerSensor {
       this.armTimer = null;
     }
     this.phase = "armed";
-    navigator.vibrate?.(10);
+    navigator.vibrate?.(TOUCH_ARM_VIBRATION);
     this.document.addEventListener("touchmove", this.blockTouchScroll, {
       passive: false,
       capture: true,

@@ -82,12 +82,16 @@ describe("sidebar touch long press", () => {
   });
 
   it("starts a touch drag on the first move after arming and blocks scrolling", () => {
-    using _environment = setup();
+    using environment = setup();
+    const vibrate = vi.spyOn(navigator, "vibrate").mockReturnValue(true);
+    environment.defer(() => vibrate.mockRestore());
     const drag = gesture({}, { pointerType: "touch" });
     expect(touchmove().defaultPrevented).toBe(false);
+    expect(vibrate).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(300);
     expect(touchmove().defaultPrevented).toBe(true);
+    expect(vibrate).toHaveBeenCalledExactlyOnceWith(40);
 
     document.dispatchEvent(touchPointer("pointermove", { clientX: 30 }));
     expect(drag.onStart).toHaveBeenCalledOnce();
