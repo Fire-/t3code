@@ -14,6 +14,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   PlanId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
@@ -299,8 +300,8 @@ export function threadWithTodoList(
     providerThreads: [
       {
         id: providerThreadId,
-        driver: "codex",
-        providerInstanceId: thread.modelSelection.instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: thread.modelSelection?.instanceId ?? CODEX,
         providerSessionId: null,
         appThreadId: null,
         ownerNodeId: null,
