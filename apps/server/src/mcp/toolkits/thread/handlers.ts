@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
-import { secondInPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { topOfStandardPinTierOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -58,10 +58,9 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
 });
 
 /**
- * Places an agent pin just below the top of the Pinned section, as a client pin
- * is placed. Without a key the sidebar sorts the pin below every keyed pin.
- * Ordering is best effort: if the index cannot be read, the pin still lands,
- * keyless.
+ * Places an agent pin at the top of the standard pin tier, directly below
+ * every top-tier (home) pin, as a client pin is placed. Ordering is best
+ * effort: if the index cannot be read, the pin still lands, keyless.
  */
 const newPinOrderKey = Effect.fn("mcp.newPinOrderKey")(function* (
   threads: Pick<ThreadManagement.ThreadManagementService["Service"], "listActiveShellIndex">,
@@ -69,7 +68,7 @@ const newPinOrderKey = Effect.fn("mcp.newPinOrderKey")(function* (
   const index = yield* threads.listActiveShellIndex().pipe(Effect.orElseSucceed(() => null));
   if (index === null) return undefined;
   const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
-  return secondInPinnedRunOrderKey(pinnedKeys) ?? undefined;
+  return topOfStandardPinTierOrderKey(pinnedKeys) ?? undefined;
 });
 
 const readQuestion = Effect.fn("mcp.readQuestion")(function* (input: {

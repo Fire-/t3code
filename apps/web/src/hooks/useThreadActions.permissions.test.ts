@@ -11,7 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import { topOfStandardPinTierOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -504,7 +504,41 @@ describe("thread action permissions", () => {
 });
 
 describe("pin placement", () => {
-  it("places a new pin just below the top pinned thread", async () => {
+  it("places a new pin at the top of the standard tier, below top-tier pins", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-home"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "0t",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-top"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "g",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().pinThread(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "pin",
+        input: {
+          threadId: "thread",
+          orderKey: topOfStandardPinTierOrderKey(["0t", "g", "t"]),
+        },
+      }),
+    ]);
+  });
+
+  it("places a new pin above every standard pin when nothing is top-tier", async () => {
     state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
     state.threads.push(
       {
@@ -524,7 +558,7 @@ describe("pin placement", () => {
     expect(state.requests).toEqual([
       expect.objectContaining({
         action: "pin",
-        input: { threadId: "thread", orderKey: pinOrderKeyBetween("g", "t") },
+        input: { threadId: "thread", orderKey: topOfStandardPinTierOrderKey(["g", "t"]) },
       }),
     ]);
   });

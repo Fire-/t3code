@@ -6,7 +6,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { secondInPinnedRunOrderKey } from "@t3tools/client-runtime/state/thread-sort";
+import { topOfStandardPinTierOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -128,7 +128,7 @@ function newPinOrderKey(): string | undefined {
   const pinnedKeys = readThreadShells().flatMap((shell) =>
     shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
   );
-  return secondInPinnedRunOrderKey(pinnedKeys) ?? undefined;
+  return topOfStandardPinTierOrderKey(pinnedKeys) ?? undefined;
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(

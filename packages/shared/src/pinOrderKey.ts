@@ -101,30 +101,6 @@ export function bottomOfLeadingPinTierOrderKey(
   return pinOrderKeyBetween(lastLeadingKey, null);
 }
 
-/** Key for a newly pinned thread just below the top of the pinned run, so a
-    hand-placed top pin stays first: no keys → a fresh key, one key → after it,
-    more → between the two smallest, duplicate smallest → the top-of-run key.
-    Null when the keys needed for placement are corrupt; callers send no key. */
-export function secondInPinnedRunOrderKey(
-  existingKeys: Iterable<string | null | undefined>,
-): string | null {
-  let firstKey: string | null = null;
-  let secondKey: string | null = null;
-  for (const key of existingKeys) {
-    if (key == null) continue;
-    if (firstKey === null || key < firstKey) {
-      secondKey = firstKey;
-      firstKey = key;
-    } else if (secondKey === null || key < secondKey) {
-      secondKey = key;
-    }
-  }
-  if (firstKey === null || firstKey === secondKey) return pinOrderKeyBetween(null, firstKey);
-  return secondKey === null
-    ? pinOrderKeyBetween(firstKey, null)
-    : pinOrderKeyBetween(firstKey, secondKey);
-}
-
 export function generateSpreadPinOrderKeys(count: number): string[] {
   let width = 2;
   let space = PIN_ORDER_DIGITS.length ** width;

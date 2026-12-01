@@ -1,6 +1,6 @@
 import { makeThreadShellFixture } from "../../test-fixtures";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import { topOfStandardPinTierOrderKey } from "@t3tools/client-runtime/state/thread-sort";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentId,
@@ -678,10 +678,15 @@ describe("thread action undo", () => {
   });
 });
 
-it("pins a thread just below the top pinned thread", async () => {
+it("pins a thread at the top of the standard tier, below top-tier pins", async () => {
   const thread = makeThread();
   state.shells = [
     thread,
+    makeThread({
+      id: ThreadId.make("pinned-home"),
+      pinnedAt: "2026-09-02T00:00:00.000Z",
+      pinOrderKey: "0g",
+    }),
     makeThread({
       id: ThreadId.make("pinned-top"),
       pinnedAt: "2026-09-02T00:00:00.000Z",
@@ -698,7 +703,7 @@ it("pins a thread just below the top pinned thread", async () => {
     {
       action: "pin",
       environmentId: primaryEnvironmentId,
-      input: { threadId: thread.id, orderKey: pinOrderKeyBetween("g", "t") },
+      input: { threadId: thread.id, orderKey: topOfStandardPinTierOrderKey(["0g", "g", "t"]) },
     },
   ]);
 });
