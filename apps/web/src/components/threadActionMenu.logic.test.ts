@@ -40,6 +40,7 @@ describe("buildThreadActionMenuItems", () => {
       const expected = reversed
         ? [
             "unpin",
+            "pin-top",
             "unsettle",
             "unsnooze",
             "rename",
@@ -89,5 +90,30 @@ describe("buildThreadActionMenuItems", () => {
   it("disables only rename where no inline title editor exists", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
+  });
+
+  it("offers Keep at top for a pinned standard-tier thread", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isPinned: true });
+    expect(items.find((item) => item.id === "pin-top")?.label).toBe("Keep at top");
+  });
+
+  it("offers Remove from top for a pinned top-tier thread", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isPinned: true, isTopPinTier: true });
+    expect(items.find((item) => item.id === "pin-top")?.label).toBe("Remove from top");
+  });
+
+  it("omits the top-pin toggle for unpinned threads", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isTopPinTier: true });
+    expect(items.map((item) => item.id)).not.toContain("pin-top");
+  });
+
+  it("disables the top-pin toggle without the operate scope", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      isPinned: true,
+      isTopPinTier: true,
+    });
+    expect(items.find((item) => item.id === "pin-top")?.disabled).toBe(true);
   });
 });
