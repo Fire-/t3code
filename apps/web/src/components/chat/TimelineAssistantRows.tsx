@@ -3,10 +3,10 @@ import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, ReplyIcon, TextQuoteIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -38,12 +38,23 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
       ? gt`(empty response)`
       : text;
+  const tapCite = ctx.tapCiteMessageId === row.message.id;
 
   return (
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-        <div data-thread-find-text="true">
+        <div
+          data-thread-find-text="true"
+          {...(tapCite
+            ? {
+                "data-tap-cite": "true",
+                className:
+                  "rounded-md outline-1 -outline-offset-1 outline-primary/50 outline-dashed [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10",
+                onClick: (event: ReactMouseEvent<HTMLDivElement>) => ctx.onTapCite(event.target),
+              }
+            : {})}
+        >
           <AssistantCitationSource
             messageId={row.message.id}
             {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
@@ -239,6 +250,7 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {!message.streaming ? <AssistantTapCiteToggle message={message} /> : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -296,6 +308,35 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       }
     >
       <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function AssistantTapCiteToggle({ message }: { message: ChatMessage }) {
+  const { tapCiteMessageId, onToggleTapCite } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!onToggleTapCite || !message.text.trim()) return null;
+  const on = tapCiteMessageId === message.id;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant={on ? "secondary" : "ghost-muted"}
+          aria-pressed={on}
+          onClick={() => onToggleTapCite(message.id)}
+          aria-label={gt`Cite items`}
+        />
+      }
+      label={
+        <>
+          <T>Tap a paragraph or list item to cite it</T>
+        </>
+      }
+    >
+      <TextQuoteIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }
