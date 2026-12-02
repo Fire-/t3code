@@ -414,16 +414,22 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Checked thread identity {count} time} other {Checked thread identity {count} times}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Checked thread identity ${{ count }} time`,
+                other: part`Checked thread identity ${{ count }} times`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to check thread identity {count} time} other {Tried to check thread identity {count} times}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to check thread identity ${{ count }} time`,
+                other: part`Tried to check thread identity ${{ count }} times`,
+              },
+            )}`,
           );
       break;
     }
@@ -431,16 +437,22 @@ export function summarizeT3ToolCalls(
       const count = countEntities(threadIds);
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Updated {count} thread identity} other {Updated {count} thread identities}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Updated ${{ count }} thread identity`,
+                other: part`Updated ${{ count }} thread identities`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to update {count} thread identity} other {Tried to update {count} thread identities}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to update ${{ count }} thread identity`,
+                other: part`Tried to update ${{ count }} thread identities`,
+              },
+            )}`,
           );
       break;
     }
