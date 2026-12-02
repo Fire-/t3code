@@ -984,7 +984,7 @@ export interface ThreadTodoListPresentation {
 /** The latest todo list while its run works, or after it while the same session has steps left. */
 export function presentThreadTodoList(
   projection: ThreadStructure,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ThreadTodoListPresentation | null {
   const runs = new Map(projection.runs.map((run) => [run.id, run]));
   let latest: {
