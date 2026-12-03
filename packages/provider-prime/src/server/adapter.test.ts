@@ -500,6 +500,7 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(FAKE_PID),
         exitCode: Deferred.await(exitCode),
+        exitStatus: Effect.map(Deferred.await(exitCode), (code) => ({ _tag: "Exited", code })),
         isRunning: Effect.succeed(true),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -9274,6 +9275,7 @@ describe("PrimeRpc framing", () => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(FAKE_PID),
             exitCode: Effect.never,
+            exitStatus: Effect.never,
             isRunning: Effect.succeed(true),
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),
@@ -9322,6 +9324,7 @@ describe("PrimeRpc early process exit", () => {
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(FAKE_PID),
       exitCode: options.exitCode,
+      exitStatus: Effect.map(options.exitCode, (code) => ({ _tag: "Exited", code })),
       isRunning: Effect.succeed(true),
       kill: () => Effect.void,
       unref: Effect.succeed(Effect.void),
@@ -9396,6 +9399,10 @@ describe("PrimeRpc early process exit", () => {
             pid: ChildProcessSpawner.ProcessId(FAKE_PID),
             exitCode: Effect.sleep(Duration.millis(50)).pipe(
               Effect.andThen(Effect.succeed(ChildProcessSpawner.ExitCode(1))),
+            ),
+            exitStatus: Effect.sleep(Duration.millis(50)).pipe(
+              Effect.andThen(Effect.succeed(ChildProcessSpawner.ExitCode(1))),
+              Effect.map((code) => ({ _tag: "Exited", code })),
             ),
             isRunning: Effect.succeed(true),
             kill: () => Effect.void,

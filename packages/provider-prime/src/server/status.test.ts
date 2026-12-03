@@ -66,6 +66,10 @@ function finishedProcess(input: { readonly stdout?: string; readonly exitCode?: 
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(999_999_998),
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
+    exitStatus: Effect.succeed({
+      _tag: "Exited",
+      code: ChildProcessSpawner.ExitCode(input.exitCode ?? 0),
+    }),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -125,6 +129,7 @@ const makeRpcProcess = (options: FakePrimeOptions, received: Array<Record<string
       // Outside the valid pid range, so PrimeRpc's process-group kill never lands.
       pid: ChildProcessSpawner.ProcessId(999_999_999),
       exitCode: Effect.never,
+      exitStatus: Effect.never,
       isRunning: Effect.succeed(true),
       kill: () => Effect.void,
       unref: Effect.succeed(Effect.void),
