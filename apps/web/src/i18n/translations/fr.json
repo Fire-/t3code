@@ -12983,13 +12983,6 @@
     },
     "…"
   ],
-  "987ff891b1715764": [
-    "Depuis votre historique ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
   "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
@@ -21873,7 +21866,6 @@
   "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
   "8d190462c2dd9550": "Fermer le panneau",
   "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
-  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
   "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [
@@ -22343,6 +22335,7 @@
   "6837963e9a802a65": "Dossier actuel",
   "cf13d3cec58613fb": "Aucun projet",
   "dbdefddd97dbdbac": "Déplacer le fil",
+  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
   "c8bac68c57d8335f": [
@@ -22356,5 +22349,14 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " history"
+  ],
+  "fcbd0f5e40a83cbd": "No recent conversations"
 }

@@ -13044,14 +13044,6 @@
     },
     "-Verlauf…"
   ],
-  "987ff891b1715764": [
-    "Aus deinem ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "-Verlauf"
-  ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
   "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
@@ -21835,7 +21827,6 @@
   "e9fa2a9e07bc739a": "Auf eigener Seite öffnen",
   "8d190462c2dd9550": "Bereich schließen",
   "c39d3d15fe08b066": "Diese Ausführung führt es nicht mehr auf.",
-  "cfb5a6c51e948b3f": "Dieser Link nennt nicht die Ausführung, aus der das stammt.",
   "115c69de3202f664": "Öffnen",
   "a7cada74ffde72c4": [
     [
@@ -22302,6 +22293,7 @@
   "6837963e9a802a65": "Aktueller Ordner",
   "cf13d3cec58613fb": "Kein Projekt",
   "dbdefddd97dbdbac": "Thread verschieben",
+  "cfb5a6c51e948b3f": "Dieser Link nennt nicht die Ausführung, aus der das stammt.",
   "1d45e88138b4a837": "Update bereit zum Herunterladen",
   "f44a122983fb1952": "Update bereit zum Installieren",
   "c8bac68c57d8335f": [
@@ -22315,5 +22307,14 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " history"
+  ],
+  "fcbd0f5e40a83cbd": "No recent conversations"
 }

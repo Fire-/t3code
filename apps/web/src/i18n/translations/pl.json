@@ -14005,14 +14005,6 @@
     },
     " w poszukiwaniu projektów w Twojej historii…"
   ],
-  "987ff891b1715764": [
-    "Z Twojej historii ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " "
-  ],
   "0070a15f6b693068": "Korzystaj z T3 Code na telefonie",
   "37c66042ce1906da": "Zeskanuj telefonem, aby pobrać aplikację.",
   "1b4364ef89b07f35": "Nie udało się sprawdzić T3 Connect.",
@@ -23363,7 +23355,6 @@
   "e9fa2a9e07bc739a": "Otwórz na osobnej stronie",
   "8d190462c2dd9550": "Zamknij panel",
   "c39d3d15fe08b066": "To uruchomienie już go nie listuje.",
-  "cfb5a6c51e948b3f": "Ten link nie wskazuje, z którego uruchomienia to pochodzi.",
   "115c69de3202f664": "Otwórz",
   "a7cada74ffde72c4": [
     [
@@ -23842,6 +23833,7 @@
   "6837963e9a802a65": "Bieżący folder",
   "cf13d3cec58613fb": "Brak projektu",
   "dbdefddd97dbdbac": "Przenieś wątek",
+  "cfb5a6c51e948b3f": "Ten link nie wskazuje, z którego uruchomienia to pochodzi.",
   "1d45e88138b4a837": "Aktualizacja gotowa do pobrania",
   "f44a122983fb1952": "Aktualizacja gotowa do instalacji",
   "c8bac68c57d8335f": [
@@ -23855,5 +23847,14 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " history"
+  ],
+  "fcbd0f5e40a83cbd": "No recent conversations"
 }
