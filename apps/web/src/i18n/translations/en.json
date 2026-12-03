@@ -16875,7 +16875,6 @@
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
   "d15c3375b72fa1de": "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
   "6601877529f4e924": "Two-line folder rows",
-  "53d1365efb943e75": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
   "8d64869059ad6f90": "Guest links",
   "1c1929d5704758d3": "Linked environments",
   "612cd1682e2c6ea7": "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
@@ -16891,16 +16890,6 @@
   "eaa192350a5a77de": "Fast worktree checkout",
   "c883c4e2a030429c": "The selected machines use different agent feedback modes.",
   "81db114dcfa23e26": "Agent feedback",
-  "ec7623deed751c05": [
-    "Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect: sign in and link this machine in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Sharing & access"
-    },
-    ". Turning it off stops every guest link."
-  ],
   "bff0033ea41eb38e": [
     "Let agents here work on your other machines, and theirs here. Turn it on for each machine, then link them in",
     " ",
@@ -20321,7 +20310,6 @@
   "87826b0c9c56666e": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
   "c5fe746ec731243f": "accessibility a11y screen reader nvda jaws voiceover orca narrator speech announce read aloud messages activity steps",
   "6a6e92b79568d715": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
-  "88a0f175a2ee5030": "beta share guest invite link teammate watch t3 connect tunnel",
   "5100b41c18d510a4": "beta link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "beta workflow durable runs automation steps schedule webhook folder",
   "ad9c3407cab83d7a": "workflow history retention delete old skipped runs webhook",
@@ -21479,7 +21467,6 @@
   "e9fa2a9e07bc739a": "Open on its own page",
   "8d190462c2dd9550": "Close the pane",
   "c39d3d15fe08b066": "This run no longer lists it.",
-  "cfb5a6c51e948b3f": "This link does not say which run this is from.",
   "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
@@ -21944,6 +21931,7 @@
   "6837963e9a802a65": "Current folder",
   "cf13d3cec58613fb": "No project",
   "dbdefddd97dbdbac": "Move thread",
+  "cfb5a6c51e948b3f": "This link does not say which run this is from.",
   "1d45e88138b4a837": "Update ready to download",
   "f44a122983fb1952": "Update ready to install",
   "c8bac68c57d8335f": [
@@ -21957,5 +21945,22 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "6791251420b3e571": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect, or set a public link address, to use guest links.",
+  "80d3662466189bd3": "Public link address",
+  "59d5030da089b2f1": "Your own HTTPS address for this machine, such as https://t3.example.com, from a tunnel or reverse proxy you run. Links point at it instead of T3 Connect; changing or clearing it stops current links.",
+  "52bd700547025b1c": "public link address",
+  "50c1d6ee06258f63": "Enter an HTTPS address with no path, such as https://t3.example.com.",
+  "cd24900f08eb1ffc": [
+    "Share a thread with a guest who watches it live and sends messages you approve. Needs T3 Connect (link this machine in",
+    " ",
+    {
+      "t": "Link",
+      "i": 1,
+      "c": "Sharing & access"
+    },
+    ") or the address below. Turning it off stops every guest link."
+  ],
+  "f75092194fde0af5": "beta share guest invite link teammate watch t3 connect tunnel public address https proxy",
+  "eff0819d4ff9dbd9": "guest links public address url https origin tunnel reverse proxy cloudflare without t3 connect"
 }
