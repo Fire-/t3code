@@ -12,6 +12,7 @@ export type ThreadActionMenuId =
   | "project-settings"
   | "pin"
   | "unpin"
+  | "pin-top"
   | "settle"
   | "unsettle"
   | "auto-settle"
@@ -108,6 +109,9 @@ export interface ThreadActionMenuState {
     readonly isActive: boolean;
   } | null;
   readonly isPinned: boolean;
+  /** Pinned threads only: whether the pin sits in the top tier above the
+      standard pins. */
+  readonly isTopPinTier?: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
@@ -192,6 +196,17 @@ export function buildThreadActionMenuItems(
           state.isPinned
             ? { id: "unpin" as const, label: resolve(msg("Unpin thread")), icon: "pin-off" }
             : { id: "pin" as const, label: resolve(msg("Pin thread")), icon: "pin" },
+        ]
+      : []),
+    ...(state.supports.pinning && state.isPinned
+      ? [
+          {
+            id: "pin-top" as const,
+            label: state.isTopPinTier
+              ? resolve(msg("Remove from top"))
+              : resolve(msg("Keep at top")),
+            icon: state.isTopPinTier ? "pin-off" : "pin",
+          },
         ]
       : []),
     ...(state.supports.settlement
