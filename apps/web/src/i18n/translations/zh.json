@@ -11832,34 +11832,6 @@
   "e0d076c5eb27f9e9": "无法打开设置终端。",
   "3bc215a0bf819a72": "正在准备命令…",
   "f05e14274ba999ff": ["安装 ", ["agent"]],
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已导入 ", ["count"], " 个会话。"]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 个会话无法导入。"]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已导入 ", ["count"], " 个会话。部分会话历史无法导入。"]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "无法导入会话历史。",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -20306,7 +20278,6 @@
   "e9fa2a9e07bc739a": "在单独的页面打开",
   "8d190462c2dd9550": "关闭面板",
   "c39d3d15fe08b066": "此运行不再列出它。",
-  "cfb5a6c51e948b3f": "此链接未说明它来自哪个运行。",
   "115c69de3202f664": "打开",
   "a7cada74ffde72c4": [
     [
@@ -20751,6 +20722,7 @@
   "6837963e9a802a65": "当前文件夹",
   "cf13d3cec58613fb": "无项目",
   "dbdefddd97dbdbac": "移动会话",
+  "cfb5a6c51e948b3f": "此链接未说明它来自哪个运行。",
   "1d45e88138b4a837": "更新已可下载",
   "f44a122983fb1952": "更新已可安装",
   "c8bac68c57d8335f": [
@@ -20764,5 +20736,9 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "eae02a6b4bb9edd5": "No threads to import",
+  "9e43704bbe0cbc72": "droid factory"
 }

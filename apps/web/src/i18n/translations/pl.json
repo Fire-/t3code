@@ -13872,59 +13872,6 @@
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
   "f05e14274ba999ff": ["Zainstaluj: ", ["agent"]],
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportowano ", ["count"], " wątki."],
-        "many": ["Zaimportowano ", ["count"], " wątków."],
-        "one": ["Zaimportowano ", ["count"], " wątek."],
-        "other": ["Zaimportowano ", ["count"], " wątków."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Nie udało się zaimportować ", ["count"], " wątków."],
-        "many": ["Nie udało się zaimportować ", ["count"], " wątków."],
-        "one": ["Nie udało się zaimportować ", ["count"], " wątku."],
-        "other": ["Nie udało się zaimportować ", ["count"], " wątków."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [
-          "Zaimportowano ",
-          ["count"],
-          " wątki. Część historii wątków nie została zaimportowana."
-        ],
-        "many": [
-          "Zaimportowano ",
-          ["count"],
-          " wątków. Część historii wątków nie została zaimportowana."
-        ],
-        "one": [
-          "Zaimportowano ",
-          ["count"],
-          " wątek. Część historii wątków nie została zaimportowana."
-        ],
-        "other": [
-          "Zaimportowano ",
-          ["count"],
-          " wątków. Część historii wątków nie została zaimportowana."
-        ]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Nie udało się zaimportować historii wątków.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -23363,7 +23310,6 @@
   "e9fa2a9e07bc739a": "Otwórz na osobnej stronie",
   "8d190462c2dd9550": "Zamknij panel",
   "c39d3d15fe08b066": "To uruchomienie już go nie listuje.",
-  "cfb5a6c51e948b3f": "Ten link nie wskazuje, z którego uruchomienia to pochodzi.",
   "115c69de3202f664": "Otwórz",
   "a7cada74ffde72c4": [
     [
@@ -23842,6 +23788,7 @@
   "6837963e9a802a65": "Bieżący folder",
   "cf13d3cec58613fb": "Brak projektu",
   "dbdefddd97dbdbac": "Przenieś wątek",
+  "cfb5a6c51e948b3f": "Ten link nie wskazuje, z którego uruchomienia to pochodzi.",
   "1d45e88138b4a837": "Aktualizacja gotowa do pobrania",
   "f44a122983fb1952": "Aktualizacja gotowa do instalacji",
   "c8bac68c57d8335f": [
@@ -23855,5 +23802,9 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "eae02a6b4bb9edd5": "No threads to import",
+  "9e43704bbe0cbc72": "droid factory"
 }

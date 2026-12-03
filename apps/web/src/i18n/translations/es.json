@@ -12794,45 +12794,6 @@
   "e0d076c5eb27f9e9": "No se pudo abrir la terminal de configuración.",
   "3bc215a0bf819a72": "Preparando el comando...",
   "f05e14274ba999ff": ["Instalar ", ["agent"]],
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Se importó ", ["count"], " hilo."],
-        "other": ["Se importaron ", ["count"], " hilos."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["No se pudo importar ", ["count"], " hilo."],
-        "other": ["No se pudieron importar ", ["count"], " hilos."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          "Se importó ",
-          ["count"],
-          " hilo. Parte del historial de hilos no se pudo importar."
-        ],
-        "other": [
-          "Se importaron ",
-          ["count"],
-          " hilos. Parte del historial de hilos no se pudo importar."
-        ]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "No se pudo importar el historial de hilos.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -21758,7 +21719,6 @@
   "e9fa2a9e07bc739a": "Abrir en su propia página",
   "8d190462c2dd9550": "Cerrar el panel",
   "c39d3d15fe08b066": "Esta ejecución ya no lo incluye.",
-  "cfb5a6c51e948b3f": "Este enlace no indica de qué ejecución proviene.",
   "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
@@ -22234,6 +22194,7 @@
   "6837963e9a802a65": "Carpeta actual",
   "cf13d3cec58613fb": "Sin proyecto",
   "dbdefddd97dbdbac": "Mover hilo",
+  "cfb5a6c51e948b3f": "Este enlace no indica de qué ejecución proviene.",
   "1d45e88138b4a837": "Actualización lista para descargar",
   "f44a122983fb1952": "Actualización lista para instalar",
   "c8bac68c57d8335f": [
@@ -22247,5 +22208,9 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "eae02a6b4bb9edd5": "No threads to import",
+  "9e43704bbe0cbc72": "droid factory"
 }

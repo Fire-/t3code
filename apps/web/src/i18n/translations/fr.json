@@ -12874,37 +12874,6 @@
   "e0d076c5eb27f9e9": "Impossible d’ouvrir le terminal de configuration.",
   "3bc215a0bf819a72": "Préparation de la commande...",
   "f05e14274ba999ff": ["Installer ", ["agent"]],
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil importé."],
-        "other": [["count"], " fils importés."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil n’a pas pu être importé."],
-        "other": [["count"], " fils n’ont pas pu être importés."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil importé. Une partie de l’historique n’a pas pu être importée."],
-        "other": [["count"], " fils importés. Une partie de l’historique n’a pas pu être importée."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Impossible d’importer l’historique des fils.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -21873,7 +21842,6 @@
   "e9fa2a9e07bc739a": "Ouvrir sur sa propre page",
   "8d190462c2dd9550": "Fermer le panneau",
   "c39d3d15fe08b066": "Cette exécution ne le mentionne plus.",
-  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
   "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [
@@ -22343,6 +22311,7 @@
   "6837963e9a802a65": "Dossier actuel",
   "cf13d3cec58613fb": "Aucun projet",
   "dbdefddd97dbdbac": "Déplacer le fil",
+  "cfb5a6c51e948b3f": "Ce lien n’indique pas de quelle exécution cela provient.",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
   "c8bac68c57d8335f": [
@@ -22356,5 +22325,9 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "eae02a6b4bb9edd5": "No threads to import",
+  "9e43704bbe0cbc72": "droid factory"
 }

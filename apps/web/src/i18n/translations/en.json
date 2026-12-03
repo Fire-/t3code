@@ -12590,37 +12590,6 @@
   "e0d076c5eb27f9e9": "Could not open the setup terminal.",
   "3bc215a0bf819a72": "Preparing command...",
   "f05e14274ba999ff": ["Install ", ["agent"]],
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread."],
-        "other": ["Imported ", ["count"], " threads."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread could not be imported."],
-        "other": [["count"], " threads could not be imported."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread. Some thread history could not be imported."],
-        "other": ["Imported ", ["count"], " threads. Some thread history could not be imported."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Could not import thread history.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -21479,7 +21448,6 @@
   "e9fa2a9e07bc739a": "Open on its own page",
   "8d190462c2dd9550": "Close the pane",
   "c39d3d15fe08b066": "This run no longer lists it.",
-  "cfb5a6c51e948b3f": "This link does not say which run this is from.",
   "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
@@ -21944,6 +21912,7 @@
   "6837963e9a802a65": "Current folder",
   "cf13d3cec58613fb": "No project",
   "dbdefddd97dbdbac": "Move thread",
+  "cfb5a6c51e948b3f": "This link does not say which run this is from.",
   "1d45e88138b4a837": "Update ready to download",
   "f44a122983fb1952": "Update ready to install",
   "c8bac68c57d8335f": [
@@ -21957,5 +21926,9 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "eae02a6b4bb9edd5": "No threads to import",
+  "9e43704bbe0cbc72": "droid factory"
 }
