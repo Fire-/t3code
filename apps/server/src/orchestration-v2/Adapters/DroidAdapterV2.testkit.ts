@@ -479,6 +479,10 @@ function makeDroidReplaySpawner(
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(REPLAY_PID),
         exitCode: Deferred.await(process.exited),
+        exitStatus: Effect.map(Deferred.await(process.exited), (code) => ({
+          _tag: "Exited",
+          code,
+        })),
         isRunning: Effect.map(Deferred.isDone(process.exited), (done) => !done),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),

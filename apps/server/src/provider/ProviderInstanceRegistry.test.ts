@@ -108,6 +108,7 @@ const versionProbeSpawner = ChildProcessSpawner.make(() =>
       // Outside the valid PID range, so cleanup cannot signal a real process.
       pid: ChildProcessSpawner.ProcessId(999_999_999),
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
       isRunning: Effect.succeed(false),
       kill: () => Effect.void,
       unref: Effect.succeed(Effect.void),
