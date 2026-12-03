@@ -99,11 +99,13 @@ const makeHandle = (input: {
   readonly stdout?: string;
   readonly exitCode?: Effect.Effect<ChildProcessSpawner.ExitCode>;
   readonly kill?: () => Effect.Effect<void>;
-}) =>
-  ChildProcessSpawner.makeHandle({
+}) => {
+  const exitCode = input.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(0));
+  return ChildProcessSpawner.makeHandle({
     // Outside the valid PID range, so cleanup can never signal a real process.
     pid: ChildProcessSpawner.ProcessId(999_999_999),
-    exitCode: input.exitCode ?? Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+    exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.succeed(false),
     kill: input.kill ?? (() => Effect.void),
     unref: Effect.succeed(Effect.void),
@@ -117,6 +119,7 @@ const makeHandle = (input: {
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
   });
+};
 
 const standardCommand = (command: ChildProcess.Command): ChildProcess.StandardCommand =>
   ChildProcess.isStandardCommand(command) ? command : assert.fail("unexpected pipeline");

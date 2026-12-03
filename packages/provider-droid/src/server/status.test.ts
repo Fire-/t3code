@@ -68,6 +68,9 @@ function processHandle(input: {
     exitCode: input.hangs
       ? Effect.never
       : Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
+    exitStatus: input.hangs
+      ? Effect.never
+      : Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(input.exitCode ?? 0) }),
     isRunning: Effect.succeed(input.hangs === true),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
@@ -158,6 +161,7 @@ const makeScriptedDroid = Effect.fn("makeScriptedDroid")(function* (
   const rpcHandle = ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(FAKE_PID),
     exitCode: Deferred.await(exitCode),
+    exitStatus: Effect.map(Deferred.await(exitCode), (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.map(Deferred.isDone(exitCode), (done) => !done),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),

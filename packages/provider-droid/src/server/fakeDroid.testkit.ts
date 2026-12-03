@@ -419,6 +419,7 @@ const makeFakeProcess = Effect.fnUntraced(function* (
   const handleProcess = ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(pid),
     exitCode: Deferred.await(exitCode),
+    exitStatus: Effect.map(Deferred.await(exitCode), (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.map(Deferred.isDone(exitCode), (done) => !done),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),

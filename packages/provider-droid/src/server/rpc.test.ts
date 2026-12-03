@@ -234,6 +234,7 @@ const makeFakeDroidProcess = Effect.fn("makeFakeDroidProcess")(function* (
   const handle = ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(options.pid ?? FAKE_PID),
     exitCode: Deferred.await(exitCode),
+    exitStatus: Effect.map(Deferred.await(exitCode), (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.map(Deferred.isDone(exitCode), (done) => !done),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
