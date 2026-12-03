@@ -21778,7 +21778,6 @@
   "e9fa2a9e07bc739a": "Abrir na própria página",
   "8d190462c2dd9550": "Fechar o painel",
   "c39d3d15fe08b066": "Esta execução não o lista mais.",
-  "cfb5a6c51e948b3f": "Este link não diz de qual execução isto vem.",
   "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
@@ -22248,6 +22247,7 @@
   "6837963e9a802a65": "Pasta atual",
   "cf13d3cec58613fb": "Nenhum projeto",
   "dbdefddd97dbdbac": "Mover thread",
+  "cfb5a6c51e948b3f": "Este link não diz de qual execução isto vem.",
   "1d45e88138b4a837": "Atualização pronta para baixar",
   "f44a122983fb1952": "Atualização pronta para instalar",
   "c8bac68c57d8335f": [
@@ -22261,5 +22261,7 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "3c6e7b02cb4c62de": "Prompt",
+  "d0d24bc0d96e0055": "Report"
 }

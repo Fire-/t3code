@@ -886,20 +886,28 @@ describe("MessagesTimeline work rows", () => {
       }) as const;
 
     await using screen = await render(
-      <div>
+      <TimelineRowCtx
+        value={
+          {
+            workGroupViewState: { scrollPositions: new Map(), expandedEntries: new Set() },
+          } as never
+        }
+      >
         <V2LifecycleRow
           environmentId={ENVIRONMENT_ID}
+          rowId="remote-connected-row"
           item={makeItem("remote-connected", "Initial prompt title")}
           runs={[]}
           onOpenThread={() => {}}
         />
         <V2LifecycleRow
           environmentId={ENVIRONMENT_ID}
+          rowId="remote-offline-row"
           item={makeItem("remote-offline", "Offline prompt title")}
           runs={[]}
           onOpenThread={() => {}}
         />
-      </div>,
+      </TimelineRowCtx>,
     );
 
     const openPopup = () =>
