@@ -258,7 +258,9 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(
   items: ReadonlyArray<Row>,
   inlineLimit = THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
   retainEntryId?: string,
+  end = items.length,
 ): Row[] {
+  // An interrupt past `end` still keeps its whole run inline.
   const blocked = new Set(
     items.flatMap(({ item }) =>
       item.runId != null &&
@@ -269,9 +271,10 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(
         : [],
     ),
   );
+  const kept = items.slice(0, end);
   const segments = new Map<string, number>();
   const groups = new Map<string, Row[]>();
-  for (const row of items) {
+  for (const row of kept) {
     const item = row.item;
     if (item.runId == null) continue;
     if (item.type === "user_message") segments.set(item.runId, (segments.get(item.runId) ?? 0) + 1);
@@ -308,7 +311,7 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(
       },
     });
   }
-  return items.flatMap((row) => (omitted.has(row) ? [] : [anchors.get(row) ?? row]));
+  return kept.flatMap((row) => (omitted.has(row) ? [] : [anchors.get(row) ?? row]));
 }
 
 export function selectDeferredWorkPage<Row extends HistoryRow>(input: {
@@ -481,7 +484,7 @@ export function selectRecentTimelineWindow(input: {
   });
 }
 
-export function findCursorEndIndex(
+function findCursorEndIndex(
   items: ReadonlyArray<HistoryRow>,
   cursor: ThreadHistoryCursorPayload,
 ): number {
@@ -572,11 +575,31 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly exclusiveEndIndex?: number | undefined;
   /** Set when `items` holds only the newest part of the history. */
   readonly prefix?: ThreadHistoryPrefix | undefined;
+  /** Folds work rows, and only those before the cursor: a window read mid-run can name a row
+   *  that folds once the run completes, at a position counted from that window rather than the
+   *  whole index. Set for deferred pages. */
+  readonly deferWork?:
+    | { readonly inlineLimit?: number | undefined; readonly retainEntryId?: string | undefined }
+    | undefined;
 }): SelectTimelinePageResult<Row> {
-  const decoded = decodeThreadHistoryCursor(input.cursor);
+  // Resolve the cursor before folding work: a window read mid-run can name a row that folds
+  // once the run completes, and its position counts from that window, not from `items`.
+  const end = findCursorEndIndex(input.items, decodeThreadHistoryCursor(input.cursor));
+  const items =
+    input.deferWork === undefined
+      ? input.items
+      : deferWorkHistoryRows(
+          input.items,
+          input.deferWork.inlineLimit ?? THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
+          input.deferWork.retainEntryId,
+          end,
+        );
   return selectOlderTimelinePage({
-    items: input.items,
-    exclusiveEndIndex: input.exclusiveEndIndex ?? findCursorEndIndex(input.items, decoded),
+    items,
+    // A folded page ends at the cursor's own position; folding before it keeps that position
+    // while shortening `items`, so the end is the folded length.
+    exclusiveEndIndex:
+      input.exclusiveEndIndex ?? (input.deferWork === undefined ? end : items.length),
     snapshotSequence: input.snapshotSequence,
     ...(input.rowEncodedBytes === undefined ? {} : { rowEncodedBytes: input.rowEncodedBytes }),
     policy: olderHistoryPagePolicy(input),
