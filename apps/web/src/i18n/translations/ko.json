@@ -7262,20 +7262,6 @@
   "1f5e04895bb5ed00": ["스레드, ", ["title"]],
   "06bdcfa05cbfd906": "스레드 선택",
   "113f80410a1d881b": "스레드 또는 프로젝트 검색...",
-  "06a8cac168bb5f7d": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "에 활성 스레드가 없습니다. 다른 환경의 스레드는 여기서 연결할 수 없습니다."
-  ],
-  "250b26e22ab65d29": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "에 검색 조건과 일치하는 활성 스레드가 없습니다. 다른 환경의 스레드는 여기서 연결할 수 없습니다."
-  ],
   "2f664754d005d9a7": "활성 스레드를 찾을 수 없습니다.",
   "6095e59daf8ac2d6": "연결됨",
   "957f597e50409e51": "스레드 완료됨",
@@ -11257,7 +11243,6 @@
   "af7899e312a4e8a6": "댓글 추가…",
   "2460963f1dc69e20": [["rangeLabel"], "행에 댓글 달기"],
   "e0148ba13fb4142d": "댓글",
-  "be7ff035ead03fdb": [["shortcut"], "로 보내기"],
   "fb7f161a96a63695": "변경 사항을 불러오는 중…",
   "b69b7d542a6b90d3": "변경 사항 다시 불러오기",
   "77b6eadd6d957a32": "변경 사항 일부 미리 보기",
@@ -11543,7 +11528,6 @@
   "15c077af28a80771": "셀 값만 표시합니다. 차트, 이미지, 서식은 표시되지 않습니다. 미리 보기는 250,000행, 1,024열 및 제한된 셀 텍스트로 제한됩니다.",
   "05222a2449fdb67e": "셀 값만 표시합니다. 차트, 이미지, 서식은 표시되지 않습니다.",
   "9fd5e1a67eef8abb": "텍스트와 이미지만 표시합니다. 레이아웃과 포함된 개체는 원본과 다를 수 있습니다.",
-  "a50be788ea7f39dd": "이 시트에는 미리 보기에 표시된 열 너머에 값이 있습니다.",
   "4e847c438e6e8535": "이 시트는 비어 있습니다.",
   "1b663256ff527feb": "이 Office 문서를 렌더링할 수 없습니다.",
   "5cf1904d8d2547e8": "Office 뷰어를 불러올 수 없습니다.",
@@ -14331,8 +14315,6 @@
   "461ee89588d5a7df": "단어 단위로 일치",
   "d4e4b2126eba7df0": "정규식 사용",
   "fdf7427f8ae3ab9f": [["project"], "에서 검색"],
-  "b22081731a91c44d": ["파일 ", ["files"], "개에서 결과 ", ["results"], "개 이상"],
-  "3a11ba8042e776cd": ["파일 ", ["files"], "개에서 결과 ", ["results"], "개"],
   "3f7cc599f76d9a2b": "파일 액세스 확인 중…",
   "1dba319be363366f": "결과가 없습니다.",
   "c1e21a2592faaa88": "입력하여 프로젝트 전체를 검색하세요.",
@@ -17015,8 +16997,6 @@
   "5316e9d9a5da0eb9": [["value"], "초"],
   "0c53d0b57b217d4b": [["value"], "분"],
   "23fe7d8dce85d3f8": [["value"], "시간"],
-  "2c50aed59a4f08c7": [["value"], "분"],
-  "7fd6e543b3d475d1": [["value"], "시간"],
   "f0d5a188e60dd51a": "필요할 때 샘플링",
   "b0e5817c14c6f615": [["ms"], "ms마다 샘플링"],
   "bc3ae76f5d649085": [
@@ -19303,13 +19283,6 @@
   "5c46bffea2df776d": "선택한 GPU",
   "41672160686ac197": "모델 언로드",
   "df473787d3255703": "모델이 유휴 상태로 있으면 환경에서 모델 메모리를 해제합니다.",
-  "64b7380f4187297c": "음성 인식 엔진이 사용 중입니다.",
-  "0f9626425493a0bf": "로드된 음성 인식 모델이 없습니다.",
-  "2dcf064bdd98aea1": "모델의 메모리 상태를 확인할 수 없습니다.",
-  "7a04546cd84a02fd": "다음에 음성을 텍스트로 변환할 때 모델을 다시 로드합니다.",
-  "dc6f407ba5e69d41": "모델 메모리",
-  "eeb001ea5e6cefc8": "모델을 메모리에서 해제할 수 없습니다",
-  "adbdddea9a7ee3ec": "지금 해제",
   "8b1eae2b2d097c84": "모델 언로드 시점을 변경할 수 없습니다",
   "4c322a734555389a": "가장 작음",
   "7093490e3e3d7f13": "가장 정확함",
@@ -20700,6 +20673,8 @@
   "2ec0d5108fd6cebe": "아직 워크플로가 없습니다. 여기에서 첫 파일을 만들거나 에이전트에게 해당 폴더에 작성해 달라고 요청하세요.",
   "5601350626e8cfe9": "불러올 수 없음",
   "e9fa2a9e07bc739a": "전용 페이지에서 열기",
+  "c39d3d15fe08b066": "이 실행에 더 이상 포함되지 않습니다.",
+  "cfb5a6c51e948b3f": "이 링크에는 어느 실행에서 온 것인지 나와 있지 않습니다.",
   "115c69de3202f664": "열기",
   "a7cada74ffde72c4": [
     [
@@ -20896,6 +20871,7 @@
   ],
   "7f9ba1635ae9dda1": "워크플로 실행",
   "faddd2cd3785f761": "확인이 필요한 항목이 없습니다.",
+  "e9afc8b777d5ad22": "이 실행은 여기에 없습니다",
   "4ac409f8bf70ce6e": "기타",
   "7d6347e616f3d1dd": "워크플로 실행을 불러올 수 없습니다",
   "fe37795066feca8e": "아직 워크플로 실행이 없습니다",
@@ -20914,6 +20890,15 @@
     "마지막으로 불러온 버전이 계속 실행됩니다."
   ],
   "ed8ce6ebc73dc12d": "파일 열기",
+  "145e1f7503ba3b2c": [
+    "이 환경에는 해당 링크의 실행이 없습니다.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "실행 목록으로 돌아가기"
+    }
+  ],
   "2400254d362de84d": "워크플로 실행을 불러오는 중…",
   "783e616cb0476c17": [
     "워크플로는 에이전트, 코드, 일정, 사용자에게 묻는 질문을 다시 시작해도 유지되는 하나의 실행으로 묶습니다.",
@@ -21138,6 +21123,33 @@
     },
     "(으)로 업데이트"
   ],
+  "06a8cac168bb5f7d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "에 활성 스레드가 없습니다. 다른 환경의 스레드는 여기서 연결할 수 없습니다."
+  ],
+  "250b26e22ab65d29": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "에 검색 조건과 일치하는 활성 스레드가 없습니다. 다른 환경의 스레드는 여기서 연결할 수 없습니다."
+  ],
+  "be7ff035ead03fdb": [["shortcut"], "로 보내기"],
+  "a50be788ea7f39dd": "이 시트에는 미리 보기에 표시된 열 너머에 값이 있습니다.",
+  "b22081731a91c44d": ["파일 ", ["files"], "개에서 결과 ", ["results"], "개 이상"],
+  "3a11ba8042e776cd": ["파일 ", ["files"], "개에서 결과 ", ["results"], "개"],
+  "2c50aed59a4f08c7": [["value"], "분"],
+  "7fd6e543b3d475d1": [["value"], "시간"],
+  "64b7380f4187297c": "음성 인식 엔진이 사용 중입니다.",
+  "0f9626425493a0bf": "로드된 음성 인식 모델이 없습니다.",
+  "2dcf064bdd98aea1": "모델의 메모리 상태를 확인할 수 없습니다.",
+  "7a04546cd84a02fd": "다음에 음성을 텍스트로 변환할 때 모델을 다시 로드합니다.",
+  "dc6f407ba5e69d41": "모델 메모리",
+  "eeb001ea5e6cefc8": "모델을 메모리에서 해제할 수 없습니다",
+  "adbdddea9a7ee3ec": "지금 해제",
   "ce02217e83bceb77": "이 디스크 이미지가 손상되었습니다.",
   "e18015e452847023": "미리보기는 HFS+ 볼륨이 있는 디스크 이미지를 지원합니다.",
   "9e9790c111ff47b6": "이 디스크 이미지는 APFS를 사용하므로 아직 미리 볼 수 없습니다.",
@@ -21252,18 +21264,6 @@
   "5a91caa9e89d9378": "정의",
   "bf25ea7a59cfa33d": "확인 필요",
   "ff20ebd6cbe36638": "모든 실행",
-  "cfb5a6c51e948b3f": "이 링크에는 어느 실행에서 온 것인지 나와 있지 않습니다.",
-  "c39d3d15fe08b066": "이 실행에 더 이상 포함되지 않습니다.",
-  "e9afc8b777d5ad22": "이 실행은 여기에 없습니다",
-  "145e1f7503ba3b2c": [
-    "이 환경에는 해당 링크의 실행이 없습니다.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "실행 목록으로 돌아가기"
-    }
-  ],
   "53df0600313b6fc3": [
     [
       "count",
@@ -21281,5 +21281,105 @@
         "other": ["이 필터 밖에서 ", ["count"], "개가 더 기다리고 있습니다."]
       }
     ]
-  ]
+  ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity"
 }
