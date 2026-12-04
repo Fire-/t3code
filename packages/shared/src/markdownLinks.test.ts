@@ -99,19 +99,19 @@ describe("inlineCodeFilePathCandidate", () => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
   });
 
-  it.each(["src/a.ts", String.raw`C:\My Files\a.ts`])(
-    "recognizes inline GitHub line ranges in %s like colon ranges",
-    (path) => {
-      const anchored = `${path}#L10-L20`;
-      expect(inlineCodeFilePathCandidate(anchored)).toBe(anchored);
-      expect(resolveMarkdownFileLink(anchored, "/work")).toEqual(
-        resolveMarkdownFileLink(`${path}:10-20`, "/work"),
-      );
-      expect(resolveMarkdownFileLink(anchored, "/work")).toMatchObject({
-        position: { line: 10, endLine: 20 },
-      });
-    },
-  );
+  it.each([
+    ["src/a.ts", "/work"],
+    [String.raw`C:\My Files\a.ts`, "C:\\work"],
+  ])("recognizes inline GitHub line ranges in %s like colon ranges", (path, cwd) => {
+    const anchored = `${path}#L10-L20`;
+    expect(inlineCodeFilePathCandidate(anchored)).toBe(anchored);
+    expect(resolveMarkdownFileLink(anchored, cwd)).toEqual(
+      resolveMarkdownFileLink(`${path}:10-20`, cwd),
+    );
+    expect(resolveMarkdownFileLink(anchored, cwd)).toMatchObject({
+      position: { line: 10, endLine: 20 },
+    });
+  });
 });
 
 describe("parseMarkdownFileLink", () => {
@@ -466,6 +466,25 @@ describe("resolveMarkdownFileLinkTarget", () => {
     ["src\\Example.cs:3", "C:\\repo\\src\\Example.cs:3"],
   ])("resolves the relative link %s against a windows cwd", (href, target) => {
     expect(resolveMarkdownFileLinkTarget(href, "C:\\repo")).toBe(target);
+  });
+
+  // regression: a drive path from another machine must not resolve under a posix cwd
+  it("leaves a windows drive path unlinked when the cwd is not windows", () => {
+    expect(
+      resolveMarkdownFileLinkTarget(
+        String.raw`C:\Users\us\code\dv-flow-test\rivals\compare`,
+        "/Users/fire/code/scratch",
+      ),
+    ).toBeNull();
+    expect(
+      resolveMarkdownFileLinkTarget("C:/repo/src/Example.cs", "/Users/fire/code/scratch"),
+    ).toBeNull();
+  });
+
+  it("keeps a windows drive path absolute when the cwd is windows", () => {
+    expect(resolveMarkdownFileLinkTarget(String.raw`C:\repo\rivals\compare`, "C:\\repo")).toBe(
+      String.raw`C:\repo\rivals\compare`,
+    );
   });
 
   it("keeps a backslash in a relative link that already names a file", () => {
