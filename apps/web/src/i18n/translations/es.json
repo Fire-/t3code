@@ -7740,22 +7740,6 @@
   "1f5e04895bb5ed00": ["Hilo, ", ["title"]],
   "06bdcfa05cbfd906": "Elige un hilo",
   "113f80410a1d881b": "Buscar hilos o proyectos...",
-  "06a8cac168bb5f7d": [
-    "No hay hilos activos en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Los hilos de otros entornos no se pueden vincular aquí."
-  ],
-  "250b26e22ab65d29": [
-    "No se encontraron hilos activos que coincidan con la búsqueda en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Los hilos de otros entornos no se pueden vincular aquí."
-  ],
   "2f664754d005d9a7": "No se encontraron hilos activos.",
   "6095e59daf8ac2d6": "Vinculado",
   "957f597e50409e51": "Hilo completado",
@@ -11921,7 +11905,6 @@
   "af7899e312a4e8a6": "Añade un comentario…",
   "2460963f1dc69e20": ["Comentar las líneas ", ["rangeLabel"]],
   "e0148ba13fb4142d": "Comentar",
-  "be7ff035ead03fdb": [["shortcut"], " para enviar"],
   "fb7f161a96a63695": "Cargando el diff…",
   "b69b7d542a6b90d3": "Reintentar la carga del diff",
   "77b6eadd6d957a32": "Vista previa parcial del diff",
@@ -12217,7 +12200,6 @@
   "15c077af28a80771": "Solo los valores de las celdas. No se muestran gráficos, imágenes ni formato. Vista previa limitada a 250 000 filas, 1024 columnas y texto de celda acotado.",
   "05222a2449fdb67e": "Solo los valores de las celdas. No se muestran gráficos, imágenes ni formato.",
   "9fd5e1a67eef8abb": "Texto e imágenes. El diseño y los objetos incrustados pueden diferir del original.",
-  "a50be788ea7f39dd": "Esta hoja tiene valores más allá de las columnas mostradas en la vista previa.",
   "4e847c438e6e8535": "Esta hoja está vacía.",
   "1b663256ff527feb": "No se pudo renderizar este documento de Office.",
   "5cf1904d8d2547e8": "No se pudo cargar el visor de Office.",
@@ -15164,45 +15146,6 @@
   "461ee89588d5a7df": "Coincidir palabra completa",
   "d4e4b2126eba7df0": "Usar expresión regular",
   "fdf7427f8ae3ab9f": ["Buscar en ", ["project"]],
-  "b22081731a91c44d": [
-    "Más de ",
-    ["results"],
-    " resultados",
-    " en ",
-    ["files"],
-    " ",
-    [
-      "fileCount",
-      "plural",
-      {
-        "one": "archivo",
-        "other": "archivos"
-      }
-    ]
-  ],
-  "3a11ba8042e776cd": [
-    ["results"],
-    " ",
-    [
-      "resultCount",
-      "plural",
-      {
-        "one": "resultado",
-        "other": "resultados"
-      }
-    ],
-    " en ",
-    ["files"],
-    " ",
-    [
-      "fileCount",
-      "plural",
-      {
-        "one": "archivo",
-        "other": "archivos"
-      }
-    ]
-  ],
   "3f7cc599f76d9a2b": "Comprobando el acceso a los archivos…",
   "1dba319be363366f": "No se encontraron resultados.",
   "c1e21a2592faaa88": "Escribe para buscar en tu proyecto.",
@@ -17968,8 +17911,6 @@
   "5316e9d9a5da0eb9": [["value"], " s"],
   "0c53d0b57b217d4b": [["value"], " min"],
   "23fe7d8dce85d3f8": [["value"], " h"],
-  "2c50aed59a4f08c7": [["value"], " min"],
-  "7fd6e543b3d475d1": [["value"], " h"],
   "f0d5a188e60dd51a": "Muestreo bajo demanda",
   "b0e5817c14c6f615": ["Muestreo cada ", ["ms"], " ms"],
   "bc3ae76f5d649085": [
@@ -20315,13 +20256,6 @@
   "5c46bffea2df776d": "GPU seleccionada",
   "41672160686ac197": "Descargar modelo de memoria",
   "df473787d3255703": "Libera la memoria del modelo en el entorno cuando lleva un rato inactivo.",
-  "64b7380f4187297c": "El motor de reconocimiento de voz está ocupado.",
-  "0f9626425493a0bf": "No hay ningún modelo de voz cargado.",
-  "2dcf064bdd98aea1": "No se puede consultar el estado del modelo en memoria.",
-  "7a04546cd84a02fd": "El modelo se volverá a cargar en la próxima transcripción.",
-  "dc6f407ba5e69d41": "Modelo en memoria",
-  "eeb001ea5e6cefc8": "No se pudo liberar el modelo",
-  "adbdddea9a7ee3ec": "Liberar ahora",
   "8b1eae2b2d097c84": "No se pudo cambiar cuándo se descarga el modelo",
   "4c322a734555389a": "Más pequeño",
   "7093490e3e3d7f13": "Más preciso",
@@ -21816,6 +21750,8 @@
   "2ec0d5108fd6cebe": "Aún no hay flujos de trabajo. Crea aquí el primer archivo o pide a un agente que escriba uno en esa carpeta.",
   "5601350626e8cfe9": "No se carga",
   "e9fa2a9e07bc739a": "Abrir en su propia página",
+  "c39d3d15fe08b066": "Esta ejecución ya no lo incluye.",
+  "cfb5a6c51e948b3f": "Este enlace no indica de qué ejecución proviene.",
   "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
@@ -22020,6 +21956,7 @@
   ],
   "7f9ba1635ae9dda1": "Ejecuciones de flujos de trabajo",
   "faddd2cd3785f761": "Nada espera tu respuesta.",
+  "e9afc8b777d5ad22": "Esta ejecución no está aquí",
   "4ac409f8bf70ce6e": "Otras",
   "7d6347e616f3d1dd": "No se pudieron cargar las ejecuciones de flujos de trabajo",
   "fe37795066feca8e": "Aún no hay ejecuciones de flujos de trabajo",
@@ -22038,6 +21975,15 @@
     "Sigue en ejecución la última versión que sí cargó."
   ],
   "ed8ce6ebc73dc12d": "Abrir el archivo",
+  "145e1f7503ba3b2c": [
+    "Este entorno no tiene ninguna ejecución con ese enlace.",
+    " ",
+    {
+      "t": "button",
+      "i": 1,
+      "c": "Volver a las ejecuciones"
+    }
+  ],
   "2400254d362de84d": "Cargando ejecuciones de flujos de trabajo…",
   "783e616cb0476c17": [
     "Un flujo de trabajo une agentes, código, programaciones y preguntas para ti en una sola ejecución que sobrevive a los reinicios. Escribe uno en",
@@ -22281,6 +22227,72 @@
       }
     }
   ],
+  "06a8cac168bb5f7d": [
+    "No hay hilos activos en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Los hilos de otros entornos no se pueden vincular aquí."
+  ],
+  "250b26e22ab65d29": [
+    "No se encontraron hilos activos que coincidan con la búsqueda en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Los hilos de otros entornos no se pueden vincular aquí."
+  ],
+  "be7ff035ead03fdb": [["shortcut"], " para enviar"],
+  "a50be788ea7f39dd": "Esta hoja tiene valores más allá de las columnas mostradas en la vista previa.",
+  "b22081731a91c44d": [
+    "Más de ",
+    ["results"],
+    " resultados",
+    " en ",
+    ["files"],
+    " ",
+    [
+      "fileCount",
+      "plural",
+      {
+        "one": "archivo",
+        "other": "archivos"
+      }
+    ]
+  ],
+  "3a11ba8042e776cd": [
+    ["results"],
+    " ",
+    [
+      "resultCount",
+      "plural",
+      {
+        "one": "resultado",
+        "other": "resultados"
+      }
+    ],
+    " en ",
+    ["files"],
+    " ",
+    [
+      "fileCount",
+      "plural",
+      {
+        "one": "archivo",
+        "other": "archivos"
+      }
+    ]
+  ],
+  "2c50aed59a4f08c7": [["value"], " min"],
+  "7fd6e543b3d475d1": [["value"], " h"],
+  "64b7380f4187297c": "El motor de reconocimiento de voz está ocupado.",
+  "0f9626425493a0bf": "No hay ningún modelo de voz cargado.",
+  "2dcf064bdd98aea1": "No se puede consultar el estado del modelo en memoria.",
+  "7a04546cd84a02fd": "El modelo se volverá a cargar en la próxima transcripción.",
+  "dc6f407ba5e69d41": "Modelo en memoria",
+  "eeb001ea5e6cefc8": "No se pudo liberar el modelo",
+  "adbdddea9a7ee3ec": "Liberar ahora",
   "ce02217e83bceb77": "Esta imagen de disco está dañada.",
   "e18015e452847023": "La vista previa admite imágenes de disco con un volumen HFS+.",
   "9e9790c111ff47b6": "Esta imagen de disco usa APFS, que aún no se puede previsualizar.",
@@ -22398,18 +22410,6 @@
   "5a91caa9e89d9378": "Definiciones",
   "bf25ea7a59cfa33d": "Te necesitan",
   "ff20ebd6cbe36638": "Todas las ejecuciones",
-  "cfb5a6c51e948b3f": "Este enlace no indica de qué ejecución proviene.",
-  "c39d3d15fe08b066": "Esta ejecución ya no lo incluye.",
-  "e9afc8b777d5ad22": "Esta ejecución no está aquí",
-  "145e1f7503ba3b2c": [
-    "Este entorno no tiene ninguna ejecución con ese enlace.",
-    " ",
-    {
-      "t": "button",
-      "i": 1,
-      "c": "Volver a las ejecuciones"
-    }
-  ],
   "53df0600313b6fc3": [
     [
       "count",
@@ -22429,5 +22429,6 @@
         "other": [["count"], " más esperan fuera de este filtro."]
       }
     ]
-  ]
+  ],
+  "2ce03fdd225010f9": "prime"
 }
