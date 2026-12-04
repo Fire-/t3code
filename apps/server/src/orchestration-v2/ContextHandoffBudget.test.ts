@@ -487,9 +487,17 @@ describe("handoff budget", () => {
         }),
         smallWindowBudget,
       );
+      // Upstream reserves a quarter of the window only for sessions with no measurement, so the
+      // oracle carries a usage too and differs from the case above only in the dropped threshold.
       assert.equal(
         handoffBudget({ ...compacting, ignoreAutoCompactThreshold: true }),
-        handoffBudget({ ...input, modelContextWindow: 1_000_000 }),
+        handoffBudget({
+          ...compacting,
+          providerThread: {
+            ...providerThread,
+            contextUsage: { usedTokens: 0, maxTokens: 1_000_000 },
+          },
+        }),
       );
     }
   });
