@@ -12,8 +12,11 @@ import {
   OrchestrationV2DispatchCommandError,
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_V2_WS_METHODS,
+  PlanId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
   RunId,
   RuntimeRequestId,
   ServerConfig,
@@ -251,6 +254,7 @@ export interface FakeThread {
   readonly pullRequests?: OrchestrationV2ThreadShell["pullRequests"];
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly plans?: OrchestrationV2ThreadProjection["plans"];
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
 }
 
@@ -279,6 +283,57 @@ export function threadWithHistory(
     );
   }
   return { id, title: `Thread ${name}`, modelSelection, runs, items };
+}
+
+/**
+ * A one-turn thread with a live to-do list. The run has ended, but its unfinished steps keep the
+ * list on the timeline, exactly like an agent that left items waiting on fire.
+ */
+export function threadWithTodoList(
+  name: string,
+  steps: ReadonlyArray<{ id: string; text: string; status: "pending" | "running" | "completed" }>,
+): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  const providerThreadId = ProviderThreadId.make(`${name}-session`);
+  const runId = RunId.make(`${name}-run-0`);
+  return {
+    ...thread,
+    // The list stays visible after the turn only while the run is its session's latest provider thread.
+    runs: thread.runs.map((existing) =>
+      existing.id === runId ? { ...existing, providerThreadId } : existing,
+    ),
+    providerThreads: [
+      {
+        id: providerThreadId,
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: thread.modelSelection?.instanceId ?? CODEX,
+        providerSessionId: null,
+        appThreadId: null,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: 1,
+        lastRunOrdinal: 1,
+        handoffIds: [],
+        forkedFrom: null,
+        pendingBackgroundTasks: [],
+        createdAt: AT,
+        updatedAt: AT,
+      },
+    ],
+    plans: [
+      {
+        id: PlanId.make(`${name}-plan`),
+        threadId: thread.id,
+        runId,
+        nodeId: NodeId.make(`${name}-node`),
+        kind: "todo_list",
+        status: "active",
+        steps: [...steps],
+      },
+    ],
+  };
 }
 
 /** A one-turn thread whose agent waits on an answer to one question. */
@@ -414,7 +469,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
     providerTurns: [],
     runtimeRequests: [...(thread.runtimeRequests ?? [])],
     messages: [],
-    plans: [],
+    plans: [...(thread.plans ?? [])],
     turnItems: [...thread.items],
     checkpointScopes: [],
     checkpoints: [],
@@ -759,6 +814,11 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
   };
 }
 
+/** Whether the app holds a live subscription to the thread, so events reach it. */
+export function isThreadSubscribed(threadId: ThreadId): boolean {
+  return threadSubscribers.has(threadId);
+}
+
 /** Delivers one domain event, such as a run or turn-item update, to the thread's subscription. */
 export async function emitThreadEvent(
   threadId: ThreadId,
@@ -775,3 +835,13 @@ export async function emitThreadEvent(
     } as OrchestrationV2ThreadStreamItem),
   );
 }
+
+export function runningRun(threadId: ThreadId, id: string, ordinal: number, userMessageId: string) {
+  return {
+    ...run(threadId, RunId.make(id), ordinal, userMessageId),
+    status: "running" as const,
+    completedAt: null,
+  };
+}
+
+export { userItem };

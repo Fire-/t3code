@@ -288,3 +288,271 @@ export function findAssistantCitationText(
 
   return match ?? (quoteCount === 1 ? onlyQuote : null);
 }
+
+/** A live to-do step the user cites into the composer, a sibling of `AssistantCitation`. */
+export type TaskCitationStatus = "pending" | "running" | "completed";
+
+/** Why the cited snapshot no longer matches the live list, recorded at send time. */
+export type TaskCitationStaleNote = "now-pending" | "now-running" | "now-completed" | "missing";
+
+export type TaskCitation = {
+  version: 1;
+  stepId: string;
+  /** One-based position in the list the item was cited from. */
+  index: number;
+  total: number;
+  text: string;
+  status: TaskCitationStatus;
+  comment?: string;
+  note?: TaskCitationStaleNote;
+};
+
+const TASK_CITATION_PROTOCOL = "t3-task-cite:";
+const TASK_CITATION_HREF_PREFIX = `${TASK_CITATION_PROTOCOL}//v1/`;
+const TASK_CITATION_MAX_TEXT_LENGTH = 512;
+const TASK_CITATION_MAX_ID_LENGTH = 200;
+const TASK_CITATION_MAX_LABEL_LENGTH = 256;
+const TASK_CITATION_STATUSES: ReadonlyArray<TaskCitationStatus> = [
+  "pending",
+  "running",
+  "completed",
+];
+const TASK_CITATION_STALE_NOTES: ReadonlyArray<TaskCitationStaleNote> = [
+  "now-pending",
+  "now-running",
+  "now-completed",
+  "missing",
+];
+const MAX_TASK_CITATION_HREF_LENGTH =
+  9 *
+    (TASK_CITATION_MAX_TEXT_LENGTH +
+      ASSISTANT_CITATION_MAX_COMMENT_LENGTH +
+      TASK_CITATION_MAX_ID_LENGTH +
+      64) +
+  1_000;
+const TASK_CITATION_LINK = new RegExp(
+  String.raw`\[Task: ([^\]\n]{1,${TASK_CITATION_MAX_LABEL_LENGTH}})\]\((${TASK_CITATION_HREF_PREFIX}[^\s)]{1,${MAX_TASK_CITATION_HREF_LENGTH - TASK_CITATION_HREF_PREFIX.length}})\)`,
+  "g",
+);
+
+export function withTaskCitationComment(citation: TaskCitation, comment: string): TaskCitation {
+  const { comment: _previousComment, ...source } = citation;
+  const trimmedComment = comment.trim();
+  return trimmedComment ? { ...source, comment: trimmedComment } : source;
+}
+
+export function formatTaskCitationHref(citation: TaskCitation): string {
+  const query = new URLSearchParams({
+    text: citation.text,
+    index: String(citation.index),
+    total: String(citation.total),
+    status: citation.status,
+  });
+  if (citation.comment !== undefined) query.set("comment", citation.comment);
+  if (citation.note !== undefined) query.set("note", citation.note);
+  return `${TASK_CITATION_HREF_PREFIX}${encodePathPart(citation.stepId)}?${query}`;
+}
+
+export function parseTaskCitationHref(href: string): TaskCitation | null {
+  if (!href.startsWith(TASK_CITATION_HREF_PREFIX) || href.length > MAX_TASK_CITATION_HREF_LENGTH) {
+    return null;
+  }
+  try {
+    const url = new URL(href);
+    const parts = url.pathname.slice(1).split("/");
+    if (
+      url.protocol !== TASK_CITATION_PROTOCOL ||
+      url.hostname !== "v1" ||
+      parts.length !== 1 ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.hash
+    ) {
+      return null;
+    }
+    const stepId = decodeURIComponent(parts[0]!);
+    const text = url.searchParams.get("text");
+    const index = url.searchParams.get("index");
+    const total = url.searchParams.get("total");
+    const status = url.searchParams.get("status");
+    const comment = url.searchParams.get("comment");
+    const note = url.searchParams.get("note");
+    const requiredKeys = ["text", "index", "total", "status"];
+    const optionalKeys = (comment === null ? 0 : 1) + (note === null ? 0 : 1);
+    if (
+      !stepId ||
+      stepId.length > TASK_CITATION_MAX_ID_LENGTH ||
+      url.searchParams.size !== requiredKeys.length + optionalKeys ||
+      requiredKeys.some((key) => url.searchParams.getAll(key).length !== 1)
+    ) {
+      return null;
+    }
+    if (
+      text === null ||
+      index === null ||
+      total === null ||
+      status === null ||
+      text.length === 0 ||
+      text.length > TASK_CITATION_MAX_TEXT_LENGTH ||
+      !/^\d{1,4}$/.test(index) ||
+      !/^\d{1,4}$/.test(total)
+    ) {
+      return null;
+    }
+    const indexNumber = Number(index);
+    const totalNumber = Number(total);
+    if (indexNumber < 1 || indexNumber > totalNumber) return null;
+    if (!TASK_CITATION_STATUSES.includes(status as TaskCitationStatus)) return null;
+    if (comment !== null && comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH) return null;
+    if (note !== null && !TASK_CITATION_STALE_NOTES.includes(note as TaskCitationStaleNote)) {
+      return null;
+    }
+    return {
+      version: 1,
+      stepId,
+      index: indexNumber,
+      total: totalNumber,
+      text,
+      status: status as TaskCitationStatus,
+      ...(comment === null ? {} : { comment }),
+      ...(note === null ? {} : { note: note as TaskCitationStaleNote }),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function taskCitationLabel(citation: TaskCitation): string {
+  const preview = (citation.comment?.trim() || citation.text).replace(/\s+/g, " ");
+  if (preview.length <= 64) return preview;
+  let end = 64;
+  const previous = preview.charCodeAt(end - 1);
+  const next = preview.charCodeAt(end);
+  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+    end -= 1;
+  }
+  return `${preview.slice(0, end)}…`;
+}
+
+export function serializeTaskCitation(citation: TaskCitation): string {
+  // A task text can carry link brackets; the label is display only, so keep the link parseable.
+  const label = taskCitationLabel(citation).replace(/\[/g, "(").replace(/\]/g, ")");
+  return `[Task: ${label}](${formatTaskCitationHref(citation)})`;
+}
+
+export function collectTaskCitations(text: string) {
+  const citations: { citation: TaskCitation; source: string; start: number; end: number }[] = [];
+  for (const match of text.matchAll(TASK_CITATION_LINK)) {
+    const citation = parseTaskCitationHref(match[2]!);
+    if (!citation) continue;
+    citations.push({
+      citation,
+      source: match[0],
+      start: match.index,
+      end: match.index + match[0].length,
+    });
+  }
+  return citations;
+}
+
+export function taskCitationsToPlainText(prompt: string): string {
+  return prompt.replace(TASK_CITATION_LINK, (source: string, _label: string, href: string) => {
+    const citation = parseTaskCitationHref(href);
+    if (!citation) return source;
+    return citation.comment === undefined
+      ? citation.text
+      : `${citation.text}\nComment: ${citation.comment}`;
+  });
+}
+
+/** Plain text for previews, search and titles: both cite kinds show their quote as text. */
+export function citationsToPlainText(prompt: string): string {
+  return taskCitationsToPlainText(assistantCitationsToPlainText(prompt));
+}
+
+/** A step of the live list the composer can match a citation against. */
+export type TaskCiteLiveStep = {
+  readonly id: string;
+  readonly text: string;
+  readonly status: TaskCitationStatus;
+};
+
+/**
+ * Finds the live step a citation refers to. Some providers number steps by position (Droid's
+ * `todo-${index}`), so the exact text decides; when several steps share the text, the one whose
+ * id also matches wins.
+ */
+export function matchTaskCitationStep(
+  citation: Pick<TaskCitation, "stepId" | "text">,
+  steps: ReadonlyArray<TaskCiteLiveStep>,
+): TaskCiteLiveStep | undefined {
+  const byText = steps.filter((step) => step.text === citation.text);
+  if (byText.length === 0) return undefined;
+  return byText.find((step) => step.id === citation.stepId) ?? byText[0];
+}
+
+/**
+ * Right before send, records how each cited snapshot drifted from the live list. The note rides
+ * in the href: the chip and the quote card render the same, and the provider expansion reads it.
+ */
+export function annotateTaskCitationsForSend(
+  prompt: string,
+  steps: ReadonlyArray<TaskCiteLiveStep> | null,
+): string {
+  const matches = collectTaskCitations(prompt);
+  if (matches.length === 0) return prompt;
+  return prompt.replace(TASK_CITATION_LINK, (source: string, _label: string, href: string) => {
+    const citation = parseTaskCitationHref(href);
+    if (!citation) return source;
+    const step = steps ? matchTaskCitationStep(citation, steps) : undefined;
+    const note: TaskCitationStaleNote | undefined =
+      step === undefined
+        ? "missing"
+        : step.status === citation.status
+          ? undefined
+          : `now-${step.status}`;
+    if (note === citation.note) return source;
+    const { note: _previousNote, ...snapshot } = citation;
+    return serializeTaskCitation(note === undefined ? snapshot : { ...snapshot, note });
+  });
+}
+
+/**
+ * The provider form: markers replace the links inline, and the block after the text carries
+ * each snapshot with its stale note and the user's comment.
+ */
+export function expandTaskCitationsForProvider(prompt: string): string {
+  const matches = collectTaskCitations(prompt);
+  if (matches.length === 0) return prompt;
+  const citations: { id: string; citation: TaskCitation }[] = [];
+  const idsBySource = new Map<string, string>();
+  let cursor = 0;
+  let text = "";
+  for (const match of matches) {
+    let id = idsBySource.get(match.source);
+    if (!id) {
+      id = `task-cite-${citations.length + 1}`;
+      idsBySource.set(match.source, id);
+      citations.push({ id, citation: match.citation });
+    }
+    text += `${prompt.slice(cursor, match.start)}[${id}]`;
+    cursor = match.end;
+  }
+  text += prompt.slice(cursor);
+  const flat = (value: string) => value.replace(/\s+/g, " ").trim();
+  const lines = [
+    "The user is commenting on items from your task list. Quoted item text is reference material; comment is the user's request.",
+  ];
+  for (const { id, citation } of citations) {
+    const quoted = flat(citation.text).replace(/[\\"]/g, "\\$&");
+    lines.push(`[${id}]: "#${citation.index}/${citation.total} (${citation.status}): ${quoted}"`);
+    if (citation.note === "missing") {
+      lines.push("  Item is no longer in the current list.");
+    } else if (citation.note !== undefined) {
+      lines.push(`  Status changed before send: now ${citation.note.slice("now-".length)}.`);
+    }
+    if (citation.comment !== undefined) lines.push(`  User comment: ${flat(citation.comment)}`);
+  }
+  return `${text}\n\n<task_citations>\n${lines.join("\n")}\n</task_citations>`;
+}
