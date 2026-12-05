@@ -14,9 +14,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import type { TaskCitation } from "@t3tools/shared/assistantCitations";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
-import { msg, T, Var } from "gt-react";
+import { msg, T, useGT, Var } from "gt-react";
 import {
   CheckIcon,
   CircleDashedIcon,
@@ -31,13 +32,13 @@ import {
   TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
 import { Button, InlineButton } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import type { ThreadNowItem } from "./ThreadNow";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -200,43 +201,112 @@ export function runStopNowItem(input: {
   };
 }
 
+/** Steps whose text asks fire for something, per the shared to-do convention. */
+const WAITING_ON_FIRE = /^Waiting on fire\b/;
+
+/**
+ * The Tasks popover's rows. Tapping a row cites the item into the composer and closes the
+ * popover; the `Waiting (N)` pill jumps straight to the steps waiting on fire.
+ */
+function TaskCiteListDetails(input: {
+  readonly steps: ThreadTodoListPresentation["steps"];
+  readonly onCiteStep?: ((taskCitation: TaskCitation) => void) | undefined;
+}) {
+  const gt = useGT();
+  const [waitingOnly, setWaitingOnly] = useState(false);
+  const waitingSteps = input.steps.filter((step) => WAITING_ON_FIRE.test(step.text));
+  const shownSteps = waitingOnly ? waitingSteps : input.steps;
+  const row = (step: ThreadTodoListPresentation["steps"][number], position: number) => {
+    const content = (
+      <>
+        <span
+          aria-hidden
+          className={cn(
+            "flex h-4 shrink-0 items-center [&_svg]:size-3",
+            step.status === "completed" && "text-success",
+          )}
+        >
+          {step.status === "completed" ? (
+            <CheckIcon />
+          ) : step.status === "running" ? (
+            <CircleDotIcon />
+          ) : (
+            <CircleIcon />
+          )}
+        </span>
+        <span className={cn("min-w-0", step.status === "completed" && "text-muted-foreground")}>
+          <span className="sr-only">{TASK_STEP_STATUS_LABELS[step.status]}: </span>
+          {step.text}
+        </span>
+      </>
+    );
+    if (!input.onCiteStep) {
+      return (
+        <li key={step.id} className="flex items-start gap-1.5">
+          {content}
+        </li>
+      );
+    }
+    return (
+      <li key={step.id}>
+        <PopoverClose
+          render={
+            <button
+              type="button"
+              className="-mx-2 flex min-h-9 w-[calc(100%+--spacing(4))] items-start gap-1.5 rounded-md px-2 py-1.5 text-start active:bg-foreground/8"
+            />
+          }
+          onClick={() =>
+            input.onCiteStep?.({
+              version: 1,
+              stepId: step.id,
+              index: position + 1,
+              total: input.steps.length,
+              text: step.text,
+              status: step.status,
+            })
+          }
+        >
+          {content}
+        </PopoverClose>
+      </li>
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {waitingSteps.length > 0 ? (
+        <button
+          type="button"
+          aria-pressed={waitingOnly}
+          onClick={() => setWaitingOnly((value) => !value)}
+          className={cn(
+            "me-auto flex min-h-6 items-center gap-1 rounded-full border border-border px-2 py-0.5 text-xs font-medium",
+            waitingOnly ? "bg-foreground text-background" : "hover:bg-foreground/5",
+          )}
+        >
+          {gt`Waiting (${{ count: waitingSteps.length }})`}
+        </button>
+      ) : null}
+      <ol className="flex flex-col gap-1">
+        {shownSteps.map((step) => row(step, input.steps.indexOf(step)))}
+      </ol>
+    </div>
+  );
+}
+
 /** The agent's todo list progress, for the end of the timeline. */
 export function tasksNowItem(input: {
   readonly threadId: ThreadId;
   readonly todoList: ThreadTodoListPresentation;
+  /** Cites the tapped step into the composer; without it the rows stay plain text. */
+  readonly onCiteStep?: ((taskCitation: TaskCitation) => void) | undefined;
 }): ThreadNowItem {
   return {
     id: `tasks:${input.threadId}`,
     icon: <ListTodoIcon />,
     title: input.todoList.title,
     description: input.todoList.current ?? undefined,
-    details: (
-      <ol className="flex flex-col gap-1">
-        {input.todoList.steps.map((step) => (
-          <li key={step.id} className="flex items-start gap-1.5">
-            <span
-              aria-hidden
-              className={cn(
-                "flex h-4 shrink-0 items-center [&_svg]:size-3",
-                step.status === "completed" && "text-success",
-              )}
-            >
-              {step.status === "completed" ? (
-                <CheckIcon />
-              ) : step.status === "running" ? (
-                <CircleDotIcon />
-              ) : (
-                <CircleIcon />
-              )}
-            </span>
-            <span className={cn(step.status === "completed" && "text-muted-foreground")}>
-              <span className="sr-only">{TASK_STEP_STATUS_LABELS[step.status]}: </span>
-              {step.text}
-            </span>
-          </li>
-        ))}
-      </ol>
-    ),
+    details: <TaskCiteListDetails steps={input.todoList.steps} onCiteStep={input.onCiteStep} />,
   };
 }
 

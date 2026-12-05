@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  captureTapCiteItem,
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
@@ -25,6 +26,7 @@ import {
 } from "../../lib/assistantCitationNavigation";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -33,6 +35,7 @@ import {
 } from "./AssistantCitationCommentEditor";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
+import { holdCitationCommentOpen } from "./citationCommentPresence";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
 
@@ -192,6 +195,8 @@ export function AssistantCitationChip({
     sourceAnchor?: AssistantCitationSourceAnchor | undefined;
     onOpenChange: (open: boolean) => void;
     onCancel?: () => void;
+    /** A new cite whose box stays open for a tap on another item; that item's cite replaces it. */
+    onYieldToNextCite?: () => void;
     onSave: (comment: string) => boolean;
     onSaveAndSend?: (comment: string) => boolean;
     onDraftChange?: (comment: string) => void;
@@ -204,7 +209,9 @@ export function AssistantCitationChip({
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const draftCommentRef = useRef<string | null>(null);
   const dictationRef = useRef<AssistantCitationCommentDictation>(null);
+  const commentTriggerRef = useRef<HTMLButtonElement>(null);
   const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
     useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
@@ -213,6 +220,10 @@ export function AssistantCitationChip({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
   useEffect(() => {
     if (!commentOpen) draftCommentRef.current = null;
+  }, [commentOpen]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
+  useEffect(() => {
+    if (commentOpen) return holdCitationCommentOpen();
   }, [commentOpen]);
   const settleDraft = (reason: string): boolean => {
     const dismissal = resolveAssistantCitationCommentDismissal({
@@ -233,7 +244,17 @@ export function AssistantCitationChip({
       });
     return !finishing && settleDraft(reason);
   };
-  // The timeline virtualizes rows, so a vanished source is routine; the user may still be typing.
+  // Closing an empty new cite keeps its chip, and the tap's click is about to cite the tapped
+  // item; staying open lets that cite take this one's place. A typed comment closes and saves.
+  const yieldsToTappedItem = (reason: string, event: Event | undefined): boolean =>
+    reason === "outside-press" &&
+    commentEditor?.onYieldToNextCite !== undefined &&
+    !citation.comment &&
+    !draftCommentRef.current?.trim() &&
+    dictationRef.current?.active() !== true &&
+    captureTapCiteItem(event?.target ?? null) !== null;
+  // The timeline virtualizes rows and folds finished turns, so cited text can vanish mid-typing.
+  // Re-anchor at the chip instead of closing, which would drop the typist into the composer.
   const onSourceUnavailable = useEffectEvent(() => {
     if (sourceAnchor) setUnavailableSourceAnchor(sourceAnchor);
   });
@@ -265,6 +286,25 @@ export function AssistantCitationChip({
         },
       }
     : undefined;
+  // On a phone the soft keyboard shrinks the window under the cited text and pushes an
+  // anchored box off screen; docked on the composer, it rises with it above the keyboard.
+  const placement = coarsePointer
+    ? ({
+        side: "top",
+        align: "center",
+        anchor: () =>
+          commentTriggerRef.current?.closest<HTMLElement>(
+            '[data-chat-composer-main-surface="true"]',
+          ) ?? commentTriggerRef.current,
+        collisionAvoidance: { side: "none" },
+        width: "anchor",
+      } as const)
+    : ({
+        side: activeSourceAnchor ? "bottom" : "top",
+        align: "end",
+        anchor: popupAnchor,
+        width: "md",
+      } as const);
   const label = assistantCitationLabel(citation);
   const composerSourceLink = (
     <Link
@@ -290,6 +330,11 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            if (!open && yieldsToTappedItem(eventDetails.reason, eventDetails.event)) {
+              eventDetails.cancel();
+              commentEditor.onYieldToNextCite?.();
+              return;
+            }
             if (!open && !settleDraftOnClose(eventDetails.reason)) {
               eventDetails.cancel();
               return;
@@ -299,6 +344,7 @@ export function AssistantCitationChip({
         >
           <PopoverTrigger
             aria-label={citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`}
+            ref={commentTriggerRef}
             data-citation-comment-trigger="true"
             render={<ContextChipAction />}
           >
@@ -309,10 +355,10 @@ export function AssistantCitationChip({
               // The editor stays mounted while its voice setup dialog replaces the popover.
               keepMounted
               {...composerFloatingLayerProps}
-              side={activeSourceAnchor ? "bottom" : "top"}
-              align="end"
-              anchor={popupAnchor}
+              {...placement}
               initialFocus={() => {
+                // Focus would open the soft keyboard; tapping the field opens it instead.
+                if (coarsePointer) return false;
                 const input = commentInputRef.current;
                 if (input) {
                   input.focus({ preventScroll: true });
@@ -327,8 +373,10 @@ export function AssistantCitationChip({
                   ? () => {
                       const activeElement = document.activeElement;
                       if (
-                        activeElement === document.body ||
-                        (activeElement !== null && commentPopupRef.current?.contains(activeElement))
+                        !coarsePointer &&
+                        (activeElement === document.body ||
+                          (activeElement !== null &&
+                            commentPopupRef.current?.contains(activeElement)))
                       ) {
                         commentEditor.onRestoreFocus?.();
                       }
@@ -338,7 +386,6 @@ export function AssistantCitationChip({
               }
               ref={commentPopupRef}
               aria-label={gt`Edit citation comment`}
-              width="md"
               padding="compact"
               onPointerDown={(event) => event.stopPropagation()}
             >

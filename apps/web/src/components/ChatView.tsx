@@ -10,7 +10,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import { ComposerDock, ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -339,6 +339,7 @@ import {
   PullRequestThreadDialogHost,
   RevertConfirmHost,
 } from "./chat/ChatOverlayHosts";
+import type { TaskCitation } from "@t3tools/shared/assistantCitations";
 import type { AssistantCitationRequest } from "./chat/AssistantCitationSource";
 import { useCitedHistory } from "./chat/citationProcedure";
 import type { MessagesTimelineHistoryControls } from "./chat/MessagesTimeline";
@@ -800,6 +801,18 @@ export default function ChatView(props: ChatViewProps) {
     }
     return inserted;
   };
+  const citeTaskItem = (taskCitation: TaskCitation) => {
+    const inserted = composerRef.current?.citeTaskItem(taskCitation) ?? false;
+    if (!inserted) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The composer is not ready`,
+        description: gt`Try citing the task after the connection or pending input is resolved.`,
+      });
+    }
+    return inserted;
+  };
+  const citeTaskItemStable = useStableCallback(citeTaskItem);
   const citeAssistantTextStable = useStableCallback(citeAssistantText);
   const replyToResponseStable = useStableCallback((response: ResponseContextRecord) => {
     const accepted = composerRef.current?.replyToResponse(response) ?? false;
@@ -897,6 +910,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerReservedHeightRef = useRef(0);
   const composerExpandedHeightRef = useRef(0);
   const [scrollToEndClearance, setScrollToEndClearance] = useState(0);
+  const [citeChipAnchor, setCiteChipAnchor] = useState<HTMLDivElement | null>(null);
   const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
   const multipleModelSelections = useAtomValue(fanoutSelectionsAtom);
@@ -3310,9 +3324,12 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
+  // The live list backs both the Tasks popover's cite taps and the send-time stale notes.
+  const todoList = serverProjection ? presentThreadTodoList(serverProjection, messages) : null;
   const { onSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
+    todoList,
     routeThreadKey,
     currentRouteThreadKeyRef,
     draftId,
@@ -3564,9 +3581,14 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
-  const todoList = serverProjection ? presentThreadTodoList(serverProjection, messages) : null;
   const tasksNow =
-    todoList && activeThread ? tasksNowItem({ threadId: activeThread.id, todoList }) : null;
+    todoList && activeThread
+      ? tasksNowItem({
+          threadId: activeThread.id,
+          todoList,
+          onCiteStep: citeTaskItemStable,
+        })
+      : null;
   const hasThreadNow =
     attentionNow !== null || workNow !== null || tasksNow !== null || goalNow !== null;
   const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
@@ -3702,6 +3724,7 @@ export default function ChatView(props: ChatViewProps) {
       environmentId={activeThread.environmentId}
       visible={rightPanelOpen}
       composerDraftTarget={composerDraftTarget}
+      citeChipAnchor={shouldUsePlanSidebarSheet || rightPanelMaximized ? null : citeChipAnchor}
       keybindings={keybindings}
       previewScripts={activeProject ? activeProjectScripts : undefined}
       workspaceMutationId={workspaceMutationId}
@@ -3921,6 +3944,7 @@ export default function ChatView(props: ChatViewProps) {
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  citeChipAnchor={citeChipAnchor}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -4035,13 +4059,15 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
-                <ScrollToEndButton
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
-                />
-              )}
+              <ComposerDock bottom={scrollToEndClearance + 4}>
+                <div data-cite-chip-anchor="true" ref={setCiteChipAnchor} />
+                {showScrollToBottom && !isThreadFindActive ? (
+                  <ScrollToEndButton
+                    summary={scrollToEndSummary}
+                    onScrollToEnd={() => scrollToEnd(true)}
+                  />
+                ) : null}
+              </ComposerDock>
             </div>
 
             <div
@@ -4129,6 +4155,7 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
+                                taskCiteSteps={todoList?.steps ?? null}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
                                 supportsMultipleModels={
