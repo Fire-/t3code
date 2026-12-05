@@ -1615,6 +1615,7 @@ function ThreadDetailBody(
                     latestRun={props.activityRun}
                     activeWorkStartedAt={props.activeWorkStartedAt}
                     runlessWorkActive={props.runlessWorkActive ?? false}
+                    userWaits={props.userWaits}
                     listRef={listRef}
                     freeze={freeze}
                     anchorMessageId={anchorMessageId}
