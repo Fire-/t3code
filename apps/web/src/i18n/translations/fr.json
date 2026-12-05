@@ -13315,12 +13315,13 @@
     },
     "…"
   ],
-  "987ff891b1715764": [
-    "Depuis votre historique ",
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
     {
       "i": 1,
       "v": "v"
-    }
+    },
+    " history"
   ],
   "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
   "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
@@ -13345,6 +13346,7 @@
     "dans ce terminal."
   ],
   "9d9b9624c7bd95df": "Autres dossiers",
+  "fcbd0f5e40a83cbd": "No recent conversations",
   "cf0f6af764c149e2": [
     "Ajouté à ",
     {

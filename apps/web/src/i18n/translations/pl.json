@@ -14333,13 +14333,13 @@
     },
     " w poszukiwaniu projektów w Twojej historii…"
   ],
-  "987ff891b1715764": [
-    "Z Twojej historii ",
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
     {
       "i": 1,
       "v": "v"
     },
-    " "
+    " history"
   ],
   "0070a15f6b693068": "Korzystaj z T3 Code na telefonie",
   "37c66042ce1906da": "Zeskanuj telefonem, aby pobrać aplikację.",
@@ -14364,6 +14364,7 @@
     "w tym terminalu."
   ],
   "9d9b9624c7bd95df": "Inne foldery",
+  "fcbd0f5e40a83cbd": "No recent conversations",
   "cf0f6af764c149e2": [
     "Dodano do ",
     {
