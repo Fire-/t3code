@@ -128,7 +128,6 @@ import {
   DEFERRED_WORK_ITEM_TYPES,
   decodeThreadHistoryCursor,
   deferWorkHistoryRows,
-  findCursorEndIndex,
   selectDeferredWorkPage,
   encodeThreadHistoryCursor,
   olderHistoryPagePolicy,
@@ -8232,16 +8231,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   const policy =
                     pagePolicy ??
                     olderHistoryPagePolicy({ items: indexed, cursor, throughEntryId });
-                  // Folding can hide the cursor's row: a snapshot folds no work in a thread with no
-                  // user turn. The page then ends at the first row kept from the cursor on.
-                  const cursorRow =
-                    indexed[findCursorEndIndex(indexed, decodeThreadHistoryCursor(cursor))];
-                  const end =
-                    cursorRow === undefined
-                      ? -1
-                      : historyItems.findIndex(
-                          (row) => row.canonicalPosition >= cursorRow.canonicalPosition,
-                        );
                   const page =
                     workMode === "work"
                       ? selectDeferredWorkPage({
@@ -8252,9 +8241,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                           rowEncodedBytes: () => 0,
                         })
                       : selectHistoryPageFromCursor({
-                          items: historyItems,
+                          items: indexed,
                           cursor,
-                          exclusiveEndIndex: end === -1 ? historyItems.length : end,
+                          // Fold the page only up to the cursor: a window read mid-run can name a
+                          // row that folds once the run completes, at a position counted from
+                          // that window rather than the whole index.
+                          deferWork:
+                            workMode === "deferred"
+                              ? {
+                                  inlineLimit:
+                                    throughEntryId === undefined || detach ? undefined : 1,
+                                  retainEntryId,
+                                }
+                              : undefined,
                           snapshotSequence,
                           rowEncodedBytes: () => 0,
                           policy,
