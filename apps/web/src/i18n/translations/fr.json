@@ -21397,6 +21397,21 @@
   "a294d1740aa48375": "Appuyez sur le raccourci…",
   "9648647691fbd9e4": "Changer le raccourci",
   "5d79960ab601b701": "Choisir un raccourci",
+  "4e36ecfa529e06a6": "Approbation",
+  "853f8ef3cf7eddc8": "Réponse",
+  "9842880493c5d4b3": "En attente",
+  "9440a93941cd8f94": "Configuration",
+  "a64bf8a49e0b84ca": "En cours",
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "18600b36873c0a35": "Accueil T3 Code",
@@ -21490,12 +21505,7 @@
   ],
   "5b43574dce682f85": "Une erreur s’est produite",
   "f923e3ed6cf7fd31": "Reporter le fil",
-  "9440a93941cd8f94": "Configuration",
   "9d97a7f9e1151ede": "Objectif",
-  "a64bf8a49e0b84ca": "En cours",
-  "9842880493c5d4b3": "En attente",
-  "4e36ecfa529e06a6": "Approbation",
-  "853f8ef3cf7eddc8": "Réponse",
   "6a2627f2d443b9d1": "Demande",
   "4e2cda7e59c8b279": "Limité",
   "f2c2d92538d121a6": "Échec",
