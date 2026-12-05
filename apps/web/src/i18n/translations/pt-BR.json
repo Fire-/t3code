@@ -9532,6 +9532,7 @@
   "bf587ec07350b1ba": "Sempre permitir nesta sessão",
   "a33947f17a81a235": "Aprovar",
   "a8175464e9a87042": "Mais opções de aprovação",
+  "7bae8ad099c8ab34": "Mais",
   "6c11f1262e9345cf": "Mostrar a pergunta e as opções",
   "8d81f55316b149aa": "Ocultar a pergunta e as opções",
   "2b5e43938bc6c7cf": "Dispensar a pergunta sem responder",
@@ -17998,6 +17999,7 @@
   "99fa02dff9a66a37": "Executável neste ambiente. Para agentes do registro, substitui o executável da distribuição mantendo os argumentos e o ambiente dele.",
   "1bcc50cc8d8214f3": "ID opcional do método de autenticação ACP. Por padrão, o primeiro método gerenciado pelo agente é selecionado.",
   "cea6169a06d7fac8": "Caminho do binário fx. Todas as instâncias do fx nesta máquina compartilham o login do fx.",
+  "402ea76cc48ce536": "Caminho do binário da CLI do Grok.",
   "49c842ce00271970": "Caminho do binário da CLI do Kiro.",
   "8c50f508a32ef536": "Caminho do binário do Muse Code neste ambiente. Entre com muse login nesse host.",
   "55c5e772a15a272b": "Caminho do binário do OpenCode.",
@@ -21043,9 +21045,12 @@
   "48fd5559566d388a": "Dispensar aviso",
   "8331636ba4228be0": [["agent"], " (compartilhado)"],
   "c153f5c952ec25fd": [["count"], " máquinas precisam de atenção"],
+  "3525064e6cf55976": ["A memória está deixando os agentes lentos em ", ["count"], " máquinas"],
   "dbf65348c52b51c2": [["count"], " máquinas estão com pouca memória"],
   "a7bebb258ce00a08": [["count"], " máquinas estão quase sem espaço em disco"],
   "363c45212a7c270b": [["count"], " máquinas estão sobrecarregadas"],
+  "847ec2ad5b53f900": "A memória está deixando os agentes lentos",
+  "4da3405f90f44f9a": ["A memória está deixando os agentes lentos em ", ["name"]],
   "a5f1381358ff85c4": "Pouca memória",
   "17cd422cc04c96ad": [["name"], " está com pouca memória"],
   "73c1c19ec2b2398d": "Quase sem espaço em disco",
@@ -21087,6 +21092,11 @@
   "fb3e47fd490abb12": "Limpar pesquisa de threads",
   "dc86c8aff6df73a3": ["Nova thread no projeto atual: Shift+clique (", ["shortcut"], ")"],
   "632c589328065f7f": "Nova thread no projeto atual: Shift+clique",
+  "d2332b6459392f0d": [
+    "Usando ",
+    ["usage"],
+    " enquanto a memória deixa os agentes lentos. Pará-lo ajuda os demais."
+  ],
   "0470729a34dd357e": [
     "Usando ",
     ["usage"],
@@ -21827,6 +21837,15 @@
     ]
   ],
   "19ace67a44293eba": "Uso",
+  "5fce5b793c892c28": [
+    "A estimativa da API exclui",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " registros sem preço."
+  ],
   "735721dc1728e03f": [
     "A estimativa da API exclui ",
     {
@@ -22038,6 +22057,106 @@
       }
     ]
   ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity",
   "ca238566fb4e2e4a": "Atalhos de teclado",
   "cae5c3205c01d062": [
     {

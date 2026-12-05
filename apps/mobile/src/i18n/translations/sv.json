@@ -603,9 +603,12 @@
   "51bc0e376d49308f": "1 timme",
   "e1196451c6b504c9": "I morgon",
   "c153f5c952ec25fd": [["count"], " datorer behöver uppmärksamhet"],
+  "3525064e6cf55976": ["Minnet gör agenterna långsamma på ", ["count"], " datorer"],
   "dbf65348c52b51c2": [["count"], " datorer har ont om minne"],
   "a7bebb258ce00a08": [["count"], " datorer har nästan slut på diskutrymme"],
   "363c45212a7c270b": [["count"], " datorer är överbelastade"],
+  "847ec2ad5b53f900": "Minnet gör agenterna långsamma",
+  "4da3405f90f44f9a": ["Minnet gör agenterna långsamma på ", ["name"]],
   "a5f1381358ff85c4": "Ont om minne",
   "17cd422cc04c96ad": [["name"], " har ont om minne"],
   "73c1c19ec2b2398d": "Nästan slut på diskutrymme",
@@ -3066,11 +3069,13 @@
   "a5c5e9a93731c110": "Remove spacer",
   "6f46d1e4a4a928c3": "Hide",
   "a13bc493a12e15a3": "Förhandsvisning",
+  "c614c08c639817dd": "Exempeltrådar",
   "c68cec0232ee1b47": "Layout",
   "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
   "847b42ce4976b73a": "No hidden items",
   "041fe556d6c3aed9": "Empty",
   "fd31bcfde2acb452": "Lägg till mellanrum",
+  "909dbf92f5234c01": "Tryck och håll på ett objekt för att dra det till en annan rad, eller till Dolda för att dölja det. Tryck på titeln, Gren eller Miljö för att ändra hur det visas.",
   "3d34e58fcc4397f3": "Radhöjd",
   "51b6768e2444e508": "Anpassa efter varje tråd",
   "52d8225fa570dd7e": "Same height",
@@ -5049,6 +5054,46 @@
       {
         "one": ["Försökte uppdatera ", ["count"], " tråd"],
         "other": ["Försökte uppdatera ", ["count"], " trådar"]
+      }
+    ]
+  ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
       }
     ]
   ],
@@ -9452,6 +9497,62 @@
       }
     ]
   ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -9992,6 +10093,10 @@
   "5f92fd5ae0997594": "Läs trådöverföringar",
   "51dba0dc3fafe4af": "Organisera en tråd",
   "aabc7679b1936396": "Uppdatera T3-trådens metadata",
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity",
   "bfe15d7f26aa7012": "Lista arbetsytans grenar",
   "509b376752a0aaac": "Lista förhandsvisningsflikar",
   "289a225a6b746ff3": "Stäng en förhandsvisningsflik",
@@ -11746,6 +11851,7 @@
   ],
   "06cd6b2977eca575": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
   "594e7e2af13a8e52": "Telefoner visar de fyra första aktiverade avsnitten; Android-surfplattors sidolist visar alla aktiverade avsnitt. Återstående avsnitt visas överst i Inställningar. Dolda avsnitt visas bara här. Inställningar ligger alltid sist. Sparas på den här enheten.",
+  "da0dc475b7661db3": "Anpassning av flikar blir tillgänglig när det finns sex avsnitt, inklusive Inställningar.",
   "e4ae57e5f7524e2b": "Välj länkarna i navigeringen. Inställningar visas alltid. Sparas på den här enheten.",
   "36c7621ada1896ee": "Navigeringsposter",
   "d5042c871aa6729a": "Aktiverad",
@@ -12520,6 +12626,11 @@
   "7fa8a4d836b4d075": "Den här datorn har inga länkade datorer. Länka en i Inställningar på datorn eller webben.",
   "195408eb265c7db4": "Stäng filer",
   "e24e37b097fc521a": ["Öppna i ", ["editor"]],
+  "d2332b6459392f0d": [
+    "Använder ",
+    ["usage"],
+    " medan minnet gör agenterna långsamma. Att stoppa den hjälper resten."
+  ],
   "895fa5806e9d7771": ["Ljud · ", ["size"]],
   "b25c8e5689b78802": "Ljud",
   "86fd51626c947328": "Pausa ljudet",
@@ -12743,6 +12854,7 @@
   "2901319785f41e37": ["Kasta ", ["title"]],
   "6ca37631ec036fbf": "Öppnar utkastet i inmatningsfältet för ny uppgift. Svep åt vänster för att kasta.",
   "2e185af8a72e4ed3": "Skickas när miljön återansluter. Öppnar uppgiften för redigering. Svep åt vänster för att ta bort.",
+  "9391c14f43d2300f": "Väntar på synkronisering",
   "acc03b4574ee55a1": "Väntar",
   "8006e6f0f5eca085": ["Öppna ärende ", ["key"]],
   "aa39617918698ec0": [

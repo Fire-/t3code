@@ -641,6 +641,16 @@
       }
     ]
   ],
+  "3525064e6cf55976": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Память замедляет агентов на ", ["count"], " машине"],
+        "other": ["Память замедляет агентов на ", ["count"], " машинах"]
+      }
+    ]
+  ],
   "dbf65348c52b51c2": [
     [
       "count",
@@ -673,6 +683,8 @@
       }
     ]
   ],
+  "847ec2ad5b53f900": "Память замедляет агентов",
+  "4da3405f90f44f9a": ["Память замедляет агентов на ", ["name"]],
   "a5f1381358ff85c4": "Мало памяти",
   "17cd422cc04c96ad": ["На ", ["name"], " мало памяти"],
   "73c1c19ec2b2398d": "Почти нет места на диске",
@@ -3156,11 +3168,13 @@
   "a5c5e9a93731c110": "Remove spacer",
   "6f46d1e4a4a928c3": "Hide",
   "a13bc493a12e15a3": "Предпросмотр",
+  "c614c08c639817dd": "Примеры тредов",
   "c68cec0232ee1b47": "Layout",
   "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
   "847b42ce4976b73a": "No hidden items",
   "041fe556d6c3aed9": "Empty",
   "fd31bcfde2acb452": "Добавить разделитель",
+  "909dbf92f5234c01": "Нажмите и удерживайте элемент, чтобы перетащить его на другую строку или в «Скрытые», чтобы скрыть. Нажмите на заголовок, ветку или окружение, чтобы изменить их вид.",
   "3d34e58fcc4397f3": "Высота строки",
   "51b6768e2444e508": "По содержимому треда",
   "52d8225fa570dd7e": "Same height",
@@ -5249,6 +5263,46 @@
         "many": ["Попытка обновить ", ["count"], " тредов"],
         "one": ["Попытка обновить ", ["count"], " тред"],
         "other": ["Попытка обновить ", ["count"], " треда"]
+      }
+    ]
+  ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
       }
     ]
   ],
@@ -10255,6 +10309,62 @@
       }
     ]
   ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -10795,6 +10905,10 @@
   "5f92fd5ae0997594": "Прочитать переносы тредов",
   "51dba0dc3fafe4af": "Упорядочить тред",
   "aabc7679b1936396": "Обновить метаданные треда T3",
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity",
   "bfe15d7f26aa7012": "Список веток рабочей области",
   "509b376752a0aaac": "Список вкладок предпросмотра",
   "289a225a6b746ff3": "Закрыть вкладку предпросмотра",
@@ -12596,6 +12710,7 @@
   ],
   "06cd6b2977eca575": "Применяется к полю ввода, когда подключена аппаратная клавиатура.",
   "594e7e2af13a8e52": "На телефонах отображаются первые четыре включённых раздела; на боковой панели планшетов Android — все включённые. Остальные разделы появляются вверху настроек. Скрытые разделы видны только здесь. Настройки всегда остаются последними. Сохраняется на этом устройстве.",
+  "da0dc475b7661db3": "Настройка вкладок станет доступна, когда разделов будет шесть, включая настройки.",
   "e4ae57e5f7524e2b": "Выберите ссылки для навигации. Настройки всегда видны. Сохраняется на этом устройстве.",
   "36c7621ada1896ee": "Элементы навигации",
   "d5042c871aa6729a": "Включена",
@@ -13429,6 +13544,11 @@
   "7fa8a4d836b4d075": "У этой машины нет привязанных машин. Привяжите машину в Настройках на компьютере или в веб-версии.",
   "195408eb265c7db4": "Закрыть файлы",
   "e24e37b097fc521a": ["Открыть в ", ["editor"]],
+  "d2332b6459392f0d": [
+    "Использует ",
+    ["usage"],
+    ", пока память замедляет агентов. Его остановка поможет остальным."
+  ],
   "895fa5806e9d7771": ["Аудио · ", ["size"]],
   "b25c8e5689b78802": "Аудио",
   "86fd51626c947328": "Приостановить аудио",
@@ -13667,6 +13787,7 @@
   "2901319785f41e37": ["Удалить ", ["title"]],
   "6ca37631ec036fbf": "Открывает черновик в поле ввода новой задачи. Смахните влево, чтобы удалить.",
   "2e185af8a72e4ed3": "Отправится при переподключении окружения. Открывает задачу для редактирования. Смахните влево, чтобы удалить.",
+  "9391c14f43d2300f": "Ожидает синхронизации",
   "acc03b4574ee55a1": "Ожидает",
   "8006e6f0f5eca085": ["Открыть issue ", ["key"]],
   "aa39617918698ec0": [

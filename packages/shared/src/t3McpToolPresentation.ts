@@ -31,6 +31,8 @@ export type T3McpToolSummaryAction =
   | "thread-transfers"
   | "thread-organize"
   | "thread-update"
+  | "thread-identity-read"
+  | "thread-identity-update"
   | "queue-list"
   | "queue-read"
   | "queue-edit"
@@ -130,6 +132,11 @@ const PULL_REQUEST_SEARCH = tool(
   "search-repo-prs",
   "pull-request",
 );
+const THREAD_IDENTITY_ACTIONS: Readonly<Record<string, T3McpToolDefinition>> = {
+  get: tool(["Read", "Reading", "Read", "thread identity"], "thread-identity-read"),
+  set: tool(["Set", "Setting", "Set", "thread identity"], "thread-identity-update"),
+  clear: tool(["Clear", "Clearing", "Cleared", "thread identity"], "thread-identity-update"),
+};
 
 const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   link_pull_request: tool(
@@ -413,6 +420,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_transfers: tool(["Read", "Reading", "Read", "thread transfers"], "thread-transfers"),
   t3_thread_organize: tool(["Organize", "Organizing", "Organized", "a thread"], "thread-organize"),
   t3_thread_update: tool(["Update", "Updating", "Updated", "T3 thread metadata"], "thread-update"),
+  t3_thread_identity: tool(
+    ["Manage", "Managing", "Managed", "thread identity"],
+    "thread-identity-update",
+  ),
   t3_worktree_list: tool(["List", "Listing", "Listed", "workspace branches"], "worktree-list"),
   t3_preview_list: tool(["List", "Listing", "Listed", "preview tabs"], "browser", "browser"),
   t3_preview_close: tool(["Close", "Closing", "Closed", "a preview tab"], "browser", "browser"),
@@ -562,6 +573,13 @@ export function resolveT3McpToolDefinition(
   }
   if (name === "t3_mcp_server_update" && fields?.server === null) return MCP_SERVER_REMOVE;
   const action = fields?.action;
+  if (
+    name === "t3_thread_identity" &&
+    typeof action === "string" &&
+    Object.hasOwn(THREAD_IDENTITY_ACTIONS, action)
+  ) {
+    return THREAD_IDENTITY_ACTIONS[action]!;
+  }
   const actionTool = typeof action === "string" ? ACTION_TOOLS[name]?.(action) : undefined;
   return actionTool !== undefined && Object.hasOwn(T3_MCP_TOOLS, actionTool)
     ? T3_MCP_TOOLS[actionTool]!
