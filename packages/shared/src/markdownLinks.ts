@@ -240,6 +240,17 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
     RELATIVE_PATH_PREFIX_PATTERN.test(candidate) ||
     candidate.startsWith("/") ||
     isWindowsAbsolutePath(candidate);
+  // A single root-level name with a position reads as a slash command with an
+  // argument (`/x:40`), not a file at the filesystem root.
+  if (
+    hasPosition &&
+    !isWindowsAbsolutePath(candidate) &&
+    candidate.startsWith("/") &&
+    !withoutPosition.slice(1).includes("/")
+  ) {
+    const name = withoutPosition.slice(1);
+    if (!EXTENSIONLESS_FILE_NAMES.has(name) && !ANY_FILE_EXTENSION_PATTERN.test(name)) return null;
+  }
   if (!hasExplicitPathShape) {
     // Markdown destinations accept `patches/`. Inline code still needs a
     // file-shaped final segment, so a trailing slash stays plain code.
