@@ -39,6 +39,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       ? gt`(empty response)`
       : text;
   const tapCite = ctx.tapCiteMessageId === row.message.id;
+  const completedEarlierReply =
+    !row.showAssistantMeta &&
+    !row.assistantMetaBelow &&
+    !row.message.streaming &&
+    hasSubstantialReplyText(text);
 
   return (
     <>
@@ -84,22 +89,37 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
-        {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
+        {!row.showAssistantMeta &&
+        !completedEarlierReply &&
+        row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {row.showAssistantMeta ? (
+        {row.showAssistantMeta || completedEarlierReply ? (
           <AssistantMessageMeta
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
-            showCopyButton={row.showAssistantCopyButton}
+            showCopyButton={row.showAssistantCopyButton || completedEarlierReply}
             copyStreaming={row.assistantCopyStreaming}
+            showForkButton={row.showAssistantMeta}
           />
         ) : null}
       </div>
     </>
+  );
+}
+
+// A completed earlier reply earns its own meta bar only when its text is more
+// than a short narration line like "Let me check the tests."
+function hasSubstantialReplyText(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed.length >= 180 ||
+    /\n\s*\n/.test(trimmed) ||
+    /^(?:[-*+]|\d+[.)])[ \t]/m.test(trimmed) ||
+    /^#{1,6}[ \t]/m.test(trimmed)
   );
 }
 
@@ -214,6 +234,7 @@ function AssistantMessageMeta({
   message,
   showCopyButton,
   copyStreaming,
+  showForkButton = true,
   alwaysVisible = false,
 }: {
   className?: string;
@@ -221,6 +242,7 @@ function AssistantMessageMeta({
   message: ChatMessage;
   showCopyButton: boolean;
   copyStreaming: boolean;
+  showForkButton?: boolean;
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -244,7 +266,7 @@ function AssistantMessageMeta({
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
       />
-      {projectedItem?.item.type === "assistant_message" ? (
+      {showForkButton && projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
