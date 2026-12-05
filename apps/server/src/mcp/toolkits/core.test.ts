@@ -16,6 +16,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import { topOfStandardPinTierOrderKey } from "@t3tools/shared/pinOrderKey";
