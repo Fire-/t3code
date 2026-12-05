@@ -67,6 +67,7 @@ const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "cursor",
   "muse",
   "pi",
+  "prime-agent",
   "opencode",
   "antigravity",
   "droid",
