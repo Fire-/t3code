@@ -438,6 +438,37 @@ describe("handoff budget", () => {
       0,
     );
   });
+  it("lets a handoff ignore the auto compact threshold", () => {
+    const input = {
+      tokenCap: 16_000,
+      userText: "Compare these screenshots",
+      nativeContextEstimate: 0,
+      modelContextWindow: 1_000_000,
+      attachments: [
+        {
+          type: "image" as const,
+          id: "image-0",
+          name: "image.png",
+          mimeType: "image/png",
+          sizeBytes: 100_000,
+        },
+      ],
+      providerThread: {
+        ...providerThread,
+        contextUsage: { usedTokens: 0, maxTokens: 1_000_000, autoCompactThreshold: 20_000 },
+      },
+    };
+    assert.equal(
+      handoffBudget({ ...input, ignoreAutoCompactThreshold: true }),
+      handoffBudget({
+        ...input,
+        providerThread: {
+          ...providerThread,
+          contextUsage: { usedTokens: 0, maxTokens: 1_000_000 },
+        },
+      }),
+    );
+  });
 });
 
 describe("handoff delivery", () => {
