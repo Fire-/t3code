@@ -12,6 +12,7 @@ import {
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
   selectThreadRightPanelState,
+  selectThreadPanelOpen,
   useRightPanelStore,
 } from "./rightPanelStore";
 
@@ -680,5 +681,49 @@ describe("rightPanelStore", () => {
     store.moveSurfaces(refA, ["terminal:term-1", "diff"], "browser:tab-a");
     expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
+  });
+  it("starts thread details closed and remembers the threads where it was opened", async () => {
+    const panelOpen = (ref: typeof refA) =>
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        ref,
+        "inline",
+      );
+    expect(panelOpen(refA)).toBe(false);
+
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline");
+    await reloadRightPanelStore();
+
+    expect(panelOpen(refA)).toBe(true);
+    expect(panelOpen(refB)).toBe(false);
+  });
+
+  it("persists an opened inline card without restoring an open popover", () => {
+    expect(
+      migratePersistedRightPanelState({
+        threadPanelVisibilityByThreadKey: {
+          "env-1:thread-A": { inlineOpen: false, popoverOpen: true },
+          "env-1:thread-B": { inlineOpen: true, popoverOpen: true },
+        },
+      }),
+    ).toEqual({
+      byThreadKey: {},
+      threadPanelVisibilityByThreadKey: {
+        "env-1:thread-B": { inlineOpen: true, popoverOpen: false },
+      },
+    });
+  });
+
+  it("keeps an open popover visible when the card gets room to sit inline", () => {
+    const store = useRightPanelStore.getState();
+    store.setThreadPanelOpen(refA, "popover", true);
+    store.promoteThreadPanelPopover(refA);
+    store.promoteThreadPanelPopover(refB);
+
+    const visibility = useRightPanelStore.getState().threadPanelVisibilityByThreadKey;
+    expect(selectThreadPanelOpen(visibility, refA, "inline")).toBe(true);
+    expect(selectThreadPanelOpen(visibility, refA, "popover")).toBe(false);
+    expect(selectThreadPanelOpen(visibility, refB, "inline")).toBe(false);
+    expect(selectThreadPanelOpen(visibility, refB, "popover")).toBe(false);
   });
 });
