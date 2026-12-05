@@ -6,6 +6,25 @@ import {
   resolveMarkdownFileLinkTarget,
 } from "./markdownLinks.ts";
 
+// regression: a drive path from another machine must not resolve under a posix cwd
+it("leaves a windows drive path unlinked when the cwd is not windows", () => {
+  expect(
+    resolveMarkdownFileLinkTarget(
+      String.raw`C:\Users\us\code\dv-flow-test\rivals\compare`,
+      "/Users/fire/code/scratch",
+    ),
+  ).toBeNull();
+  expect(
+    resolveMarkdownFileLinkTarget("C:/repo/src/Example.cs", "/Users/fire/code/scratch"),
+  ).toBeNull();
+});
+
+it("keeps a windows drive path absolute when the cwd is windows", () => {
+  expect(resolveMarkdownFileLinkTarget(String.raw`C:\repo\rivals\compare`, "C:\\repo")).toBe(
+    String.raw`C:\repo\rivals\compare`,
+  );
+});
+
 import {
   inlineCodeFilePathCandidate,
   isMarkdownFileLinkLabel,

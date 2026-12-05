@@ -1064,6 +1064,16 @@ function resolveParsedFileLinkTarget(
 ): string | null {
   const pathWithPosition = formatFilePathPosition(target);
   if (!isRelativeFilePath(pathWithPosition)) {
+    // A drive or UNC path names a file on a Windows host, so another
+    // environment has no such file and the text stays unlinked.
+    const environment = cwd ?? baseDir;
+    if (
+      isWindowsAbsolutePath(target.path) &&
+      environment !== undefined &&
+      !isWindowsAbsolutePath(environment)
+    ) {
+      return null;
+    }
     // Opening a network path makes Windows sign in to its host with the user's
     // NTLM credentials, so only the project's own share becomes a file link.
     return isNetworkPath(target.path) && workspaceRelativeFilePath(target.path, cwd) === null
