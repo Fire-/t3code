@@ -8009,6 +8009,7 @@
     ]
   ],
   "5b5ed7a7a3fd3c62": "Ziel festgelegt",
+  "3eea9d71e49b0c3f": ["Tasks ", ["done"], "/", ["total"]],
   "50a7302620702fd1": "Feedback wird an OpenAI gesendet...",
   "56b08973f1be2a25": "Feedback an OpenAI gesendet",
   "46192a8d0101dc1d": ["Thread-ID: ", ["feedbackId"]],
