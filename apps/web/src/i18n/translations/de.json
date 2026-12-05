@@ -9582,6 +9582,7 @@
   "bf587ec07350b1ba": "In dieser Sitzung immer erlauben",
   "a33947f17a81a235": "Genehmigen",
   "a8175464e9a87042": "Weitere Genehmigungsoptionen",
+  "7bae8ad099c8ab34": "Mehr",
   "6c11f1262e9345cf": "Frage und Optionen anzeigen",
   "8d81f55316b149aa": "Frage und Optionen ausblenden",
   "2b5e43938bc6c7cf": "Frage ohne Antwort schließen",
@@ -18041,6 +18042,7 @@
   "99fa02dff9a66a37": "Programmdatei in dieser Umgebung. Bei Registry-Agenten ersetzt sie die Programmdatei der Distribution, behält aber deren Argumente und Umgebung bei.",
   "1bcc50cc8d8214f3": "Optionale ID der ACP-Authentifizierungsmethode. Standardmäßig wird die erste vom Agenten verwaltete Methode gewählt.",
   "cea6169a06d7fac8": "Pfad zur fx-Binärdatei. Alle fx-Instanzen auf diesem Rechner teilen sich die fx-Anmeldung.",
+  "402ea76cc48ce536": "Pfad zur Grok-CLI-Binärdatei.",
   "49c842ce00271970": "Pfad zur Kiro-CLI-Binärdatei.",
   "8c50f508a32ef536": "Pfad zur Muse-Code-Binärdatei in dieser Umgebung. Melde dich auf diesem Host mit muse login an.",
   "55c5e772a15a272b": "Pfad zur OpenCode-Binärdatei.",
@@ -21097,9 +21099,12 @@
   "48fd5559566d388a": "Hinweis ausblenden",
   "8331636ba4228be0": [["agent"], " (geteilt)"],
   "c153f5c952ec25fd": [["count"], " Rechner brauchen Aufmerksamkeit"],
+  "3525064e6cf55976": ["Arbeitsspeicher bremst Agents auf ", ["count"], " Rechnern aus"],
   "dbf65348c52b51c2": [["count"], " Rechner haben wenig Arbeitsspeicher"],
   "a7bebb258ce00a08": [["count"], " Rechnern geht der Speicherplatz aus"],
   "363c45212a7c270b": [["count"], " Rechner sind überlastet"],
+  "847ec2ad5b53f900": "Arbeitsspeicher bremst Agents aus",
+  "4da3405f90f44f9a": ["Arbeitsspeicher bremst Agents auf ", ["name"], " aus"],
   "a5f1381358ff85c4": "Wenig Arbeitsspeicher",
   "17cd422cc04c96ad": [["name"], " hat wenig Arbeitsspeicher"],
   "73c1c19ec2b2398d": "Speicherplatz fast voll",
@@ -21141,6 +21146,11 @@
   "fb3e47fd490abb12": "Thread-Suche leeren",
   "dc86c8aff6df73a3": ["Neuer Thread im aktuellen Projekt: Shift+Klick (", ["shortcut"], ")"],
   "632c589328065f7f": "Neuer Thread im aktuellen Projekt: Shift+Klick",
+  "d2332b6459392f0d": [
+    "Belegt ",
+    ["usage"],
+    ", während Arbeitsspeicher Agents ausbremst. Ihn zu stoppen hilft den übrigen."
+  ],
   "0470729a34dd357e": [
     "Belegt ",
     ["usage"],
@@ -21885,6 +21895,15 @@
     ]
   ],
   "19ace67a44293eba": "Nutzung",
+  "5fce5b793c892c28": [
+    "Die API-Schätzung schließt",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Einträge ohne Preis aus."
+  ],
   "735721dc1728e03f": [
     "Die API-Schätzung schließt ",
     {
@@ -22093,6 +22112,33 @@
       }
     ]
   ],
+  "2c5552e59ccca5a9": "Try citing the task after the connection or pending input is resolved.",
+  "db24dc289b937f4f": [["name"], ". Edit comment"],
+  "7cb1cc98bbf0017c": "Edit file comment",
+  "88d897a0d393c337": "Add file comment",
+  "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
+  "4e42eb6ed81425f0": "Yes",
+  "c8a4ba4fa122261a": "No",
+  "50cea9ac79fd2768": "Rec",
+  "88b4f0eb68216181": "Go with your recommendation",
+  "c1094e0f4c51d091": "Rec: go with your recommendation",
+  "41460e97488fa801": "Later",
+  "da4e7199489c134f": "Quick replies",
+  "e3a12b1c915955c7": "Cite selection",
+  "712cf86e58be5b11": "Task is no longer in the current list",
+  "02e41ea10f5480d1": "Task changed since it was cited",
+  "c22691b3e4af01a9": ["Task: ", ["label"]],
+  "eb781b5c1d78c705": ["#", ["index"], " of ", ["total"]],
+  "e5ce49160a08a3ac": "Done",
+  "cabace0271f7e6d1": "In progress",
+  "1e22e813c4615705": "Not started",
+  "aa07fcb5e722141b": "Edit task cite comment",
+  "f4dfa403d30ac8d8": "Add comment to task cite",
+  "7e11d11a27ffa14f": "Comment on the cited task",
+  "0566dabaccae369c": ["Cited task: ", ["label"]],
+  "c40e563d59e402b4": ["Waiting (", ["count"], ")"],
+  "88eeee5d4dc8ff5d": "Cite items",
+  "c57bb65ff5137a0e": "Tap a paragraph or list item to cite it",
   "ca238566fb4e2e4a": "Tastenkürzel",
   "cae5c3205c01d062": [
     {

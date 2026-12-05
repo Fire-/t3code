@@ -1,12 +1,14 @@
 import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
 import { act, render } from "../../../test/render";
+import { chooseAudioDestination, chooseTranscriptCleanup } from "../../speech/voiceConsent";
 
 const mocks = vi.hoisted(() => ({
   observeSource: vi.fn(),
@@ -120,14 +122,25 @@ function mount(
   sourceAnchor: AssistantCitationSourceAnchor | undefined,
   onSave: () => boolean,
   chipCitation: AssistantCitation = citation,
+  options?: {
+    wrap?: (chip: ReactNode) => ReactNode;
+    onRestoreFocus?: () => void;
+  },
 ) {
+  const wrap = options?.wrap ?? ((chip: ReactNode) => chip);
   function Composer() {
     const [open, setOpen] = useState(true);
-    return (
+    return wrap(
       <AssistantCitationChip
         citation={chipCitation}
-        commentEditor={{ open, sourceAnchor, onOpenChange: setOpen, onSave }}
-      />
+        commentEditor={{
+          open,
+          sourceAnchor,
+          onOpenChange: setOpen,
+          onSave,
+          ...(options?.onRestoreFocus ? { onRestoreFocus: options.onRestoreFocus } : {}),
+        }}
+      />,
     );
   }
   return render(
@@ -179,5 +192,145 @@ describe("citation comment source disappearance", () => {
     await typeComment("if it's a good bug report");
     await clickButton("Save");
     expect(onSave).toHaveBeenCalledExactlyOnceWith("if it's a good bug report");
+  });
+});
+it("keeps a draft open at the composer, preserving a rejected save for a later retry", async () => {
+  using source = setup();
+  const onSave = vi.fn(() => false);
+  await using _screen = await mount(source.sourceAnchor, onSave);
+  await typeComment("keep this draft");
+  await removeSource();
+
+  expect(onSave).not.toHaveBeenCalled();
+  expect(textarea()?.value).toBe("keep this draft");
+  await clickButton("Save");
+  expect(onSave).toHaveBeenCalledWith("keep this draft");
+  expect(textarea()?.value).toBe("keep this draft");
+  onSave.mockReturnValue(true);
+  await clickButton("Save");
+  expect(onSave).toHaveBeenLastCalledWith("keep this draft");
+  expect(textarea()).toBeNull();
+});
+
+describe("citation comment on touch", () => {
+  function useTouch() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+  }
+  const popup = () => document.querySelector<HTMLElement>('[data-slot="popover-popup"]');
+  const composerSurface = (chip: ReactNode) => (
+    <div
+      data-chat-composer-main-surface="true"
+      style={{ position: "fixed", left: 16, right: 16, bottom: 8, height: 96 }}
+    >
+      {chip}
+    </div>
+  );
+
+  it("opens without focusing the comment field, focuses on tap, and does not restore focus on close", async () => {
+    // Upstream deleted the dictation tests whose consent setup left speech available for this file.
+    chooseAudioDestination({ kind: "environment", environmentId: citation.environmentId });
+    chooseTranscriptCleanup(false);
+    using _touch = useTouch();
+    using source = setup();
+    const onRestoreFocus = vi.fn();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+        onRestoreFocus,
+      },
+    );
+    await vi.waitFor(() => expect(popup()?.getBoundingClientRect().width).toBeGreaterThan(0));
+    await expect.element(page.getByRole("button", { name: "Start voice input" })).toBeVisible();
+
+    expect(textarea()).not.toBeNull();
+    expect(document.activeElement).not.toBe(textarea());
+
+    await userEvent.click(textarea()!);
+    expect(document.activeElement).toBe(textarea());
+
+    await clickButton("Cancel");
+    expect(textarea()).toBeNull();
+    expect(onRestoreFocus).not.toHaveBeenCalled();
+  });
+
+  it("docks above the composer at its width instead of at the cited text", async () => {
+    using _touch = useTouch();
+    using source = setup();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+      },
+    );
+    const surface = document.querySelector<HTMLElement>(
+      '[data-chat-composer-main-surface="true"]',
+    )!;
+    await vi.waitFor(() => {
+      const rect = popup()!.getBoundingClientRect();
+      const composer = surface.getBoundingClientRect();
+      expect(rect.width).toBeCloseTo(composer.width, 0);
+      expect(rect.left).toBeCloseTo(composer.left, 0);
+      expect(rect.bottom).toBeLessThanOrEqual(composer.top);
+      expect(composer.top - rect.bottom).toBeLessThan(16);
+    });
+  });
+
+  it("keeps desktop focus and cited-text anchoring on a fine pointer", async () => {
+    using source = setup();
+    const onRestoreFocus = vi.fn();
+    await using _screen = await mount(
+      source.sourceAnchor,
+      vi.fn(() => true),
+      citation,
+      {
+        wrap: composerSurface,
+        onRestoreFocus,
+      },
+    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
+
+    const surface = document.querySelector<HTMLElement>(
+      '[data-chat-composer-main-surface="true"]',
+    )!;
+    const rect = popup()!.getBoundingClientRect();
+    const composer = surface.getBoundingClientRect();
+    expect(rect.bottom).toBeLessThan(composer.top - 32);
+
+    await clickButton("Cancel");
+    expect(onRestoreFocus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("citation comment quick replies", () => {
+  it("saves a quick reply in one tap", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+
+    await clickButton("Yes");
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("Yes");
+    expect(textarea()).toBeNull();
+  });
+
+  it("puts a quick reply ahead of a typed comment", async () => {
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    await typeComment("but check the tests first");
+
+    await clickButton("Rec");
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      "Go with your recommendation. but check the tests first",
+    );
   });
 });

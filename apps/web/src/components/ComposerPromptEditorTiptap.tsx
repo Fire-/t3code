@@ -43,7 +43,10 @@ import type {
 } from "@t3tools/contracts";
 import {
   serializeAssistantCitation,
+  serializeTaskCitation,
   withAssistantCitationComment,
+  withTaskCitationComment,
+  type TaskCitation,
 } from "@t3tools/shared/assistantCitations";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -137,6 +140,12 @@ import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { FileTagChipContent } from "./chat/FileTagChip";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
+import {
+  TaskCitationChip,
+  TaskCiteStepsContext,
+  taskCitationStaleness,
+  type TaskCiteStepStatus,
+} from "./chat/TaskCitationChip";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import { getTimelinePageScrollKey } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
@@ -171,6 +180,9 @@ export interface ComposerPromptEditorHandle {
   readSelectionRange: () => { start: number; end: number };
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   requestCitationComment: (request: ComposerCitationCommentRequest) => void;
+  requestTaskCitationComment: (request: ComposerTaskCitationCommentRequest) => void;
+  /** Removes a new, uncommented cite whose box stayed open for a tap on another item. */
+  discardYieldedCitation: () => void;
   readSnapshot: () => {
     value: string;
     cursor: number;
@@ -231,6 +243,8 @@ export interface ComposerPromptEditorProps {
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => void;
+  /** The live to-do list for task cite staleness; null, as in a queued preview, hides it. */
+  taskCiteSteps?: ReadonlyArray<TaskCiteStepStatus> | null | undefined;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
 }
 
@@ -238,15 +252,22 @@ export type ComposerCitationCommentRequest = {
   previousValue: string;
   value: string;
   citationStart: number;
-  sourceAnchor: AssistantCitationSourceAnchor;
+  sourceAnchor?: AssistantCitationSourceAnchor;
   insertedSpaces: CitationInsertedSpaces;
+  /** Defaults to the assistant cite; a task cite sets its own node kind. */
+  nodeKind?: "composer-citation" | "composer-task-citation";
 };
+
+export type ComposerTaskCitationCommentRequest = Omit<
+  ComposerCitationCommentRequest,
+  "sourceAnchor" | "nodeKind"
+>;
 
 type CitationInsertedSpaces = { before: boolean; after: boolean };
 
 type OpenCitationComment = {
   key: string;
-  sourceAnchor?: AssistantCitationSourceAnchor;
+  sourceAnchor?: AssistantCitationSourceAnchor | undefined;
   removeOnCancel?: CitationInsertedSpaces;
 };
 
@@ -254,13 +275,29 @@ const ComposerCitationCommentContext = createContext<{
   openComment: OpenCitationComment | null;
   onOpenChange: (citeKey: string, open: boolean) => void;
   onDraftChange: (citeKey: string, comment: string) => void;
+  onYieldToNextCite: (citeKey: string, insertedSpaces: CitationInsertedSpaces) => void;
   onSubmitAndSend: () => boolean;
 }>({
   openComment: null,
   onOpenChange: () => {},
   onDraftChange: () => {},
+  onYieldToNextCite: () => {},
   onSubmitAndSend: () => false,
 });
+
+/** The cite at `pos` with the spaces that inserting it added, so removing it leaves no gap. */
+function citationRemovalRange(
+  doc: ProseMirrorNode,
+  pos: number,
+  node: ProseMirrorNode,
+  insertedSpaces: CitationInsertedSpaces,
+): { from: number; to: number } {
+  const end = pos + node.nodeSize;
+  return {
+    from: insertedSpaces.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos,
+    to: insertedSpaces.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end,
+  };
+}
 
 const RichComposerSkillsContext = createContext<ReadonlyArray<ServerProviderSkill>>([]);
 
@@ -537,9 +574,7 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
     const { doc } = editor.state;
     const current = doc.nodeAt(pos);
     if (!current) return;
-    const end = pos + current.nodeSize;
-    const from = removeOnCancel.before && doc.textBetween(pos - 1, pos) === " " ? pos - 1 : pos;
-    const to = removeOnCancel.after && doc.textBetween(end, end + 1) === " " ? end + 1 : end;
+    const { from, to } = citationRemovalRange(doc, pos, current, removeOnCancel);
     // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
     const chain = editor.chain();
     (editor.isEditable ? chain.focus() : chain).deleteRange({ from, to }).run();
@@ -596,6 +631,166 @@ function ComposerCitationNodeView({ node, editor, getPos }: NodeViewProps) {
         commentEditor={{
           open: commentTarget !== null,
           sourceAnchor: commentTarget?.sourceAnchor,
+          onOpenChange: (open) => {
+            if (open && !editor.isEditable) return;
+            commentContext.onOpenChange(citeKey, open);
+          },
+          ...(removeOnCancel
+            ? {
+                onCancel: onRemove,
+                onYieldToNextCite: () => commentContext.onYieldToNextCite(citeKey, removeOnCancel),
+              }
+            : {}),
+          onSave: onSaveComment,
+          onDraftChange: (comment) => commentContext.onDraftChange(citeKey, comment),
+          onSaveAndSend: (comment) => {
+            if (!onSaveComment(comment)) return false;
+            sentRef.current = commentContext.onSubmitAndSend();
+            return true;
+          },
+          onRestoreFocus,
+        }}
+      />
+    </NodeViewWrapper>
+  );
+}
+
+const ComposerTaskCitationExtension = Node.create({
+  name: "composer-task-citation",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      taskCitation: { default: null },
+      source: { default: "" },
+      citeKey: { default: "" },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "span[data-composer-task-citation]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["span", { "data-composer-task-citation": "", ...HTMLAttributes }];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(ComposerTaskCitationNodeView);
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            // Tiptap hands a mousedown on the chip to ProseMirror, which would select the
+            // chip, so the next keystroke would replace the citation.
+            mousedown: (_view, event) =>
+              event.target instanceof Element &&
+              event.target.closest("[data-task-citation-chip]") !== null,
+          },
+        },
+      }),
+    ];
+  },
+});
+
+function ComposerTaskCitationNodeView({ node, editor, getPos }: NodeViewProps) {
+  const commentContext = use(ComposerCitationCommentContext);
+  const steps = use(TaskCiteStepsContext);
+  const taskCitation = node.attrs.taskCitation as TaskCitation;
+  const citeKey = node.attrs.citeKey as string;
+  const commentTarget =
+    commentContext.openComment?.key === citeKey ? commentContext.openComment : null;
+
+  const nodePos = () => {
+    const pos = typeof getPos === "function" ? getPos() : null;
+    return typeof pos === "number" ? pos : null;
+  };
+
+  const onSaveComment = (comment: string): boolean => {
+    if (!editor.isEditable) return false;
+    const pos = nodePos();
+    if (pos === null) return false;
+    const current = editor.state.doc.nodeAt(pos);
+    if (!current || current.type.name !== "composer-task-citation") return false;
+    const currentCitation = current.attrs.taskCitation as TaskCitation;
+    const next = withTaskCitationComment(currentCitation, comment);
+    // An unchanged comment would still record an undo step that does nothing.
+    if (next.comment === currentCitation.comment) return true;
+    const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+      ...current.attrs,
+      taskCitation: next,
+      source: serializeTaskCitation(next),
+    });
+    editor.view.dispatch(tr);
+    return true;
+  };
+
+  const removeOnCancel = commentTarget?.removeOnCancel;
+  const onRemove = () => {
+    if (!removeOnCancel) return;
+    const pos = nodePos();
+    if (pos === null) return;
+    const { doc } = editor.state;
+    const current = doc.nodeAt(pos);
+    if (!current) return;
+    const { from, to } = citationRemovalRange(doc, pos, current, removeOnCancel);
+    // A read-only composer (dictation) can still receive a new citation, so Cancel must undo it.
+    const chain = editor.chain();
+    (editor.isEditable ? chain.focus() : chain).deleteRange({ from, to }).run();
+  };
+
+  const sentRef = useRef(false);
+  const onRestoreFocus = () => {
+    const sent = sentRef.current;
+    sentRef.current = false;
+    if (!editor.isEditable) return;
+    const pos = nodePos();
+    const current = pos === null ? null : editor.state.doc.nodeAt(pos);
+    if (pos === null || current?.type.name !== "composer-task-citation") {
+      if (sent) editor.view.focus();
+      return;
+    }
+    // Cite ends the text with a space after the chip; typing before it glues the words to the citation.
+    // Mid-text, skipping the space would glue them to the next word instead.
+    const end = pos + current.nodeSize;
+    const { doc } = editor.state;
+    const trailingSpace =
+      doc.textBetween(end, end + 1) === " " && doc.resolve(end).end() === end + 1;
+    const caret = trailingSpace ? end + 1 : end;
+    // The send's controlled rewrite may still be pending; emitting this caret move would restore the old prompt.
+    editor.chain().setMeta(SILENT_SELECTION_META, sent).focus(caret).run();
+  };
+
+  return (
+    <NodeViewWrapper
+      as="span"
+      className={CHIP_NODE_SELECTION_CLASS_NAME}
+      contentEditable={false}
+      spellCheck={false}
+      data-task-citation-chip-node="true"
+      onKeyDown={(event: ReactKeyboardEvent<HTMLElement>) => {
+        if (
+          !editor.isEditable ||
+          event.key !== "Tab" ||
+          event.shiftKey ||
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          !(event.target instanceof HTMLElement) ||
+          event.target.dataset.citationCommentTrigger === undefined
+        ) {
+          return;
+        }
+        event.preventDefault();
+        onRestoreFocus();
+      }}
+    >
+      <TaskCitationChip
+        taskCitation={taskCitation}
+        staleness={taskCitationStaleness(taskCitation, steps)}
+        commentEditor={{
+          open: commentTarget !== null,
           onOpenChange: (open) => {
             if (open && !editor.isEditable) return;
             commentContext.onOpenChange(citeKey, open);
@@ -898,17 +1093,19 @@ export function ComposerPromptEditorTiptap(props: ComposerPromptEditorProps) {
   // effect). Its collapsed cursor cannot represent a caret inside unknown `$name` text, so retain
   // the exact Markdown offset here.
   return (
-    <ComposerPromptEditorTiptapInner
-      key={props.literalText ? "literal" : props.richTextEnabled ? "rich" : "plain"}
-      {...props}
-      restoreFocusRef={restoreFocusRef}
-      initialExpandedCursor={
-        selection?.value === props.value && selection.cursor === props.cursor
-          ? selection.expandedCursor
-          : expandCollapsedComposerCursor(props.value, props.cursor, props.literalText)
-      }
-      onChange={onChange}
-    />
+    <TaskCiteStepsContext value={props.taskCiteSteps ?? null}>
+      <ComposerPromptEditorTiptapInner
+        key={props.literalText ? "literal" : props.richTextEnabled ? "rich" : "plain"}
+        {...props}
+        restoreFocusRef={restoreFocusRef}
+        initialExpandedCursor={
+          selection?.value === props.value && selection.cursor === props.cursor
+            ? selection.expandedCursor
+            : expandCollapsedComposerCursor(props.value, props.cursor, props.literalText)
+        }
+        onChange={onChange}
+      />
+    </TaskCiteStepsContext>
   );
 }
 
@@ -959,6 +1156,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerSkillExtension,
     ComposerModelExtension,
     ComposerCitationExtension,
+    ComposerTaskCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
     ...(richText
@@ -1122,6 +1320,9 @@ function ComposerPromptEditorTiptapInner(
   const citationRequestRef = useRef<ComposerCitationCommentRequest | null>(null);
   const [openCitation, setOpenCitation] = useState<OpenCitationComment | null>(null);
   const citationDraftRef = useRef<{ key: string; comment: string } | null>(null);
+  const yieldedCitationRef = useRef<{ key: string; insertedSpaces: CitationInsertedSpaces } | null>(
+    null,
+  );
   const [isEmpty, setIsEmpty] = useState(value.length === 0);
   const draftKey = props.answeringQuestion
     ? questionAnswerKey(props.draftKey ?? "")
@@ -1139,6 +1340,7 @@ function ComposerPromptEditorTiptapInner(
     openComment: openCitation,
     onOpenChange: (nodeKey: string, open: boolean) => {
       if (!open && citationDraftRef.current?.key === nodeKey) citationDraftRef.current = null;
+      if (yieldedCitationRef.current?.key === nodeKey) yieldedCitationRef.current = null;
       setOpenCitation((current) => {
         if (open) {
           if (current?.key === nodeKey) return current;
@@ -1149,6 +1351,10 @@ function ComposerPromptEditorTiptapInner(
     },
     onDraftChange: (nodeKey: string, comment: string) => {
       citationDraftRef.current = { key: nodeKey, comment };
+      if (yieldedCitationRef.current?.key === nodeKey) yieldedCitationRef.current = null;
+    },
+    onYieldToNextCite: (nodeKey: string, insertedSpaces: CitationInsertedSpaces) => {
+      yieldedCitationRef.current = { key: nodeKey, insertedSpaces };
     },
     onSubmitAndSend: onCitationSubmitAndSend ?? (() => false),
   };
@@ -1894,6 +2100,7 @@ function ComposerPromptEditorTiptapInner(
       saveCitationDraft(editor, previousSnapshot.value, previousDraftKey);
       const restoresDraft =
         setAside?.key === draftKey && serializeEditorDoc(setAside.state.doc).value === value;
+      yieldedCitationRef.current = null;
       editor.view.updateState(
         restoresDraft
           ? setAside.state.reconfigure({ plugins: editor.state.plugins })
@@ -1937,7 +2144,7 @@ function ComposerPromptEditorTiptapInner(
       const target = map.runs.find(
         (run) =>
           run.kind === "token" &&
-          run.nodeName === "composer-citation" &&
+          run.nodeName === (pendingCitation.nodeKind ?? "composer-citation") &&
           run.mdStart === pendingCitation.citationStart,
       );
       if (target) {
@@ -2043,6 +2250,32 @@ function ComposerPromptEditorTiptapInner(
     );
   };
 
+  // Opens the comment box on the cite a send or a tap just inserted, once the controlled
+  // rewrite lands and the new chip node exists.
+  const openCitationComment = (request: ComposerCitationCommentRequest) => {
+    citationRequestRef.current = request;
+    if (!editor) return;
+    const map = serializeEditorDoc(editor.state.doc);
+    if (map.value !== request.value) return;
+    const target = map.runs.find(
+      (run) =>
+        run.kind === "token" &&
+        run.nodeName === (request.nodeKind ?? "composer-citation") &&
+        run.mdStart === request.citationStart,
+    );
+    if (!target) return;
+    const node = editor.state.doc.nodeAt(target.pmPos);
+    const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
+    if (citeKey) {
+      citationRequestRef.current = null;
+      setOpenCitation({
+        key: citeKey,
+        sourceAnchor: request.sourceAnchor,
+        removeOnCancel: request.insertedSpaces,
+      });
+    }
+  };
+
   useImperativeHandle(
     editorRef,
     () => ({
@@ -2087,27 +2320,31 @@ function ComposerPromptEditorTiptapInner(
           ? captureComposerAttachmentInsertion(editor, () => appliedDraftKeyRef.current)
           : undefined,
       requestCitationComment: (request) => {
-        citationRequestRef.current = request;
-        if (!editor) return;
-        const map = serializeEditorDoc(editor.state.doc);
-        if (map.value !== request.value) return;
-        const target = map.runs.find(
-          (run) =>
-            run.kind === "token" &&
-            run.nodeName === "composer-citation" &&
-            run.mdStart === request.citationStart,
+        openCitationComment(request);
+      },
+      requestTaskCitationComment: (request) => {
+        openCitationComment({ ...request, nodeKind: "composer-task-citation" });
+      },
+      discardYieldedCitation: () => {
+        const yielded = yieldedCitationRef.current;
+        yieldedCitationRef.current = null;
+        if (!editor || !yielded) return;
+        const { doc } = editor.state;
+        const [target] = findChildren(
+          doc,
+          (node) => node.type.name === "composer-citation" && node.attrs.citeKey === yielded.key,
         );
-        if (!target) return;
-        const node = editor.state.doc.nodeAt(target.pmPos);
-        const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
-        if (citeKey) {
-          citationRequestRef.current = null;
-          setOpenCitation({
-            key: citeKey,
-            sourceAnchor: request.sourceAnchor,
-            removeOnCancel: request.insertedSpaces,
-          });
-        }
+        if (!target || (target.node.attrs.citation as AssistantCitation).comment) return;
+        if (citationDraftRef.current?.key === yielded.key) citationDraftRef.current = null;
+        const { from, to } = citationRemovalRange(
+          doc,
+          target.pos,
+          target.node,
+          yielded.insertedSpaces,
+        );
+        // No focus: on a phone it would open the soft keyboard over the next cite's box.
+        editor.view.dispatch(editor.state.tr.delete(from, to));
+        setOpenCitation((current) => (current?.key === yielded.key ? null : current));
       },
       readSnapshot,
       isCaretOnVisualEdge: (edge) => {

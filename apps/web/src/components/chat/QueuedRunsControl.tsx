@@ -5,8 +5,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { deriveThreadQueueWorkflowState } from "@t3tools/client-runtime/state/thread-workflows";
 import {
-  assistantCitationsToPlainText,
+  citationsToPlainText,
   collectAssistantCitations,
+  collectTaskCitations,
 } from "@t3tools/shared/assistantCitations";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
@@ -52,6 +53,7 @@ import { m } from "../../i18n/messages";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
+import { TaskCitationChip } from "./TaskCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
@@ -481,12 +483,21 @@ type QueuedRunMessage = NonNullable<ThreadQueueProjection["messages"][number]>;
 function QueuedMessageText({ text }: { readonly text: string }) {
   const parts: ReactNode[] = [];
   let cursor = 0;
-  for (const { citation, start, end } of collectAssistantCitations(text)) {
+  // Assistant and task cites never overlap, so one ascending pass renders both kinds.
+  const matches = [
+    ...collectAssistantCitations(text).map((match) => ({ ...match, kind: "assistant" as const })),
+    ...collectTaskCitations(text).map((match) => ({ ...match, kind: "task" as const })),
+  ].sort((left, right) => left.start - right.start);
+  for (const match of matches) {
     parts.push(
-      text.slice(cursor, start),
-      <AssistantCitationChip key={start} citation={citation} />,
+      text.slice(cursor, match.start),
+      match.kind === "assistant" ? (
+        <AssistantCitationChip key={match.start} citation={match.citation} />
+      ) : (
+        <TaskCitationChip key={match.start} taskCitation={match.citation} />
+      ),
     );
-    cursor = end;
+    cursor = match.end;
   }
   parts.push(text.slice(cursor));
   const prose = parts.filter((part) => typeof part === "string").join(" ");
@@ -527,7 +538,7 @@ function QueuedMessage(props: {
   const senderTitle = senderShell?.title.trim() || props.message?.linkedSender?.title.trim();
   const summaryText =
     attribution === "automation" || attribution === "agent"
-      ? assistantCitationsToPlainText(props.previewText).trim()
+      ? citationsToPlainText(props.previewText).trim()
       : "";
   const fold =
     attribution === "automation"
