@@ -173,6 +173,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     unsettleThread,
     pinThread,
     unpinThread,
+    toggleTopPinThread,
     setThreadAutoSettle,
     moveThread,
     renameThread,
@@ -564,11 +565,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             }
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
+            pinTierDivider={item.item.pinTierDivider}
             onSnoozeThread={snoozeThread}
             onUnsnoozeThread={unsnoozeThread}
             onUnsettleThread={unsettleThread}
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
+            onToggleTopPinThread={toggleTopPinThread}
             onSetThreadAutoSettle={setThreadAutoSettle}
             onMoveThread={moveThread}
             onSwipeableClose={handleSwipeableClose}

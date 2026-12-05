@@ -35,6 +35,7 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  isLeadingPinTierKey,
   sortActiveThreadsByOrderKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
@@ -372,6 +373,9 @@ export interface ThreadListV2Item {
   readonly variant: "card" | "slim";
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  /** Renders the pin-tier hairline above this row: the first standard-tier
+      pin when a top-tier pin exists too. */
+  readonly pinTierDivider: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -473,6 +477,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.pinTierDivider === item.item.pinTierDivider &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -750,6 +755,7 @@ export function buildThreadListV2Items(input: {
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
         pinned: pinnedThreads.has(thread),
+        pinTierDivider: false,
         wokeAt: slim.has(thread) ? null : resolveThreadListV2WokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
@@ -786,12 +792,18 @@ export function buildThreadListV2Items(input: {
   });
 
   const items: ThreadListV2Item[] = [];
+  const pinTierDividerThread = orderedPinned.some((thread) =>
+    isLeadingPinTierKey(thread.pinOrderKey),
+  )
+    ? (orderedPinned.find((thread) => !isLeadingPinTierKey(thread.pinOrderKey)) ?? null)
+    : null;
   for (const thread of orderedPinned) {
     items.push({
       thread,
       variant: "card",
       snoozed: false,
       pinned: true,
+      pinTierDivider: thread === pinTierDividerThread,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -802,6 +814,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -813,6 +826,7 @@ export function buildThreadListV2Items(input: {
       variant: "card",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -824,6 +838,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: true,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
     });
@@ -835,6 +850,7 @@ export function buildThreadListV2Items(input: {
       variant: "slim",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
     });

@@ -40,6 +40,7 @@ describe("buildThreadActionMenuItems", () => {
       const expected = reversed
         ? [
             "unpin",
+            "pin-top",
             "unsettle",
             "unsnooze",
             "rename",
@@ -76,5 +77,30 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+  });
+
+  it("offers Keep at top for a pinned standard-tier thread", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isPinned: true });
+    expect(items.find((item) => item.id === "pin-top")?.label).toBe("Keep at top");
+  });
+
+  it("offers Remove from top for a pinned top-tier thread", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isPinned: true, isTopPinTier: true });
+    expect(items.find((item) => item.id === "pin-top")?.label).toBe("Remove from top");
+  });
+
+  it("omits the top-pin toggle for unpinned threads", () => {
+    const items = buildThreadActionMenuItems({ ...baseState, isTopPinTier: true });
+    expect(items.map((item) => item.id)).not.toContain("pin-top");
+  });
+
+  it("disables the top-pin toggle without the operate scope", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      isPinned: true,
+      isTopPinTier: true,
+    });
+    expect(items.find((item) => item.id === "pin-top")?.disabled).toBe(true);
   });
 });
