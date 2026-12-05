@@ -9492,6 +9492,7 @@
   "bf587ec07350b1ba": "Permitir siempre en esta sesión",
   "a33947f17a81a235": "Aprobar",
   "a8175464e9a87042": "Más opciones de aprobación",
+  "7bae8ad099c8ab34": "Más",
   "6c11f1262e9345cf": "Mostrar la pregunta y sus opciones",
   "8d81f55316b149aa": "Ocultar la pregunta y sus opciones",
   "2b5e43938bc6c7cf": "Descartar la pregunta sin responder",
@@ -17960,6 +17961,7 @@
   "99fa02dff9a66a37": "Ejecutable en este entorno. En los agentes del registro, sustituye el ejecutable de la distribución y conserva sus argumentos y su entorno.",
   "1bcc50cc8d8214f3": "ID opcional del método de autenticación ACP. De forma predeterminada se selecciona el primer método gestionado por el agente.",
   "cea6169a06d7fac8": "Ruta al binario de fx. Todas las instancias de fx de esta máquina comparten su inicio de sesión de fx.",
+  "402ea76cc48ce536": "Ruta al binario de la CLI de Grok.",
   "49c842ce00271970": "Ruta al binario de la CLI de Kiro.",
   "8c50f508a32ef536": "Ruta al binario de Muse Code en este entorno. Inicia sesión con muse login en ese host.",
   "55c5e772a15a272b": "Ruta al binario de OpenCode.",
@@ -21015,9 +21017,12 @@
   "48fd5559566d388a": "Descartar aviso",
   "8331636ba4228be0": [["agent"], " (compartido)"],
   "c153f5c952ec25fd": [["count"], " máquinas necesitan atención"],
+  "3525064e6cf55976": ["La memoria está ralentizando los agentes en ", ["count"], " máquinas"],
   "dbf65348c52b51c2": [["count"], " máquinas tienen poca memoria"],
   "a7bebb258ce00a08": [["count"], " máquinas casi no tienen espacio en disco"],
   "363c45212a7c270b": [["count"], " máquinas están sobrecargadas"],
+  "847ec2ad5b53f900": "La memoria está ralentizando los agentes",
+  "4da3405f90f44f9a": ["La memoria está ralentizando los agentes en ", ["name"]],
   "a5f1381358ff85c4": "Poca memoria",
   "17cd422cc04c96ad": [["name"], " tiene poca memoria"],
   "73c1c19ec2b2398d": "Casi sin espacio en disco",
@@ -21059,6 +21064,11 @@
   "fb3e47fd490abb12": "Borrar búsqueda de hilos",
   "dc86c8aff6df73a3": ["Nuevo hilo en el proyecto actual: Shift+clic (", ["shortcut"], ")"],
   "632c589328065f7f": "Nuevo hilo en el proyecto actual: Shift+clic",
+  "d2332b6459392f0d": [
+    "Usa ",
+    ["usage"],
+    " mientras la memoria ralentiza los agentes. Detenerlo ayuda al resto."
+  ],
   "0470729a34dd357e": [
     "Usa ",
     ["usage"],
@@ -21803,6 +21813,15 @@
     ]
   ],
   "19ace67a44293eba": "Uso",
+  "5fce5b793c892c28": [
+    "La estimación de API excluye",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " registros sin precio."
+  ],
   "735721dc1728e03f": [
     "La estimación de API excluye ",
     {
@@ -22016,6 +22035,8 @@
       }
     ]
   ],
+  "3c6e7b02cb4c62de": "Prompt",
+  "d0d24bc0d96e0055": "Report",
   "ca238566fb4e2e4a": "Atajos de teclado",
   "cae5c3205c01d062": [
     {

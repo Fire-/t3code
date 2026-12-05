@@ -9349,6 +9349,7 @@
   "bf587ec07350b1ba": "Always allow this session",
   "a33947f17a81a235": "Approve",
   "a8175464e9a87042": "More approval options",
+  "7bae8ad099c8ab34": "More",
   "6c11f1262e9345cf": "Show the question and its options",
   "8d81f55316b149aa": "Hide the question and its options",
   "2b5e43938bc6c7cf": "Dismiss question without answering",
@@ -17746,6 +17747,7 @@
   "99fa02dff9a66a37": "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.",
   "1bcc50cc8d8214f3": "Optional ACP authentication method ID. By default, the first agent-managed method is selected.",
   "cea6169a06d7fac8": "Path to the fx binary. All fx instances on this machine share its fx login.",
+  "402ea76cc48ce536": "Path to the Grok CLI binary.",
   "49c842ce00271970": "Path to the Kiro CLI binary.",
   "8c50f508a32ef536": "Path to the Muse Code binary on this environment. Sign in with muse login on that host.",
   "55c5e772a15a272b": "Path to the OpenCode binary.",
@@ -20755,9 +20757,12 @@
   "48fd5559566d388a": "Dismiss notice",
   "8331636ba4228be0": [["agent"], " (shared)"],
   "c153f5c952ec25fd": [["count"], " machines need attention"],
+  "3525064e6cf55976": ["Memory is slowing agents on ", ["count"], " machines"],
   "dbf65348c52b51c2": [["count"], " machines are low on memory"],
   "a7bebb258ce00a08": [["count"], " machines are almost out of disk space"],
   "363c45212a7c270b": [["count"], " machines are overloaded"],
+  "847ec2ad5b53f900": "Memory is slowing agents down",
+  "4da3405f90f44f9a": ["Memory is slowing agents on ", ["name"]],
   "a5f1381358ff85c4": "Low on memory",
   "17cd422cc04c96ad": [["name"], " is low on memory"],
   "73c1c19ec2b2398d": "Almost out of disk space",
@@ -20798,6 +20803,11 @@
   "fb3e47fd490abb12": "Clear thread search",
   "dc86c8aff6df73a3": ["New thread in current project: Shift+click (", ["shortcut"], ")"],
   "632c589328065f7f": "New thread in current project: Shift+click",
+  "d2332b6459392f0d": [
+    "Using ",
+    ["usage"],
+    " while memory is slowing agents down. Stopping it helps the rest."
+  ],
   "0470729a34dd357e": [
     "Using ",
     ["usage"],
@@ -21530,6 +21540,15 @@
     ]
   ],
   "19ace67a44293eba": "Usage",
+  "5fce5b793c892c28": [
+    "API estimate excludes",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " unpriced records."
+  ],
   "735721dc1728e03f": [
     "API estimate excludes ",
     {
@@ -21735,6 +21754,8 @@
       }
     ]
   ],
+  "3c6e7b02cb4c62de": "Prompt",
+  "d0d24bc0d96e0055": "Report",
   "ca238566fb4e2e4a": "Keyboard shortcuts",
   "cae5c3205c01d062": [
     {
