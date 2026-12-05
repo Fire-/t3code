@@ -6698,6 +6698,83 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
     }),
   );
 
+  it.effect("reads shell runs and item counts without walking a thread's history", () =>
+    Effect.gen(function* () {
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const { projectId } = yield* assertProjectScopedShells("sql-shell-stop-index");
+      const { statements, tracer } = traceSqlStatements();
+      yield* projectionStore
+        .getShellSnapshot({ projectId, location: "active" })
+        .pipe(Effect.withTracer(tracer));
+      const planOf = (statement: string) =>
+        sql
+          .unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${statement}`)
+          .pipe(Effect.map((rows) => rows.map((row) => row.detail)));
+
+      const threadQuery = statements.find((statement) =>
+        statement.includes("AS latest_run_stop_requested"),
+      );
+      assert.isDefined(threadQuery);
+      const plan = yield* planOf(threadQuery);
+      const stopRequestLookups = plan.filter((detail) => detail.startsWith("SEARCH stop_request "));
+      assert.lengthOf(stopRequestLookups, 2);
+      for (const lookup of stopRequestLookups) {
+        assert.include(lookup, "orchestration_v2_projection_turn_items_stop_request_idx");
+      }
+      // The active, activity, and pending-secret lookups, plus the work-clock pause requests this
+      // fork reads for the same activity run. Walking the ordinal index instead reads every run of
+      // an idle thread.
+      const activeRunLookups = plan.filter(
+        (detail) => detail.startsWith("SEARCH r ") && detail.includes("(thread_id=?"),
+      );
+      assert.lengthOf(activeRunLookups, 5);
+      for (const lookup of activeRunLookups) {
+        assert.include(lookup, "orchestration_v2_projection_runs_thread_status_idx");
+      }
+      const lastExecutedIndex = plan.findIndex((detail) =>
+        detail.includes("orchestration_v2_projection_runs_last_executed_idx"),
+      );
+      assert.notStrictEqual(lastExecutedIndex, -1);
+      // The lookup that follows the search is the sort it no longer needs.
+      assert.notInclude(plan[lastExecutedIndex + 1] ?? "", "USE TEMP B-TREE");
+
+      const countQueries = statements.filter((statement) => statement.includes("item_count"));
+      assert.isNotEmpty(countQueries);
+      for (const countQuery of countQueries) {
+        for (const detail of yield* planOf(countQuery)) {
+          // A thread's counts read only each run's status, never its row and payload.
+          if (/^SEARCH (r|run) /.test(detail)) {
+            assert.include(detail, "COVERING INDEX", detail);
+          }
+          // A thread's item count reads one count row per hidden run, not one per run it had.
+          if (detail.startsWith("SEARCH counts ")) {
+            assert.include(detail, "run_key=?", detail);
+          }
+          if (detail.includes("orchestration_v2_projection_turn_items")) {
+            // Only held input is read from the sparse index; transcript history stays unread.
+            assert.include(
+              detail,
+              "SEARCH held USING INDEX orchestration_v2_projection_turn_items_queued_input_idx (run_id=?)",
+            );
+          }
+        }
+      }
+
+      // Without the hint the planner walks every settled command, tool, and subagent item.
+      const pendingQuery = statements.find((statement) =>
+        statement.includes("AS owning_provider_instance_id"),
+      );
+      assert.isDefined(pendingQuery);
+      const pendingPlan = yield* planOf(pendingQuery);
+      assert.include(
+        pendingPlan.find((detail) => detail.startsWith("SEARCH i ")) ?? "",
+        "orchestration_v2_projection_turn_items_shell_pending_idx",
+        pendingPlan.join("\n"),
+      );
+    }),
+  );
+
   it.effect("reads a run's turn-start items by thread and run, not by walking thread history", () =>
     Effect.gen(function* () {
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -8190,6 +8267,59 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           wakeShell.activityRunStartedAt && DateTime.toEpochMillis(wakeShell.activityRunStartedAt),
           DateTime.toEpochMillis(now),
         );
+      }
+
+      const answeredAt = DateTime.add(now, { minutes: 20 });
+      const askedAgainAt = DateTime.add(now, { minutes: 30 });
+      const question = {
+        id: requestId,
+        nodeId: rootNodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        responseCapability: {
+          type: "live",
+          providerSessionId: ProviderSessionId.make("session:question"),
+        },
+        createdAt: now,
+      } as const;
+      const millis = (value: DateTime.Utc | null | undefined) =>
+        value == null ? null : DateTime.toEpochMillis(value);
+      for (const [step, payload, pausedAt] of [
+        ["answered", { ...question, status: "resolved", resolvedAt: answeredAt }, null],
+        [
+          "asked-again",
+          {
+            ...question,
+            id: RuntimeRequestId.make("request:projection-shell-approval"),
+            kind: "command",
+            status: "pending",
+            createdAt: askedAgainAt,
+            resolvedAt: null,
+          },
+          askedAgainAt,
+        ],
+      ] as const) {
+        yield* projectionStore.apply({
+          id: EventId.make(`event:projection-shell-wait:${step}`),
+          type: "runtime-request.updated",
+          threadId,
+          nodeId: rootNodeId,
+          driver,
+          occurredAt: later,
+          payload,
+        });
+        const waitProjection = yield* projectionStore.getThreadProjection(threadId);
+        const waitSqlShell = (yield* projectionStore.getShellSnapshot()).threads.find(
+          (row) => row.id === threadId,
+        )!;
+        for (const waitShell of [
+          waitSqlShell,
+          ProjectionStore.threadShellFromProjection(waitProjection),
+        ]) {
+          assert.equal(millis(waitShell.activityRunStartedAt), DateTime.toEpochMillis(answeredAt));
+          assert.equal(millis(waitShell.activityRunPausedAt), millis(pausedAt));
+        }
       }
     }),
   );
