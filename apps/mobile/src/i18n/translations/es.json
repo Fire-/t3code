@@ -317,17 +317,6 @@
   "79be67c8885af022": "Volver a conectar",
   "d3525873a1d4f72a": "Nueva pestaña",
   "25ac3bfd75b701a9": ["Nuevo dispositivo conectado a ", ["environment"]],
-  "eafabd7f251f7a5b": [
-    "Nuevo dispositivo conectado a ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " entorno"],
-        "other": [["count"], " entornos"]
-      }
-    ]
-  ],
   "dc169b011b0738a6": [
     ["device"],
     " se conectó a través de ",
@@ -346,25 +335,6 @@
     " a través de ",
     ["product"],
     ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en ese ordenador."
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " se conectó a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalo en Ajustes → Acceso en T3 Code en cada ordenador."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectó"],
-        "other": [["count"], " dispositivos se conectaron"]
-      }
-    ],
-    " a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en cada ordenador."
   ],
   "1b724aa461039271": "Denegar",
   "24cb27df6ff1c9fc": "Aprobar",
@@ -600,12 +570,9 @@
   "51bc0e376d49308f": "1 hora",
   "e1196451c6b504c9": "Mañana",
   "c153f5c952ec25fd": [["count"], " máquinas necesitan atención"],
-  "3525064e6cf55976": ["La memoria está ralentizando los agentes en ", ["count"], " máquinas"],
   "dbf65348c52b51c2": [["count"], " máquinas tienen poca memoria"],
   "a7bebb258ce00a08": [["count"], " máquinas casi no tienen espacio en disco"],
   "363c45212a7c270b": [["count"], " máquinas están sobrecargadas"],
-  "847ec2ad5b53f900": "La memoria está ralentizando los agentes",
-  "4da3405f90f44f9a": ["La memoria está ralentizando los agentes en ", ["name"]],
   "a5f1381358ff85c4": "Poca memoria",
   "17cd422cc04c96ad": [["name"], " tiene poca memoria"],
   "73c1c19ec2b2398d": "Casi sin espacio en disco",
@@ -694,8 +661,6 @@
   "37217296b2d03faf": "Mover a un proyecto…",
   "08a29ac62ed7b44d": "Desfijar",
   "a0e3354bdf2fe7d5": "Fijar",
-  "15056c7f32fec644": "Remove from top",
-  "36c3e3b93f780e8f": "Keep at top",
   "662e3aee2fab6995": "Resolución automática",
   "b342eb56e62beedd": "Según los ajustes",
   "14d96e3d6fdce978": "Nunca",
@@ -914,14 +879,14 @@
   "c64ab020a8d1c210": "Modelo",
   "aaefb2f83f151149": "Predeterminado",
   "0487e070e5500e83": "Antiguo",
+  "7c8d8879807f87f4": "Mostrar menos",
+  "31339673e5f0d894": "Mostrar más",
   "9102cb0042528fe0": "Modo de ejecución",
   "7ea4418c69b344ce": "Opciones",
   "3affeaee1763fbcb": "Favoritos",
   "64f1aeaf473ec492": "No hay modelos coincidentes",
   "7aad45683a1c4096": "No hay modelos favoritos",
   "d6fc8b1c41dc890e": "No hay modelos disponibles",
-  "056a7d2d40da10d3": "Solo favoritos",
-  "3810eda57e4cf9bb": "Mostrar modelos antiguos",
   "c5d0d5f1f2266b17": "Buscar un modelo",
   "8c56b3d0091c0616": "actual",
   "7b40332712128cb9": "worktree",
@@ -1506,8 +1471,6 @@
   "aab252b6f21fd9e3": "Editar",
   "a23adc330fb9a3a3": "Mostrar menos",
   "c269e209043238c5": "Mostrar más",
-  "7c8d8879807f87f4": "Mostrar menos",
-  "31339673e5f0d894": "Mostrar más",
   "9ff8fea51677383d": "Comprobaciones completadas",
   "157fff4c984665e4": "Comprobaciones con fallos",
   "e4069c27c3532b77": "Comprobaciones en curso",
@@ -3097,13 +3060,11 @@
   "a5c5e9a93731c110": "Remove spacer",
   "6f46d1e4a4a928c3": "Hide",
   "a13bc493a12e15a3": "Vista previa",
-  "c614c08c639817dd": "Hilos de ejemplo",
   "c68cec0232ee1b47": "Layout",
   "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
   "847b42ce4976b73a": "No hidden items",
   "041fe556d6c3aed9": "Empty",
   "fd31bcfde2acb452": "Añadir espaciador",
-  "909dbf92f5234c01": "Mantén pulsado un elemento para arrastrarlo a otra línea, o a Oculto para ocultarlo. Toca el título, Rama o Entorno para cambiar cómo se muestra.",
   "3d34e58fcc4397f3": "Altura de fila",
   "51b6768e2444e508": "Ajustar a cada hilo",
   "52d8225fa570dd7e": "Same height",
@@ -6099,6 +6060,66 @@
       {
         "one": ["Intentó cambiar el tema ", ["count"], " vez"],
         "other": ["Intentó cambiar el tema ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Revisó los servidores MCP ", ["count"], " vez"],
+        "other": ["Revisó los servidores MCP ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"],
+        "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Configuró ", ["count"], " servidor MCP"],
+        "other": ["Configuró ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó configurar ", ["count"], " servidor MCP"],
+        "other": ["Intentó configurar ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Quitó ", ["count"], " servidor MCP"],
+        "other": ["Quitó ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó quitar ", ["count"], " servidor MCP"],
+        "other": ["Intentó quitar ", ["count"], " servidores MCP"]
       }
     ]
   ],
@@ -9664,6 +9685,48 @@
       }
     ]
   ],
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listó los servidores MCP",
+        "declined": "Se rechazó listar los servidores MCP",
+        "failed": "No se pudieron listar los servidores MCP",
+        "inProgress": "Listando servidores MCP",
+        "other": "Listando servidores MCP",
+        "stopped": "Se detuvo el listado de servidores MCP"
+      }
+    ]
+  ],
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Configuró un servidor MCP",
+        "declined": "Se rechazó configurar un servidor MCP",
+        "failed": "No se pudo configurar un servidor MCP",
+        "inProgress": "Configurando un servidor MCP",
+        "other": "Configurando un servidor MCP",
+        "stopped": "Se detuvo la configuración de un servidor MCP"
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Quitó un servidor MCP",
+        "declined": "Se rechazó quitar un servidor MCP",
+        "failed": "No se pudo quitar un servidor MCP",
+        "inProgress": "Quitando un servidor MCP",
+        "other": "Quitando un servidor MCP",
+        "stopped": "Se detuvo la eliminación de un servidor MCP"
+      }
+    ]
+  ],
   "18b653ce619754d2": [
     [
       "status",
@@ -10074,6 +10137,9 @@
   "4dd1e2dd1d52ded5": "Actualizar las preferencias del entorno",
   "ed540e076c53684e": "Leer los temas",
   "d2adc348f98c2ee6": "Cambiar el tema",
+  "97c5edf5963a188d": "Listar servidores MCP",
+  "eb9a5eca00ab1289": "Configurar un servidor MCP",
+  "8c543c73a3b7c3f5": "Quitar un servidor MCP",
   "5d0073f8f89c6872": "Abrir un hilo de proyecto",
   "4409a4deca3eda41": "Listar proyectos",
   "f9e808763f69d497": "Leer un proyecto",
@@ -10951,6 +11017,36 @@
   "607d719bf7cd6933": ["Activar ", ["environment"]],
   "a35685d9ad9de747": "Cargando entornos en la nube vinculados.",
   "91ca3ba7b2f9d6b6": "No hay más entornos en la nube vinculados.",
+  "eafabd7f251f7a5b": [
+    "Nuevo dispositivo conectado a ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " entorno"],
+        "other": [["count"], " entornos"]
+      }
+    ]
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " se conectó a través de ",
+    ["product"],
+    ". Si no fuiste tú, quítalo en Ajustes → Acceso en T3 Code en cada ordenador."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectó"],
+        "other": [["count"], " dispositivos se conectaron"]
+      }
+    ],
+    " a través de ",
+    ["product"],
+    ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en cada ordenador."
+  ],
   "30da3cd3e5597bc9": "Qué probar",
   "561f8e3097bf9636": ["Contraer los detalles de ", ["environment"]],
   "e3bd74271920fc48": ["Expandir los detalles de ", ["environment"]],
@@ -11853,7 +11949,6 @@
   ],
   "06cd6b2977eca575": "Se aplica al cuadro de mensaje cuando hay un teclado físico conectado.",
   "594e7e2af13a8e52": "Los teléfonos muestran las cuatro primeras secciones activadas; las barras de las tabletas Android muestran todas las activadas. Las secciones restantes aparecen arriba en Ajustes. Las secciones ocultas solo aparecen aquí. Ajustes siempre queda al final. Se guarda en este dispositivo.",
-  "da0dc475b7661db3": "La personalización de pestañas está disponible cuando hay seis secciones, incluida Ajustes.",
   "e4ae57e5f7524e2b": "Elige qué enlaces aparecen en la navegación. Ajustes siempre permanece visible. Se guarda en este dispositivo.",
   "36c7621ada1896ee": "Elementos de navegación",
   "d5042c871aa6729a": "Activada",
@@ -12631,11 +12726,6 @@
   "7fa8a4d836b4d075": "Esta máquina no tiene máquinas vinculadas. Vincula una en Ajustes desde la app de escritorio o la web.",
   "195408eb265c7db4": "Cerrar archivos",
   "e24e37b097fc521a": ["Abrir en ", ["editor"]],
-  "d2332b6459392f0d": [
-    "Usa ",
-    ["usage"],
-    " mientras la memoria ralentiza los agentes. Detenerlo ayuda al resto."
-  ],
   "895fa5806e9d7771": ["Audio · ", ["size"]],
   "b25c8e5689b78802": "Audio",
   "86fd51626c947328": "Pausar audio",
@@ -12701,7 +12791,9 @@
   "fd0e3dabf28f6c06": "Ajustes del hilo",
   "92482884b20a2264": "Cancelar ajustes del hilo",
   "686ff5c5493e3e5b": "Filtros de modelos",
+  "056a7d2d40da10d3": "Solo favoritos",
   "c1899370994a56c8": "Proveedor",
+  "3810eda57e4cf9bb": "Mostrar modelos antiguos",
   "6981a79a41fb2188": "Guardar",
   "58ca2fa0558f5710": "Hecho",
   "44e006e05711cd76": "Opción",
@@ -12864,7 +12956,6 @@
   "2901319785f41e37": ["Descartar ", ["title"]],
   "6ca37631ec036fbf": "Abre el borrador en el cuadro de mensaje de la tarea nueva. Desliza a la izquierda para descartarlo.",
   "2e185af8a72e4ed3": "Se envía cuando el entorno se vuelve a conectar. Abre la tarea para editarla. Desliza a la izquierda para eliminarla.",
-  "9391c14f43d2300f": "Esperando sincronización",
   "acc03b4574ee55a1": "Pendiente",
   "8006e6f0f5eca085": ["Abrir issue ", ["key"]],
   "aa39617918698ec0": [
@@ -12878,6 +12969,8 @@
     ]
   ],
   "44cce1ae2a0c6181": "Organizar hilos…",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "76381aba1fa60acd": "Prueba a copiar este hilo de nuevo.",
   "3f2c947ba5cd21d9": "Abre el hilo. Desliza a la izquierda para archivarlo.",
   "efa198520bc8e843": "Abre el hilo. Desliza a la izquierda para archivar o posponer.",
@@ -13447,110 +13540,5 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "8c543c73a3b7c3f5": "Quitar un servidor MCP",
-  "97c5edf5963a188d": "Listar servidores MCP",
-  "aef5df95b3f3c660": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Revisó los servidores MCP ", ["count"], " vez"],
-        "other": ["Revisó los servidores MCP ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "51963f5d0bd9ccdf": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Listó los servidores MCP",
-        "declined": "Se rechazó listar los servidores MCP",
-        "failed": "No se pudieron listar los servidores MCP",
-        "inProgress": "Listando servidores MCP",
-        "other": "Listando servidores MCP",
-        "stopped": "Se detuvo el listado de servidores MCP"
-      }
-    ]
-  ],
-  "b4bd920198f2446f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Quitó ", ["count"], " servidor MCP"],
-        "other": ["Quitó ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "eb9a5eca00ab1289": "Configurar un servidor MCP",
-  "e6cda34a73899236": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Configuró un servidor MCP",
-        "declined": "Se rechazó configurar un servidor MCP",
-        "failed": "No se pudo configurar un servidor MCP",
-        "inProgress": "Configurando un servidor MCP",
-        "other": "Configurando un servidor MCP",
-        "stopped": "Se detuvo la configuración de un servidor MCP"
-      }
-    ]
-  ],
-  "e9b9f9db57cc859f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Configuró ", ["count"], " servidor MCP"],
-        "other": ["Configuró ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "5ab61492f25b40ff": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Quitó un servidor MCP",
-        "declined": "Se rechazó quitar un servidor MCP",
-        "failed": "No se pudo quitar un servidor MCP",
-        "inProgress": "Quitando un servidor MCP",
-        "other": "Quitando un servidor MCP",
-        "stopped": "Se detuvo la eliminación de un servidor MCP"
-      }
-    ]
-  ],
-  "f80b4b6d124f8863": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó configurar ", ["count"], " servidor MCP"],
-        "other": ["Intentó configurar ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "b9a1b086b2f18ed6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó quitar ", ["count"], " servidor MCP"],
-        "other": ["Intentó quitar ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "888e374f90f72c5c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"],
-        "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"]
-      }
-    ]
-  ]
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
 }
