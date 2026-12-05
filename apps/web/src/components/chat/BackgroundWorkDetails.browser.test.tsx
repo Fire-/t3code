@@ -107,6 +107,7 @@ it("offers Details for a task the line already shows only when the line is cut o
     <div style={{ width }}>
       <ThreadNow
         attention={null}
+        tasks={null}
         goal={null}
         work={backgroundWorkNowItem({
           environmentId: EnvironmentId.make("test"),
