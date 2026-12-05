@@ -9554,6 +9554,7 @@
   "bf587ec07350b1ba": "Toujours autoriser pour cette session",
   "a33947f17a81a235": "Approuver",
   "a8175464e9a87042": "Plus d’options d’approbation",
+  "7bae8ad099c8ab34": "Plus",
   "6c11f1262e9345cf": "Afficher la question et ses options",
   "8d81f55316b149aa": "Masquer la question et ses options",
   "2b5e43938bc6c7cf": "Ignorer la question sans répondre",
@@ -18054,6 +18055,7 @@
   "99fa02dff9a66a37": "Exécutable sur cet environnement. Pour les agents du registre, il remplace l’exécutable de la distribution tout en conservant ses arguments et son environnement.",
   "1bcc50cc8d8214f3": "ID facultatif de la méthode d’authentification ACP. Par défaut, la première méthode gérée par l’agent est sélectionnée.",
   "cea6169a06d7fac8": "Chemin du binaire fx. Toutes les instances fx de cette machine partagent sa connexion fx.",
+  "402ea76cc48ce536": "Chemin du binaire de la CLI Grok.",
   "49c842ce00271970": "Chemin du binaire de la CLI Kiro.",
   "8c50f508a32ef536": "Chemin du binaire Muse Code sur cet environnement. Connectez-vous avec muse login sur cet hôte.",
   "55c5e772a15a272b": "Chemin du binaire OpenCode.",
@@ -21135,9 +21137,12 @@
   "48fd5559566d388a": "Masquer l’avis",
   "8331636ba4228be0": [["agent"], " (partagé)"],
   "c153f5c952ec25fd": [["count"], " machines demandent votre attention"],
+  "3525064e6cf55976": ["La mémoire ralentit les agents sur ", ["count"], " machines"],
   "dbf65348c52b51c2": [["count"], " machines manquent de mémoire"],
   "a7bebb258ce00a08": [["count"], " machines n’ont presque plus d’espace disque"],
   "363c45212a7c270b": [["count"], " machines sont surchargées"],
+  "847ec2ad5b53f900": "La mémoire ralentit les agents",
+  "4da3405f90f44f9a": ["La mémoire ralentit les agents sur ", ["name"]],
   "a5f1381358ff85c4": "Mémoire insuffisante",
   "17cd422cc04c96ad": [["name"], " manque de mémoire"],
   "73c1c19ec2b2398d": "Espace disque presque plein",
@@ -21179,6 +21184,11 @@
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "dc86c8aff6df73a3": ["Nouveau fil dans le projet actuel : Shift+clic (", ["shortcut"], ")"],
   "632c589328065f7f": "Nouveau fil dans le projet actuel : Shift+clic",
+  "d2332b6459392f0d": [
+    "Utilise ",
+    ["usage"],
+    " alors que la mémoire ralentit les agents. L’arrêter aide les autres."
+  ],
   "0470729a34dd357e": [
     "Utilise ",
     ["usage"],
@@ -21918,6 +21928,15 @@
     ]
   ],
   "19ace67a44293eba": "Utilisation",
+  "5fce5b793c892c28": [
+    "L’estimation API exclut",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " enregistrements sans prix."
+  ],
   "735721dc1728e03f": [
     "L’estimation API exclut ",
     {
@@ -22130,6 +22149,16 @@
         "one": [["count"], " autre attend hors de ce filtre."],
         "many": [["count"], " autres attendent hors de ce filtre."],
         "other": [["count"], " autres attendent hors de ce filtre."]
+      }
+    ]
+  ],
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
       }
     ]
   ],

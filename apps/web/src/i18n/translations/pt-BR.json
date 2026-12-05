@@ -9532,6 +9532,7 @@
   "bf587ec07350b1ba": "Sempre permitir nesta sessão",
   "a33947f17a81a235": "Aprovar",
   "a8175464e9a87042": "Mais opções de aprovação",
+  "7bae8ad099c8ab34": "Mais",
   "6c11f1262e9345cf": "Mostrar a pergunta e as opções",
   "8d81f55316b149aa": "Ocultar a pergunta e as opções",
   "2b5e43938bc6c7cf": "Dispensar a pergunta sem responder",
@@ -17998,6 +17999,7 @@
   "99fa02dff9a66a37": "Executável neste ambiente. Para agentes do registro, substitui o executável da distribuição mantendo os argumentos e o ambiente dele.",
   "1bcc50cc8d8214f3": "ID opcional do método de autenticação ACP. Por padrão, o primeiro método gerenciado pelo agente é selecionado.",
   "cea6169a06d7fac8": "Caminho do binário fx. Todas as instâncias do fx nesta máquina compartilham o login do fx.",
+  "402ea76cc48ce536": "Caminho do binário da CLI do Grok.",
   "49c842ce00271970": "Caminho do binário da CLI do Kiro.",
   "8c50f508a32ef536": "Caminho do binário do Muse Code neste ambiente. Entre com muse login nesse host.",
   "55c5e772a15a272b": "Caminho do binário do OpenCode.",
@@ -21043,9 +21045,12 @@
   "48fd5559566d388a": "Dispensar aviso",
   "8331636ba4228be0": [["agent"], " (compartilhado)"],
   "c153f5c952ec25fd": [["count"], " máquinas precisam de atenção"],
+  "3525064e6cf55976": ["A memória está deixando os agentes lentos em ", ["count"], " máquinas"],
   "dbf65348c52b51c2": [["count"], " máquinas estão com pouca memória"],
   "a7bebb258ce00a08": [["count"], " máquinas estão quase sem espaço em disco"],
   "363c45212a7c270b": [["count"], " máquinas estão sobrecarregadas"],
+  "847ec2ad5b53f900": "A memória está deixando os agentes lentos",
+  "4da3405f90f44f9a": ["A memória está deixando os agentes lentos em ", ["name"]],
   "a5f1381358ff85c4": "Pouca memória",
   "17cd422cc04c96ad": [["name"], " está com pouca memória"],
   "73c1c19ec2b2398d": "Quase sem espaço em disco",
@@ -21087,6 +21092,11 @@
   "fb3e47fd490abb12": "Limpar pesquisa de threads",
   "dc86c8aff6df73a3": ["Nova thread no projeto atual: Shift+clique (", ["shortcut"], ")"],
   "632c589328065f7f": "Nova thread no projeto atual: Shift+clique",
+  "d2332b6459392f0d": [
+    "Usando ",
+    ["usage"],
+    " enquanto a memória deixa os agentes lentos. Pará-lo ajuda os demais."
+  ],
   "0470729a34dd357e": [
     "Usando ",
     ["usage"],
@@ -21827,6 +21837,15 @@
     ]
   ],
   "19ace67a44293eba": "Uso",
+  "5fce5b793c892c28": [
+    "A estimativa da API exclui",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " registros sem preço."
+  ],
   "735721dc1728e03f": [
     "A estimativa da API exclui ",
     {
@@ -22035,6 +22054,16 @@
         "one": [["count"], " outra aguarda fora deste filtro."],
         "many": [["count"], " outras aguardam fora deste filtro."],
         "other": [["count"], " outras aguardam fora deste filtro."]
+      }
+    ]
+  ],
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
       }
     ]
   ],
