@@ -29,6 +29,7 @@ const popoverPopupWidthClassName = {
   sm: "w-64",
   md: "w-80",
   lg: "w-96",
+  anchor: "w-(--anchor-width)",
 } as const;
 
 const popoverViewportPaddingClassName = {
@@ -115,7 +116,10 @@ function PopoverPopup({
             !tooltipStyle &&
               variant !== "panel" &&
               "shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
-            width !== "auto" && ["max-w-[calc(100vw-2rem)]", popoverPopupWidthClassName[width]],
+            width !== "auto" && [
+              width !== "anchor" && "max-w-[calc(100vw-2rem)]",
+              popoverPopupWidthClassName[width],
+            ],
             variant === "panel" &&
               "w-full overflow-visible rounded-none border-0 bg-transparent shadow-none before:hidden [backdrop-filter:none] [-webkit-backdrop-filter:none]",
             className,
