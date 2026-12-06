@@ -1301,18 +1301,21 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
         const { laptop, box, outDir } = yield* repos;
         yield* workOnLaptop(laptop);
         const ran = path.join(path.dirname(box), "hook-ran");
+        // `--git-path hooks` follows the user's core.hooksPath, which may point outside the
+        // repo, so resolve the repo's own hooks dir from --git-common-dir and pin it locally.
         const installHook = (repo: string, name: string) =>
           Effect.gen(function* () {
-            const hooks = yield* sh(repo, [
+            const gitCommonDir = yield* sh(repo, [
               "rev-parse",
               "--path-format=absolute",
-              "--git-path",
-              "hooks",
+              "--git-common-dir",
             ]);
+            const hooks = path.join(gitCommonDir, "hooks");
             const hook = path.join(hooks, name);
             yield* fileSystem.makeDirectory(hooks, { recursive: true });
             yield* fileSystem.writeFileString(hook, `#!/bin/sh\ntouch "${ran}"\nexit 1\n`);
             yield* fileSystem.chmod(hook, 0o755);
+            yield* sh(repo, ["config", "core.hooksPath", hooks]);
           });
         yield* installHook(laptop, "reference-transaction");
         yield* installHook(laptop, "post-index-change");
