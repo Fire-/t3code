@@ -420,6 +420,16 @@ describe("ChatMarkdown model mentions", () => {
   });
 });
 
+describe("ChatMarkdown inline code slash commands", () => {
+  it("keeps a root-level name with a position as plain code, not a file chip", async () => {
+    setup();
+    await using screen = await renderText("X output at 40 fps: `/x:40` and `/gpu:2`.");
+    const codes = [...screen.container.querySelectorAll("p code")].map((code) => code.textContent);
+    expect(codes).toEqual(["/x:40", "/gpu:2"]);
+    expect(screen.container.querySelector("a.chat-markdown-file-link")).toBeNull();
+  });
+});
+
 describe("ChatMarkdown inline code selection", () => {
   it("selects the whole line on triple-click beside a favicon link or a file chip", async () => {
     setup();
