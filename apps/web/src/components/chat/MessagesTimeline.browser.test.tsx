@@ -33,6 +33,8 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { resetConfirmDialogForTests } from "../../confirmDialog";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
@@ -2115,4 +2117,90 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .element(screen.getByRole("button", { name: approvals[0]!.detail!, exact: true }))
     .toBeVisible();
   await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
+});
+
+describe("MessagesTimeline assistant fork button", () => {
+  function forkableEntries() {
+    const projectedItem = v2Item("assistant_message", {
+      messageId: MessageId.make("fork-message"),
+      text: "Final report",
+      streaming: false,
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+    });
+    return deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [projectedItem],
+      optimisticMessages: [],
+    }) as Entry[];
+  }
+
+  function stubCoarsePointer() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return stubGlobal("matchMedia", (query: string) => {
+      if (query === "(pointer: coarse)") {
+        return {
+          matches: true,
+          media: query,
+          onchange: null,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+          dispatchEvent: () => false,
+        };
+      }
+      return realMatchMedia(query);
+    });
+  }
+
+  it("confirms forking from a response on a touch screen before forking", async () => {
+    onTestFinished(() => resetConfirmDialogForTests());
+    setup();
+    using _coarse = stubCoarsePointer();
+    const onForkFromRun = vi.fn(async () => {});
+    await using screen = await renderElement(
+      <>
+        <MessagesTimeline
+          {...baseProps()}
+          onForkFromRun={onForkFromRun}
+          timelineEntries={forkableEntries()}
+        />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await click(screen.button("Fork from this response"));
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    expect(onForkFromRun).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Cancel", exact: true }));
+    expect(onForkFromRun).not.toHaveBeenCalled();
+    await expect.element(screen.button("Fork from this response")).toBeEnabled();
+    await click(screen.button("Fork from this response"));
+    await expect.element(page.getByRole("alertdialog")).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Confirm", exact: true }));
+    expect(onForkFromRun).toHaveBeenCalledExactlyOnceWith({
+      sourceThreadId: "thread-1",
+      runId: "run-1",
+    });
+  });
+
+  it("forks immediately on a fine pointer without a confirmation", async () => {
+    onTestFinished(() => resetConfirmDialogForTests());
+    setup();
+    const onForkFromRun = vi.fn(async () => {});
+    await using screen = await renderElement(
+      <>
+        <MessagesTimeline
+          {...baseProps()}
+          onForkFromRun={onForkFromRun}
+          timelineEntries={forkableEntries()}
+        />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await click(screen.button("Fork from this response"));
+    expect(onForkFromRun).toHaveBeenCalledExactlyOnceWith({
+      sourceThreadId: "thread-1",
+      runId: "run-1",
+    });
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+  });
 });
