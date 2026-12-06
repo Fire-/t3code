@@ -159,11 +159,10 @@ function AssistantForkButton({
       if (!confirmed) return;
     }
     setBusy(true);
-    try {
-      await onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId });
-    } finally {
-      setBusy(false);
-    }
+    // React Compiler cannot analyze try/finally, so clear the flag from the promise instead.
+    await onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(() =>
+      setBusy(false),
+    );
   };
 
   return (
