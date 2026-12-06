@@ -2780,6 +2780,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   latestRunBackgroundWake: OrchestrationV2ThreadShell.fields.latestRunBackgroundWake,
   activeRunId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.activeRunId),
   activityRunStartedAt: OrchestrationV2ThreadShell.fields.activityRunStartedAt,
+  activityRunPausedAt: OrchestrationV2ThreadShell.fields.activityRunPausedAt,
   activityRunStatus: OrchestrationV2ThreadShell.fields.activityRunStatus,
   blockedOnThreadWait: OrchestrationV2ThreadShell.fields.blockedOnThreadWait,
   status: Schema.optionalKey(OrchestrationV2ThreadShell.fields.status),
