@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - a directory junction needs no privilege on Windows.
 import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
@@ -17,7 +18,9 @@ import {
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
@@ -55,6 +58,7 @@ const clientLaunchHarness = (input: {
   readonly overrideModel?: ModelSelection;
   readonly overrideScripts?: readonly ProjectScript[];
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
+  readonly beforeLaunch?: (launch: ThreadLaunch.ThreadLaunchInput) => Effect.Effect<void>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
   readonly hostedAppUrl?: string;
@@ -145,11 +149,12 @@ const clientLaunchHarness = (input: {
     }),
     Layer.mock(ThreadLaunch.ThreadLaunchService)({
       checkWorktreeBase: input.checkWorktreeBase ?? (() => Effect.void),
-      launch: (launch) => {
-        input.launched.push(launch);
-        if (input.refusedByCeiling) {
-          return Effect.fail(
-            new ThreadLaunch.ThreadLaunchError({
+      launch: (launch) =>
+        Effect.gen(function* () {
+          yield* input.beforeLaunch?.(launch) ?? Effect.void;
+          input.launched.push(launch);
+          if (input.refusedByCeiling) {
+            return yield* new ThreadLaunch.ThreadLaunchError({
               operation: "create-thread",
               commandId: launch.commandId,
               projectId: launch.projectId,
@@ -161,23 +166,22 @@ const clientLaunchHarness = (input: {
                 maxRuntimeMode: "approval-required",
                 organization: "Example Corp",
               }),
-            }),
-          );
-        }
-        return Effect.succeed({
-          threadId: launch.threadId,
-          projection: {
-            thread: {
-              id: launch.threadId,
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection,
+            });
+          }
+          return {
+            threadId: launch.threadId,
+            projection: {
+              thread: {
+                id: launch.threadId,
+                projectId: launch.projectId,
+                title: launch.title,
+                modelSelection: launch.modelSelection,
+              },
+              runs: [],
             },
-            runs: [],
-          },
-          resumed: false,
-        } as unknown as ThreadLaunch.ThreadLaunchResult);
-      },
+            resumed: false,
+          } as unknown as ThreadLaunch.ThreadLaunchResult;
+        }),
     }),
     Layer.mock(Project.ProjectService)({
       getById: (id) =>
@@ -649,6 +653,75 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
     // Without a key every launch is new.
     expect(ids[3]).not.toEqual(ids[4]);
   }),
+);
+
+it.effect(
+  "stores the first identity before dispatch and leaves it alone on overlapping and later retries",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const identity = { name: "Wren", note: "Initial name." };
+      const renamed = { name: "Lark" };
+      const observed: Array<ThreadIdentity.ThreadIdentity | undefined> = [];
+      const firstAtDispatch = yield* Deferred.make<void>();
+      const releaseFirst = yield* Deferred.make<void>();
+      const secondValidated = yield* Deferred.make<void>();
+      let validated = 0;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { projectId, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        checkWorktreeBase: () =>
+          Effect.suspend(() =>
+            ++validated === 2 ? Deferred.succeed(secondValidated, undefined) : Effect.void,
+          ),
+        beforeLaunch: ({ threadId }) =>
+          ThreadIdentity.get(stateDir, threadId!).pipe(
+            Effect.flatMap((stored) => {
+              observed.push(stored);
+              return observed.length === 1
+                ? Deferred.succeed(firstAtDispatch, undefined).pipe(
+                    Effect.andThen(Deferred.await(releaseFirst)),
+                  )
+                : Effect.void;
+            }),
+            Effect.orDie,
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          ),
+      });
+      const services = yield* Layer.build(dependencies);
+      const { stateDir } = yield* ServerConfig.ServerConfig.pipe(Effect.provide(services));
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(Layer.succeedContext(services)),
+          ),
+        ),
+      );
+      const launch = (initialIdentity: { readonly name: string; readonly note?: string }) =>
+        toolkit
+          .handle("t3_thread_launch", {
+            title: "Worker",
+            projectId,
+            clientRequestId: "named-worker",
+            message: "Start work.",
+            workspaceStrategy: { type: "worktree", baseRef: "HEAD" },
+            identity: initialIdentity,
+          })
+          .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(services));
+      const first = yield* Effect.forkChild(launch(identity));
+      yield* Deferred.await(firstAtDispatch);
+      const second = yield* Effect.forkChild(launch({ name: "Sparrow" }));
+      yield* Deferred.await(secondValidated);
+      yield* Deferred.succeed(releaseFirst, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      yield* ThreadIdentity.set(stateDir, launched[0]!.threadId!, renamed);
+      yield* launch(identity);
+      expect(observed).toEqual([identity, identity, renamed]);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a launch binds only an existing checkout that is one of the project's worktrees", () =>
