@@ -3,6 +3,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
+  threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
@@ -25,6 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
+  isListedThreadLineage,
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -584,6 +586,64 @@ export async function deleteSelectedThreadEntries<
   return { deletedThreadKeys, firstFailure };
 }
 
+const SIDEBAR_CHILD_THREAD_LIMIT = 3;
+
+interface SidebarChildThreadGroup<T> {
+  readonly threads: readonly T[];
+  /** Running children past the limit, which the parent row only counts. */
+  readonly overflowCount: number;
+}
+
+/**
+ * Running children by their parent's scoped thread key, newest first: subagents and side
+ * chats by lineage, and tasks `delegatedUnderParent` places under a thread in a linked
+ * environment. Threads with a row of their own stay out, and so do a child's own children.
+ */
+export function groupSidebarChildThreads<
+  T extends Pick<
+    SidebarThreadSummary,
+    "archivedAt" | "createdAt" | "delegatedFrom" | "environmentId" | "id" | "lineage" | "runtime"
+  >,
+>(
+  threads: readonly T[],
+  delegatedUnderParent: ReadonlySet<string>,
+  limit = SIDEBAR_CHILD_THREAD_LIMIT,
+): ReadonlyMap<string, SidebarChildThreadGroup<T>> {
+  const childKeys = new Set<string>();
+  const runningByParent = new Map<string, T[]>();
+  for (const thread of threads) {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    if (!isShownUnderParent(ref, thread.lineage, delegatedUnderParent)) continue;
+    childKeys.add(scopedThreadKey(ref));
+    if (thread.archivedAt !== null || !threadRuntimeIsActive(thread.runtime)) continue;
+    const parent = !isListedThreadLineage(thread.lineage)
+      ? thread.lineage.parentThreadId === null
+        ? null
+        : scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)
+      : thread.delegatedFrom == null
+        ? null
+        : scopeThreadRef(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId);
+    if (parent === null) continue;
+    const parentKey = scopedThreadKey(parent);
+    const siblings = runningByParent.get(parentKey);
+    if (siblings) siblings.push(thread);
+    else runningByParent.set(parentKey, [thread]);
+  }
+  const groups = new Map<string, SidebarChildThreadGroup<T>>();
+  for (const [parentKey, children] of runningByParent) {
+    if (childKeys.has(parentKey)) continue;
+    children.sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+    );
+    groups.set(parentKey, {
+      threads: children.slice(0, limit),
+      overflowCount: Math.max(0, children.length - limit),
+    });
+  }
+  return groups;
+}
+
 export function buildBulkTitleRegenerationContextMenuItem(input: {
   supportedCount: number;
   actionableCount: number;
@@ -1018,6 +1078,71 @@ export function resolveWorkingStartedAt(
   thread: Pick<SidebarThreadSummary, "latestRun" | "runtime">,
 ): string | null {
   return resolveThreadWorkingStartedAt(thread);
+}
+
+export type SidebarThreadStatus =
+  | "connecting"
+  | "reconnecting"
+  | "offline"
+  | "approval"
+  | "input"
+  | "request"
+  | "preparing"
+  | "working"
+  | "waiting"
+  | "failed"
+  | "limited"
+  | "ready";
+
+// The sidebar's child rows pick an indicator per status kind, which the pill above
+// collapses into shared labels, so they resolve the kind here.
+type SidebarThreadStatusInput = Pick<
+  SidebarThreadSummary,
+  | "hasPendingApprovals"
+  | "hasPendingUserInput"
+  | "pendingSubagentRequest"
+  | "pendingGuestMessageCount"
+  | "runtime"
+  | "blockedOnThreadWait"
+  | "connectionPhase"
+  | "remoteWorking"
+> & {
+  readonly pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"];
+};
+
+export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
+  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
+    return "approval";
+  }
+  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+    return "input";
+  }
+  // A guest is waiting on the owner; the agent's own requests come first.
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
+    return "request";
+  }
+  const connectionStatus = resolveThreadConnectionStatus(thread);
+  if (connectionStatus !== null) return connectionStatus;
+  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
+    return "waiting";
+  }
+  if (thread.runtime?.status === "preparing") {
+    return "preparing";
+  }
+  if (
+    thread.runtime !== null &&
+    ["queued", "starting", "running", "waiting"].includes(thread.runtime.status)
+  ) {
+    return "working";
+  }
+  if (thread.runtime?.status === "idle") {
+    return "waiting";
+  }
+  if (thread.remoteWorking) return "working";
+  if (thread.runtime?.status === "failed") {
+    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  return "ready";
 }
 
 export function resolveThreadStatusPill(input: {
