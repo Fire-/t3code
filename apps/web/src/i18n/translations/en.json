@@ -2621,6 +2621,13 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "5661986afecc9e5e": "Steer · waiting to be read",
+  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+  "7aed2deab99c1f43": "Steer",
+  "90005ecaf617a07c": "Originally queued, then promoted to steer the active turn",
+  "ad7ed8b0d622f0f2": "Steered the active turn",
   "b4dc01021faf4127": "Link this environment to T3 Connect for a public URL.",
   "c197c95f5ed66584": "Only this computer can call this address. Link T3 Connect for a public URL.",
   "656bc2938fa43ab7": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
@@ -2939,6 +2946,11 @@
   ],
   "0711643f9d3fb731": "Relay rejected an expired agent activity publish proof.",
   "57a2b2f0a8bbe64e": ["Relay rejected the agent activity publish proof (", ["reason"], ")."],
+  "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
+  "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
+  "2bd26446508bc312": "This machine request no longer exists.",
+  "c68e969fff89a16e": "This machine request was already handled.",
+  "6fc38d4f0413a5d5": "Too many machines are waiting for this address.",
   "95690dfe04bff138": ["Relay encountered an internal error (", ["reason"], ")."],
   "451052f59781a678": "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
   "cd1b7f7fe4209f60": ["Relay returned an unexpected HTTP ", ["status"], "."],
@@ -2959,6 +2971,9 @@
   "aac81e62cf8cd19b": "Relay T3 Chat link lookup timed out.",
   "fd16edb8e14be650": "Relay T3 Chat link request timed out.",
   "3757a7e7e6614061": "Relay T3 Chat unlinking timed out.",
+  "ee5ae0984a30bebf": "Loading machine requests timed out.",
+  "d9496b9763a7f3b3": "Adding the machine timed out.",
+  "54466884913fc9fd": "Rejecting the machine timed out.",
   "3972e190f347696f": "Relay URL must be a secure absolute HTTPS origin.",
   "ea5ada135b0ccf17": "Could not exchange relay DPoP access token.",
   "737d3906ffff5cc6": "Could not exchange relay DPoP access token:",
@@ -2990,6 +3005,12 @@
   "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
   "2574c185a04794cc": "Could not unlink T3 Chat account.",
   "9aede2e3f482a399": "Could not unlink T3 Chat account:",
+  "3fee85a44fb6e14e": "Could not load machine requests.",
+  "56aab9a5adf8bd92": "Could not load machine requests:",
+  "64d07c90396d11ae": "Could not add the machine.",
+  "d94081fe7365f85b": "Could not add the machine:",
+  "a91876ba6f77c9da": "Could not reject the machine.",
+  "9d4f6d521e23b390": "Could not reject the machine:",
   "732a89aba392f0e2": "Relay granted unexpected DPoP access token scopes.",
   "5f452876d6f22e93": "Could not create relay token DPoP proof.",
   "5ccb5d6ac62fb4c4": "Could not create relay request DPoP proof.",
@@ -2999,6 +3020,7 @@
   "5dcd1920bf4390e5": "Sign in to T3 Connect before deregistering an environment.",
   "90eecee7de5a621f": "Sign in to T3 Connect before linking T3 Chat.",
   "165d0f587b040a74": "Sign in to T3 Connect before unlinking T3 Chat.",
+  "92ec6fee3f2afee1": "Sign in to T3 Connect before adding or rejecting a machine.",
   "4ab74e5b04bcbbdb": "Sign in to T3 Connect before loading relay data.",
   "f50c2c167df8c59e": "Could not load T3 Connect data.",
   "3d04fa76db44a4c8": ["This connection requires ", ["scope"], "."],
@@ -7178,6 +7200,7 @@
   "105f99a4e5b6c362": "Files",
   "72c74536ea4cbbb4": "Done",
   "b0d6a54da63aa886": "Edit",
+  "9bbecec926c3b695": "Retry",
   "f780864e3218484a": "none",
   "df6dad594cd78417": "Excluded",
   "983426d3b3735ae3": "Commit message (optional)",
@@ -7868,8 +7891,8 @@
   "3cfff9baf0809826": "Guest request",
   "fdfb7966ab932a7c": "Input needed",
   "c14ef1651db95d7f": "Open thread",
-  "70bdebaa3d291d3b": "Thread unavailable",
   "f3de0e2fedbaace6": "Could not load this thread",
+  "70bdebaa3d291d3b": "Thread unavailable",
   "a351ebbdcf1a3f7a": "This thread is on an environment this app is not connected to.",
   "54fccb6e1ebbd42a": [["label"], ":"],
   "3e597ec938e7551b": "You:",
@@ -8527,10 +8550,12 @@
   ],
   "48a27989d7021873": ["Could not list targets: ", ["cause"]],
   "973e4a358c53313f": ["Could not list disabled targets: ", ["cause"]],
+  "90dc1a10c5f91071": ["Could not list pinned targets: ", ["cause"]],
   "85597037a07d509b": ["Could not register connection: ", ["cause"]],
   "23deac1c3ab0c1ab": ["Could not set connection routes: ", ["cause"]],
   "a16c00b0b70123d2": ["Could not remove connection: ", ["cause"]],
   "0aec0587f838a979": ["Could not set connection enabled: ", ["cause"]],
+  "a76c815f75905b7c": ["Could not set connection pinned: ", ["cause"]],
   "a07cfe14a1b67ee4": ["Could not load shell: ", ["cause"]],
   "63ad088bf0d29f54": ["Could not save shell: ", ["cause"]],
   "dca14d90e7fef651": ["Could not load thread: ", ["cause"]],
@@ -8669,6 +8694,10 @@
   "609cb65aa4b24ee9": "Failed to copy text to the clipboard.",
   "a2e88c6000ce259f": "Clipboard API is unavailable while reading text.",
   "29e03bbf849d87e3": "Failed to read text from the clipboard.",
+  "2738331b829934c0": "Could not pin environment",
+  "97f8c83ea826b655": "Could not unpin environment",
+  "fd9d8d170c75cbb5": "Failed to pin the environment.",
+  "4836930a469c8a9c": "Failed to unpin the environment.",
   "d0615e8d78797816": ["Could not create the ", ["label"], " repository"],
   "5c159f439485e134": [["error"], " Use Publish Repository in the Git menu to try again."],
   "2b0b172fde910204": ["Published to ", ["label"]],
@@ -9871,7 +9900,6 @@
       "v": "v"
     }
   ],
-  "9bbecec926c3b695": "Retry",
   "de5331276861cb54": "Copy message",
   "4e61e6a74e395adc": [
     [
@@ -10305,6 +10333,27 @@
   "0d10fae8b000d03a": ["Assignees: ", ["names"]],
   "42f634397f3960aa": "Show in thread details",
   "e3738ef0423ddfe7": "Reset to default",
+  "378baf0052fef265": [
+    ["free"],
+    " free across ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " disk"],
+        "other": [["count"], " disks"]
+      }
+    ]
+  ],
+  "0ac46648469c172c": [["used"], " / ", ["total"], " used (", ["percent"], "%)"],
+  "dad537d19fd2b20d": [["free"], " free of ", ["total"]],
+  "db135655b9ec1f23": [["percent"], "% used · 1 disk · ", ["name"]],
+  "5e392fe6184a9cfd": [["percent"], "% used"],
+  "6e3c8364346c2462": ["Almost out of disk space · ", ["free"], " free"],
+  "73c1c19ec2b2398d": "Almost out of disk space",
+  "dc7dde9e5aa8c55e": "Agents fail once the disk is full. Free space or remove unused worktrees.",
+  "58a95270c996a4c9": ["Running low on disk space · ", ["free"], " free"],
+  "8c4d63afc3ec27fc": "Running low on disk space",
   "6db1a671fe0d556c": "Machine load",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Unavailable",
@@ -10323,6 +10372,7 @@
   "1c528b5b00db717f": [["available"], " available"],
   "2a38ecc77815d9a8": "Agents keep waiting while the system frees up memory.",
   "b4d3e3d43fd03323": "Disk",
+  "41301931ddd142c7": [["used"], " of ", ["total"], " used, ", ["free"], " free"],
   "8ab1235557b08956": "Choose what to show",
   "f3e7ef7251a8e6f4": "Added to the composer",
   "14f9582ca9470f21": "The task is in the composer. Read it over, then send.",
@@ -10711,11 +10761,6 @@
   "a15d535be88d2ed9": "The snapshot is too large to copy.",
   "dfcaa7a8efd41b6e": "You",
   "62ded9fcbceb5b7b": [["name"], " (guest)"],
-  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
-  "90005ecaf617a07c": "Originally queued, then promoted to steer the active turn",
-  "ad7ed8b0d622f0f2": "Steered the active turn",
-  "5661986afecc9e5e": "Steer · waiting to be read",
-  "7aed2deab99c1f43": "Steer",
   "6e597eeb80483dda": "Edit from here",
   "5b30ae788fdc4fd0": "Sending…",
   "835b802a3c6cb7ef": [
@@ -11182,16 +11227,16 @@
   "d20f79d41609a48e": "Chat code block",
   "31b60d3150b19482": "This question cannot accept attachments.",
   "ae7c801438d57a3c": ["'", ["name"], "' could not be read as an image."],
-  "422734bb99eac85f": ["You can attach up to ", ["max"], " files per message."],
   "e6fe89c225496515": [
     "'",
     ["name"],
     "' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images."
   ],
+  "019717b4c58809c6": ["'", ["name"], "' is too large to attach, even after compression."],
+  "422734bb99eac85f": ["You can attach up to ", ["max"], " files per message."],
   "d4e09351930b6f94": ["'", ["name"], "' is empty or could not be read."],
   "c6ccb0295c76cfbb": ["Large paste attached as ", ["name"]],
   "e21de5544877528d": [["size"], " · Use ", ["shortcut"], " to keep a large paste inline."],
-  "019717b4c58809c6": ["'", ["name"], "' is too large to attach, even after compression."],
   "0fcedfe017ea763a": [
     ["names"],
     " could not be restored: the composer is at its ",
@@ -11628,6 +11673,47 @@
   "caaf2ca5395728f5": "Don't show this again",
   "fb4516dffeebe159": "Done",
   "a4461ecfdea68985": "No other environments are published to your account yet. Publish one from another device and it will show up here.",
+  "f86e7e678621647e": "Could not add machine",
+  "8b883c038d6b98a6": "Could not reject machine",
+  "d87189f4efe88d9a": "Try again in a moment.",
+  "cd54512f1e4f9f95": "Machines waiting to join",
+  "d0f0ffdbc8828415": [
+    "Reported: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", T3 Code",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "e68641b96cc3941d": [
+    "Seen from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8993e80e33c44b6": [
+    "Requested ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Reject",
+  "826346d0d6895dd7": "Add machine",
+  "60886391b6fa0380": "This request's key does not match. Reject it.",
+  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
+  "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
   "5e9af86ca862bfd6": "Downloading relay client",
@@ -11982,6 +12068,7 @@
   "5795a0816a769bb2": "Show HTML source",
   "e72b61666a3eb635": "Show rendered page",
   "66251caf5c62b282": "Could not load this file.",
+  "13d102953829974d": "Could not copy file",
   "17152036324b3d69": "The file could not be loaded. Try again.",
   "844e7289a3f27db4": "Could not save file",
   "6c987c36a20ce867": "Please try again.",
@@ -11992,7 +12079,6 @@
   "cd5b9b44450869c0": "Enable word wrap",
   "ee361b7450085f83": "Copy preview",
   "537ec701af9e7cd6": "Copy contents",
-  "13d102953829974d": "Could not copy file",
   "54367c72c33f08aa": "Wait for the file to finish loading before copying.",
   "194297f5a3784c22": "Preparing file…",
   "875b2caa1031dd9a": "Save file",
@@ -12759,7 +12845,9 @@
   "cc423ba542c74378": "Reload",
   "148cf2b3cf1dc68a": "Clipboard API is unavailable while copying the sign-in code.",
   "462408c0af7ee994": "Failed to copy the sign-in code to the clipboard.",
+  "b9c52595a28114dd": "Could not install.",
   "9b69b797e414b981": ["Could not start sign-in to ", ["agent"], "."],
+  "c870f332717d2183": "Could not sign in. Try again.",
   "4591b4cd227d043e": "Installed · up next",
   "0275eb1124b6ad4a": "Up next",
   "8eacea665a81477b": "Not set up",
@@ -12769,12 +12857,10 @@
   "263bbf1f89b24081": ["Installing · ", ["downloaded"], " of ", ["total"], " MB"],
   "dda722035074c27b": ["Step ", ["step"], " of ", ["total"]],
   "b7a51955fca275ca": ["Cancel setup: ", ["agent"]],
-  "c870f332717d2183": "Could not sign in. Try again.",
   "8301f8ff80b05204": "Could not open the sign-in page. Copy the link and open it in your browser.",
   "fca4fee455eb9f83": ["Installed · ", ["version"]],
   "621605b2a21e3ef5": "Installed",
   "f05e14274ba999ff": ["Install ", ["agent"]],
-  "b9c52595a28114dd": "Could not install.",
   "3cb18bcc0f51cfd2": "Starting the official installer…",
   "fafa2027faa4bc6f": "Installs with the official installer.",
   "1f9bc880de61009e": "Install",
@@ -12786,8 +12872,8 @@
   "30e0e6c6c14637ab": "Sign-in stopped.",
   "1dc0940634d324a9": "Getting the sign-in page ready…",
   "7b87ecd5d1497d56": "the sign-in page",
-  "e960190b2d7ffefd": [["host"], " opened"],
   "32f61b4fa30d9d3e": ["Sign in at ", ["host"]],
+  "e960190b2d7ffefd": [["host"], " opened"],
   "f1163af4ee00a757": ["Finish signing in at ", ["host"], ". This page updates when you are done."],
   "2cf71d200399706e": [
     "This opens ",
@@ -12828,6 +12914,7 @@
       }
     ]
   ],
+  "eae02a6b4bb9edd5": "No threads to import",
   "b56e9401514cd4dd": "Could not finish setup",
   "33d42c9d59f5feb3": "Your settings could not be saved. Try again.",
   "271368293f28803c": "Welcome",
@@ -12912,37 +12999,6 @@
   "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
   "e0d076c5eb27f9e9": "Could not open the setup terminal.",
   "3bc215a0bf819a72": "Preparing command...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread."],
-        "other": ["Imported ", ["count"], " threads."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread could not be imported."],
-        "other": [["count"], " threads could not be imported."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread. Some thread history could not be imported."],
-        "other": ["Imported ", ["count"], " threads. Some thread history could not be imported."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Could not import thread history.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -13980,6 +14036,19 @@
     " is in its own worktree, with a thread open on it."
   ],
   "8c5f332ff347a550": "Checkout ready",
+  "34bb5bc6948a02bf": [
+    "Could not load ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " activity"
+  ],
   "1517e82329a0bdd1": ["Delete branch ", ["branch"], "?"],
   "c4d6af780a065085": [
     "This deletes ",
@@ -16258,6 +16327,8 @@
   "4014c9f0505a6337": "Network exposure information is unavailable.",
   "49811d498a77ce28": "Primary environment",
   "7174ec78d27b54d4": "More actions for this machine",
+  "70cf445fcddd0a13": "Unpin",
+  "a0264063c718257f": "Pin",
   "32f50e2de26da758": "Version",
   "7bc4713b617218c1": "server",
   "a6fb12d3c1a0859c": "Retry update",
@@ -16319,6 +16390,8 @@
   "2a0148ea9068a814": "HTTPS port",
   "7f4f2ba57d3d1c76": "Enter a port from 1 to 65535.",
   "82af9c66caf2f40c": "HTTPS endpoint",
+  "3f48a92617b7e6ce": "Pinned",
+  "f505b62311ba6476": "Other environments",
   "7925ae502ce5cf55": "value",
   "ed9c8f4da4edf8e3": "Choice value",
   "05464c1206795a4e": "Choice label",
@@ -18283,6 +18356,8 @@
   ],
   "356a351409aa54b5": [["label"], " server"],
   "7c16da895b8f6c2a": "Update",
+  "36fe056f9e13d36f": ["Unpin ", ["label"]],
+  "b71568956ab7ff02": ["Pin ", ["label"]],
   "b0c86b3130480d20": ["Switch off ", ["label"]],
   "84cc62623bcaa084": ["Switch on ", ["label"]],
   "9e36adf4dc5897ed": "Switch off",
@@ -20861,6 +20936,7 @@
   "712489f7d888b1d7": "Capture sound",
   "6cd876a197a18762": "Capture flash",
   "5984818f07f6decd": "Capture animations",
+  "9e43704bbe0cbc72": "droid factory",
   "7d8c4fc69eb08bd8": "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "c7d523a8080278d1": "Usage providers",
   "5adabd515ad931c3": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
@@ -21020,7 +21096,6 @@
   "363c45212a7c270b": [["count"], " machines are overloaded"],
   "a5f1381358ff85c4": "Low on memory",
   "17cd422cc04c96ad": [["name"], " is low on memory"],
-  "73c1c19ec2b2398d": "Almost out of disk space",
   "ac73cf5a2fe2e009": [["name"], " is almost out of disk space"],
   "d931ea4a823c5243": "Machine overloaded",
   "20de429f218cecde": [["name"], " is overloaded"],
@@ -22496,107 +22571,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
-  "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
-  "2bd26446508bc312": "This machine request no longer exists.",
-  "c68e969fff89a16e": "This machine request was already handled.",
-  "6fc38d4f0413a5d5": "Too many machines are waiting for this address.",
-  "ee5ae0984a30bebf": "Loading machine requests timed out.",
-  "d9496b9763a7f3b3": "Adding the machine timed out.",
-  "54466884913fc9fd": "Rejecting the machine timed out.",
-  "3fee85a44fb6e14e": "Could not load machine requests.",
-  "56aab9a5adf8bd92": "Could not load machine requests:",
-  "64d07c90396d11ae": "Could not add the machine.",
-  "d94081fe7365f85b": "Could not add the machine:",
-  "a91876ba6f77c9da": "Could not reject the machine.",
-  "9d4f6d521e23b390": "Could not reject the machine:",
-  "92ec6fee3f2afee1": "Sign in to T3 Connect before adding or rejecting a machine.",
-  "f86e7e678621647e": "Could not add machine",
-  "8b883c038d6b98a6": "Could not reject machine",
-  "d87189f4efe88d9a": "Try again in a moment.",
-  "cd54512f1e4f9f95": "Machines waiting to join",
-  "d0f0ffdbc8828415": [
-    "Reported: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", T3 Code",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Seen from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Requested ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Reject",
-  "826346d0d6895dd7": "Add machine",
-  "60886391b6fa0380": "This request's key does not match. Reject it.",
-  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
-  "ed5a32eddd489a9d": "Waiting for the machine to connect",
-  "90dc1a10c5f91071": ["Could not list pinned targets: ", ["cause"]],
-  "a76c815f75905b7c": ["Could not set connection pinned: ", ["cause"]],
-  "2738331b829934c0": "Could not pin environment",
-  "97f8c83ea826b655": "Could not unpin environment",
-  "fd9d8d170c75cbb5": "Failed to pin the environment.",
-  "4836930a469c8a9c": "Failed to unpin the environment.",
-  "70cf445fcddd0a13": "Unpin",
-  "a0264063c718257f": "Pin",
-  "3f48a92617b7e6ce": "Pinned",
-  "f505b62311ba6476": "Other environments",
-  "36fe056f9e13d36f": ["Unpin ", ["label"]],
-  "b71568956ab7ff02": ["Pin ", ["label"]],
-  "34bb5bc6948a02bf": [
-    "Could not load ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " activity"
-  ],
-  "6e3c8364346c2462": ["Almost out of disk space · ", ["free"], " free"],
-  "dc7dde9e5aa8c55e": "Agents fail once the disk is full. Free space or remove unused worktrees.",
-  "58a95270c996a4c9": ["Running low on disk space · ", ["free"], " free"],
-  "db135655b9ec1f23": [["percent"], "% used · 1 disk · ", ["name"]],
-  "378baf0052fef265": [
-    ["free"],
-    " free across ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " disk"],
-        "other": [["count"], " disks"]
-      }
-    ]
-  ],
-  "0ac46648469c172c": [["used"], " / ", ["total"], " used (", ["percent"], "%)"],
-  "dad537d19fd2b20d": [["free"], " free of ", ["total"]],
-  "5e392fe6184a9cfd": [["percent"], "% used"],
-  "41301931ddd142c7": [["used"], " of ", ["total"], " used, ", ["free"], " free"],
-  "8c4d63afc3ec27fc": "Running low on disk space"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }
