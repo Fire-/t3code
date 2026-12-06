@@ -39,6 +39,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
   getThreadSortTimestamp,
+  isLeadingPinTierKey,
   planPinnedReorder,
   sortThreads,
   toSortableTimestamp,
@@ -212,12 +213,27 @@ export type SidebarListMarker =
   | "active-placeholder"
   | "settled-placeholder"
   | "pinned-divider"
+  | "pin-tier-divider"
   | "working-header"
   | "snoozed-header"
   | "settled-header";
 
 export function sidebarMarkerId(marker: SidebarListMarker): string {
   return `${SIDEBAR_MARKER_PREFIX}${marker}`;
+}
+
+/** Row index the pin-tier hairline renders before, or null unless a top-tier
+    pin and a standard pin both exist. Keyless pins count as standard. */
+export function pinTierDividerIndex(
+  pinnedThreads: ReadonlyArray<{ readonly pinOrderKey?: string | null | undefined }>,
+): number | null {
+  let firstStandardIndex: number | null = null;
+  let hasLeadingTier = false;
+  pinnedThreads.forEach((thread, index) => {
+    if (isLeadingPinTierKey(thread.pinOrderKey)) hasLeadingTier = true;
+    else if (firstStandardIndex === null) firstStandardIndex = index;
+  });
+  return hasLeadingTier ? firstStandardIndex : null;
 }
 
 export type SidebarListItem =
@@ -399,13 +415,21 @@ export function planSidebarThreadDrop(input: {
     order: readonly string[],
     keysById: ReadonlyMap<string, string | null | undefined>,
     writable: ReadonlySet<string> | undefined,
+    preserveLeadingTier: boolean,
   ) => {
-    if (!writable) return planPinnedReorder({ orderedIds: order, keysById, movedId: activeKey });
+    if (!writable)
+      return planPinnedReorder({
+        orderedIds: order,
+        keysById,
+        movedId: activeKey,
+        preserveLeadingTier,
+      });
     if (!writable.has(activeKey)) return null;
     const assignments = planPinnedReorder({
       orderedIds: order.filter((key) => writable.has(key) || keysById.get(key) != null),
       keysById,
       movedId: activeKey,
+      preserveLeadingTier,
     });
     if (assignments.some(({ id }) => !writable.has(id))) return null;
 
@@ -452,7 +476,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, activeKeysById, activeReorderableKeys);
+      const assignments = arrange(order, activeKeysById, activeReorderableKeys, false);
       if (assignments === null) return { kind: "none" };
       return {
         kind: "move-active",
@@ -474,7 +498,7 @@ export function planSidebarThreadDrop(input: {
       ) {
         return { kind: "none" };
       }
-      const assignments = arrange(order, pinnedKeysById, reorderableKeys);
+      const assignments = arrange(order, pinnedKeysById, reorderableKeys, true);
       if (assignments === null) return { kind: "none" };
       if (activeSection === "pinned") {
         return assignments.length === 0

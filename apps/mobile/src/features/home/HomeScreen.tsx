@@ -160,6 +160,7 @@ interface HomeScreenProps {
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onToggleTopPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSetThreadAutoSettle: (
     thread: EnvironmentThreadShell,
     enabled: boolean,
@@ -414,6 +415,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const handlePinThread = props.onPinThread;
   const handleMoveThread = props.onMoveThread;
   const handleUnpinThread = props.onUnpinThread;
+  const handleToggleTopPinThread = props.onToggleTopPinThread;
   const handleSetThreadAutoSettle = props.onSetThreadAutoSettle;
   const handleRegenerateThreadTitle = props.onRegenerateThreadTitle;
   const handleRenameThread = props.onRenameThread;
@@ -730,11 +732,13 @@ export function HomeScreen(props: HomeScreenProps) {
         reorderSupported={item.reorderSupported}
         canMoveUp={item.canMoveUp}
         canMoveDown={item.canMoveDown}
+        pinTierDivider={item.item.pinTierDivider}
         onSnoozeThread={handleSnoozeThread}
         onUnsnoozeThread={handleUnsnoozeThread}
         onUnsettleThread={handleUnsettleThread}
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}
+        onToggleTopPinThread={handleToggleTopPinThread}
         onSetThreadAutoSettle={handleSetThreadAutoSettle}
         onMoveThread={handleMoveThread}
         onSwipeableClose={handleSwipeableClose}

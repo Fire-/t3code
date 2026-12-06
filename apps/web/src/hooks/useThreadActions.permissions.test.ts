@@ -11,6 +11,10 @@ import { AsyncResult } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  pinOrderKeyBetween,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { browserMiniPlayerSource, usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -38,6 +42,8 @@ const state = vi.hoisted(() => ({
     };
     session: { status: "ready" | "stopped" } | null;
     latestTurn: null;
+    pinnedAt?: string | null;
+    pinOrderKey?: string | null;
   }[],
   familyThreads: [] as {
     id: ThreadId;
@@ -429,6 +435,117 @@ describe("thread action permissions", () => {
       "delete",
       "removeWorktree",
       "refreshStatus",
+    ]);
+  });
+});
+
+describe("pin placement", () => {
+  it("places a new pin at the top of the standard tier, below top-tier pins", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-home"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "0t",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-top"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "g",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().pinThread(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "pin",
+        input: {
+          threadId: "thread",
+          orderKey: topOfStandardPinTierOrderKey(["0t", "g", "t"]),
+        },
+      }),
+    ]);
+  });
+
+  it("places a new pin above every standard pin when nothing is top-tier", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-top"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "g",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinnedAt: "2026-11-10T00:00:00.000Z",
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().pinThread(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "pin",
+        input: { threadId: "thread", orderKey: topOfStandardPinTierOrderKey(["g", "t"]) },
+      }),
+    ]);
+  });
+
+  it("keeps a standard pin at the bottom of the top tier", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads[0]!.pinnedAt = "2026-11-10T00:00:00.000Z";
+    state.threads[0]!.pinOrderKey = "g";
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-home"),
+        pinOrderKey: "0t",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().toggleTopPinTier(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "reorderPin",
+        input: { threadId: "thread", orderKey: pinOrderKeyBetween("0t", null) },
+      }),
+    ]);
+  });
+
+  it("moves a top-tier pin back to the top of the standard tier", async () => {
+    state.scopes.get(secondary)!.add(AuthOrchestrationOperateScope);
+    state.threads[0]!.pinnedAt = "2026-11-10T00:00:00.000Z";
+    state.threads[0]!.pinOrderKey = "0g";
+    state.threads.push(
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-home"),
+        pinOrderKey: "0t",
+      },
+      {
+        ...state.threads[0]!,
+        id: ThreadId.make("pinned-late"),
+        pinOrderKey: "t",
+      },
+    );
+    expect((await useThreadActions().toggleTopPinTier(target))._tag).toBe("Success");
+    expect(state.requests).toEqual([
+      expect.objectContaining({
+        action: "reorderPin",
+        input: { threadId: "thread", orderKey: topOfStandardPinTierOrderKey(["0g", "0t", "t"]) },
+      }),
     ]);
   });
 });

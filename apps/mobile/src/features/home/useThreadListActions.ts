@@ -15,7 +15,11 @@ import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  bottomOfLeadingPinTierOrderKey,
+  isLeadingPinTierKey,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
@@ -253,6 +257,7 @@ export function useThreadListActions(): {
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly toggleTopPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly setThreadAutoSettle: (
     thread: EnvironmentThreadShell,
     enabled: boolean,
@@ -515,14 +520,12 @@ export function useThreadListActions(): {
     }
     selectionHaptic();
     const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
-    let firstKey: string | null = null;
-    for (const shell of shells) {
-      if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
-      if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
-    }
+    const pinnedKeys = shells.flatMap((shell) =>
+      shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+    );
     const orderKey =
       restoreOrderKey === undefined
-        ? (pinOrderKeyBetween(null, firstKey) ?? undefined)
+        ? (topOfStandardPinTierOrderKey(pinnedKeys) ?? undefined)
         : (restoreOrderKey ?? undefined);
     ThreadUndo.invalidate("pin", scopedThreadKey(thread.environmentId, thread.id));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
@@ -864,6 +867,49 @@ export function useThreadListActions(): {
     return moved;
   };
 
+  /** Moves a pinned thread between the top tier and the standard tier: a
+      standard pin goes below every top-tier pin, a top-tier pin back to the
+      top of the standard tier. */
+  const toggleTopPinThread = async (thread: EnvironmentThreadShell) => {
+    if (!checkThreadOperationPermission(thread, m(msg("Could not move thread")))) return false;
+    if (!environmentConfigLoaded(thread.environmentId)) {
+      Dialog.alert(
+        m(msg("Could not move thread")),
+        m(
+          msg(
+            "This environment's server does not support reordering these threads. Update the server to arrange them.",
+          ),
+        ),
+      );
+      return false;
+    }
+    if (thread.pinnedAt == null) return false;
+    const shells = appAtomRegistry.get(environmentThreadShells.threadShellsAtom);
+    const pinnedKeys = shells.flatMap((shell) =>
+      shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+    );
+    const orderKey = isLeadingPinTierKey(thread.pinOrderKey)
+      ? topOfStandardPinTierOrderKey(pinnedKeys)
+      : bottomOfLeadingPinTierOrderKey(pinnedKeys);
+    if (orderKey === null) return false;
+    selectionHaptic();
+    const result = await reorderPinnedMutation({
+      environmentId: thread.environmentId,
+      input: { threadId: thread.id, orderKey },
+    });
+    if (result._tag === "Failure") {
+      const error = Cause.squash(result.cause);
+      Dialog.alert(
+        m(msg("Could not move thread")),
+        error instanceof Error && errorDisplayMessage(error, m) !== null
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : m(msg("The thread could not be moved.")),
+      );
+      return false;
+    }
+    return true;
+  };
+
   const confirmDeleteThread = (thread: EnvironmentThreadShell) =>
     confirmThreadDeletion(executeAction, thread);
 
@@ -891,6 +937,9 @@ export function useThreadListActions(): {
     pinThread: useStableCallback((thread: EnvironmentThreadShell) => pinThread(liveThread(thread))),
     unpinThread: useStableCallback((thread: EnvironmentThreadShell) =>
       unpinThread(liveThread(thread)),
+    ),
+    toggleTopPinThread: useStableCallback((thread: EnvironmentThreadShell) =>
+      toggleTopPinThread(liveThread(thread)),
     ),
     setThreadAutoSettle: useStableCallback((thread: EnvironmentThreadShell, enabled: boolean) =>
       setThreadAutoSettle(liveThread(thread), enabled),

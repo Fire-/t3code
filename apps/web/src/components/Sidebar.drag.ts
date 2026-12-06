@@ -40,7 +40,13 @@ export function createSidebarCollisionDetection(
   let previousPointerY = options.activationY;
   let boundarySection: "pinned" | "active" | undefined;
   return (args) => {
-    let collisions = closestCenter(args);
+    // The pin-tier hairline is a droppable marker whose 1px rect sits at the
+    // tier boundary, closer to a lifted card's center than the Home row above
+    // it; keep it out of collision so the boundary drop resolves to that row.
+    const droppableContainers = args.droppableContainers.filter(
+      (container) => container.id !== sidebarMarkerId("pin-tier-divider"),
+    );
+    let collisions = closestCenter({ ...args, droppableContainers });
     const pointer = args.pointerCoordinates;
     const items = options.items;
     const source = items?.find((item) => item.kind === "thread" && item.key === args.active.id);

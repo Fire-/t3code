@@ -6,6 +6,11 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  bottomOfLeadingPinTierOrderKey,
+  isLeadingPinTierKey,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
@@ -24,7 +29,7 @@ import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 
-import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
+import { getFallbackThreadIdAfterDelete } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -125,13 +130,11 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   }
 }
 
-function topOfPinnedRunOrderKey(): string | undefined {
-  let firstKey: string | null = null;
-  for (const shell of readThreadShells()) {
-    if (shell.pinnedAt == null || shell.pinOrderKey == null) continue;
-    if (firstKey === null || shell.pinOrderKey < firstKey) firstKey = shell.pinOrderKey;
-  }
-  return pinOrderKeyBetween(null, firstKey) ?? undefined;
+function newPinOrderKey(): string | undefined {
+  const pinnedKeys = readThreadShells().flatMap((shell) =>
+    shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+  );
+  return topOfStandardPinTierOrderKey(pinnedKeys) ?? undefined;
 }
 
 export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<ThreadAutoSettleOptOutUnsupportedError>()(
@@ -820,8 +823,7 @@ export function useThreadActions() {
         ),
       );
     }
-    const orderKey =
-      opts.orderKey === undefined ? topOfPinnedRunOrderKey() : (opts.orderKey ?? undefined);
+    const orderKey = opts.orderKey === undefined ? newPinOrderKey() : (opts.orderKey ?? undefined);
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
@@ -947,6 +949,23 @@ export function useThreadActions() {
       environmentId: target.environmentId,
       input: { threadId: target.threadId, orderKey },
     });
+  };
+
+  /** Moves a pinned thread between the top tier and the standard tier: a
+      standard pin goes below every top-tier pin, a top-tier pin back to the
+      top of the standard tier. */
+  const toggleTopPinTier = async (target: ScopedThreadRef) => {
+    const thread = readThreadShell(target);
+    if (!thread || thread.pinnedAt == null) return AsyncResult.success(undefined);
+    const pinnedKeys = readThreadShells().flatMap((shell) =>
+      shell.pinnedAt == null || shell.pinOrderKey == null ? [] : [shell.pinOrderKey],
+    );
+    const orderKey = isLeadingPinTierKey(thread.pinOrderKey)
+      ? topOfStandardPinTierOrderKey(pinnedKeys)
+      : bottomOfLeadingPinTierOrderKey(pinnedKeys);
+    return orderKey === null
+      ? AsyncResult.success(undefined)
+      : reorderPinnedThread(target, orderKey);
   };
 
   const reorderActiveThread = async (target: ScopedThreadRef, orderKey: string) => {
@@ -1102,6 +1121,7 @@ export function useThreadActions() {
     unpinThread,
     confirmAndUnpinThread,
     reorderPinnedThread,
+    toggleTopPinTier,
     reorderActiveThread,
     markThreadUnread,
     setThreadAutoSettle,
