@@ -21,6 +21,7 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
+import { ensureLocalApi } from "../../localApi";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -150,6 +151,21 @@ function AssistantForkButton({
   if (!canFork || onForkFromRun === undefined || projectedItem.item.runId === null) return null;
   const runId = projectedItem.item.runId;
 
+  const fork = async () => {
+    // On touch screens the fork button sits next to Copy and Reply in an always-visible bar,
+    // so a stray tap easily forks; a fine pointer forks directly.
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      const confirmed = await ensureLocalApi().dialogs.confirm(gt`Fork from this response`);
+      if (!confirmed) return;
+    }
+    setBusy(true);
+    try {
+      await onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SharedTooltipTrigger
       render={
@@ -159,10 +175,7 @@ function AssistantForkButton({
           variant="ghost"
           disabled={busy}
           onClick={() => {
-            setBusy(true);
-            void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(
-              () => setBusy(false),
-            );
+            void fork();
           }}
           aria-label={gt`Fork from this response`}
         />
