@@ -18,6 +18,7 @@ import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThre
 import {
   bottomOfLeadingPinTierOrderKey,
   isLeadingPinTierKey,
+  pinOrderKeyBetween,
   topOfStandardPinTierOrderKey,
 } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
