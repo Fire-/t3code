@@ -10,19 +10,41 @@ import * as NodePath from "node:path";
 // does not allow, so it gets its own entry.
 const defaultTmpdir = () => process.env.TMPDIR ?? NodeOS.tmpdir();
 
-// Checks and tests run inside mise's write sandbox: only the checkout and the
-// system temp dir are writable, so a test cannot write anywhere else on the
-// machine. The network stays open because browser tests need it.
-export const sandboxArgv = (checkout, cmd, args, tmpdir = defaultTmpdir()) => [
-  "mise",
-  "x",
-  "--deny-write",
-  `--allow-write=${checkout}`,
-  `--allow-write=${tmpdir}`,
-  "--",
-  cmd,
-  ...args,
-];
+// A throwaway HOME for one sandboxed command, under the temp dir the sandbox already
+// allows: tests building paths under the user's home and tools reading real dotfiles
+// get a clean home, and nothing written there survives the command.
+export const newTempHome = (tmpdir = defaultTmpdir()) =>
+  NodeFS.mkdtempSync(NodePath.join(tmpdir, "upgrade-home-"));
+
+// Checks and tests run inside mise's write sandbox: only the checkout, the system
+// temp dir, and pnpm's cache are writable. HOME is set after the `--`, never in mise's
+// own environment, or mise would resolve its tools against the throwaway home.
+export const sandboxArgv = (checkout, cmd, args, { home, tmpdir = defaultTmpdir() } = {}) => {
+  if (!home) throw new Error("sandboxArgv: a throwaway home is required");
+  // Real cache and browsers under the real home: pnpm must reuse its cache instead of
+  // re-downloading it into the throwaway home (it writes only its cache, not the
+  // store), and playwright must find the installed browsers. env drops
+  // GIT_CONFIG_PARAMETERS: an injected hooksPath cannot work inside the sandbox.
+  const userHome = NodeOS.homedir();
+  const pnpmCache = NodePath.join(userHome, "Library", "Caches", "pnpm");
+  return [
+    "mise",
+    "x",
+    "--deny-write",
+    `--allow-write=${checkout}`,
+    `--allow-write=${tmpdir}`,
+    `--allow-write=${pnpmCache}`,
+    "--",
+    "env",
+    "-u",
+    "GIT_CONFIG_PARAMETERS",
+    `HOME=${home}`,
+    `PLAYWRIGHT_BROWSERS_PATH=${NodePath.join(userHome, "Library", "Caches", "ms-playwright")}`,
+    `pnpm_config_cache_dir=${pnpmCache}`,
+    cmd,
+    ...args,
+  ];
+};
 
 // vitest with no file arguments runs every test file in the suite, which is what a
 // glob that matched nothing becomes inside `$(ls ...)` in the agent's shell. A

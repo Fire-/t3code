@@ -17,7 +17,7 @@ import {
   restoreDroid,
   updateDroid,
 } from "./upgrade-droid.mjs";
-import { badTestFiles, sandboxArgv } from "./upgrade-sandbox.mjs";
+import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
 
 const HOME = NodeOS.homedir();
 const RUNTIME = process.env.T3_RUNTIME_DIR ?? NodePath.join(HOME, ".t3/code");
@@ -173,12 +173,17 @@ const tail = (file, lines = 60) =>
   NodeFS.readFileSync(file, "utf8").split("\n").slice(-lines).join("\n");
 
 // logged(), but through mise's write sandbox (see upgrade-sandbox.mjs): the spawned
-// command may write only inside the checkout and the temp dir, so a checked-in
-// script cannot touch the rest of the machine. sandboxArgv's first element is the
-// mise binary itself.
+// command may write only inside the checkout, the temp dir, and pnpm's cache, and it
+// gets a throwaway HOME that dies with the command. sandboxArgv's first element is
+// the mise binary itself.
 const loggedSandboxed = (state, name, cwd, cmd, args, env = process.env) => {
-  const [bin, ...rest] = sandboxArgv(cwd, cmd, args);
-  return logged(state, name, cwd, bin, rest, env);
+  const home = newTempHome();
+  try {
+    const [bin, ...rest] = sandboxArgv(cwd, cmd, args, { home });
+    return logged(state, name, cwd, bin, rest, env);
+  } finally {
+    NodeFS.rmSync(home, { recursive: true, force: true });
+  }
 };
 
 function renderReport(s) {
