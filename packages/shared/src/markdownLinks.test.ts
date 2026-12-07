@@ -6,6 +6,25 @@ import {
   resolveMarkdownFileLinkTarget,
 } from "./markdownLinks.ts";
 
+// regression: a drive path from another machine must not resolve under a posix cwd
+it("leaves a windows drive path unlinked when the cwd is not windows", () => {
+  expect(
+    resolveMarkdownFileLinkTarget(
+      String.raw`C:\Users\us\code\dv-flow-test\rivals\compare`,
+      "/Users/fire/code/scratch",
+    ),
+  ).toBeNull();
+  expect(
+    resolveMarkdownFileLinkTarget("C:/repo/src/Example.cs", "/Users/fire/code/scratch"),
+  ).toBeNull();
+});
+
+it("keeps a windows drive path absolute when the cwd is windows", () => {
+  expect(resolveMarkdownFileLinkTarget(String.raw`C:\repo\rivals\compare`, "C:\\repo")).toBe(
+    String.raw`C:\repo\rivals\compare`,
+  );
+});
+
 import {
   INLINE_CODE_FILE_LINK_REGEX,
   inlineCodeFilePathCandidate,
@@ -37,6 +56,18 @@ describe("inlineCodeFilePathCandidate", () => {
     // regression: #37740 absolute paths with spaces are files, commands are not
     ["/Users/me/Path Test/notes with spaces.md", "/Users/me/Path Test/notes with spaces.md"],
     ["cd /tmp && ls", null],
+    // A root-level name with a line position reads as a slash command argument, not a file.
+    ["/x:40", null],
+    ["/gpu:2", null],
+    ["/x:40:2", null],
+    ["/x#L40", null],
+    ["/tmp/a.txt:3", "/tmp/a.txt:3"],
+    ["/etc/hosts:2", "/etc/hosts:2"],
+    ["/x.ts:40", "/x.ts:40"],
+    ["/Makefile:3", "/Makefile:3"],
+    ["~/notes.md:4", "~/notes.md:4"],
+    // No position: still a candidate; the web resolver drops names no filesystem path shape keeps.
+    ["/gpu", "/gpu"],
   ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
   });
