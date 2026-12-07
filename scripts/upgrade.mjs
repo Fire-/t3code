@@ -10,6 +10,7 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { keepsBefore } from "./upgrade-ancestry.mjs";
 import {
   adapterMethods,
   describeDroid,
@@ -664,24 +665,55 @@ function plan() {
   console.log("Next: sync");
 }
 
+// The command that re-records a dropped pre-upgrade tip on the overlay branch.
+// If no worktree holds the branch, WORKTREE must switch to it first: after sync
+// its HEAD is whatever the sync task left there.
+function recoverBefore(state, b) {
+  const before = state.overlays[b].before;
+  const holder = worktreesByBranch().get(b);
+  const merge = `git -C ${holder ?? WORKTREE} merge -s ours --no-edit ${before}`;
+  return holder ? merge : `git -C ${WORKTREE} switch ${b} && ${merge}`;
+}
+
 function sync() {
   const state = requireRun("running");
   requireSteps(state, "plan");
   const r = logged(state, "sync", MAIN, "mise", ["run", "sync"]);
   const pending = [];
+  const dropped = [];
   for (const b of listOverlays()) {
     const o = state.overlays[b];
     if (isAncestor("origin/main", b)) {
+      if (!keepsBefore(MAIN, b, o.before)) {
+        dropped.push(b);
+        continue;
+      }
       if (o.status !== "resolved") o.status = "synced";
       o.after = rev(b);
     } else {
       pending.push(b);
     }
   }
-  record(state, "sync", pending.length ? "partial" : "ok", {
+  record(state, "sync", dropped.length ? "failed" : pending.length ? "partial" : "ok", {
     log: r.log,
-    note: pending.length ? `conflicting: ${pending.join(", ")}` : undefined,
+    note: dropped.length
+      ? `lost the pre-upgrade tip: ${dropped.join(", ")}`
+      : pending.length
+        ? `conflicting: ${pending.join(", ")}`
+        : undefined,
   });
+  if (dropped.length) {
+    console.log(
+      `The merge dropped the pre-upgrade tip of ${dropped.length}; they must not be marked synced.`,
+    );
+    for (const b of dropped) {
+      const o = state.overlays[b];
+      console.log(
+        `  ${b}: before ${short(o.before)}, tagged ember-backup/${state.id}/${overlayName(b)}-pre-upgrade. If the intended result really is upstream's tree, record the old tip with: ${recoverBefore(state, b)}, then rerun: sync. Otherwise redo the resolve.`,
+      );
+    }
+    process.exit(2);
+  }
   if (pending.length) {
     console.log(`Synced all but ${pending.length}. Resolve each with: resolve <overlay>`);
     for (const b of pending)
@@ -739,6 +771,13 @@ function resolved([b, ...args]) {
       'A decision note is required: resolved <overlay> --note "<decision and why>" (or --note-file <path>)',
     );
   if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet.`);
+  if (!keepsBefore(MAIN, b, o.before)) {
+    die(
+      `${b} no longer contains its pre-upgrade tip ${short(o.before)}: the merge dropped the overlay's own history. The old tip is tagged ember-backup/${state.id}/${overlayName(b)}-pre-upgrade.\n` +
+        `If the intended result really is upstream's tree, record the old tip with: ${recoverBefore(state, b)}\n` +
+        `Then run: resolved ${b} --note "<what you checked>". Otherwise redo the resolve.`,
+    );
+  }
   if (git(WORKTREE, "diff", "--name-only", "--diff-filter=U").out)
     die(`${WORKTREE} still has unmerged files.`);
   const staging = gitOk(
@@ -812,6 +851,17 @@ function intent() {
   const state = requireRun("running");
   const patches = NodePath.join(runDir(state.id), "patches");
   const flagged = [];
+  // An agent that ignored sync's exit 2 must not carry on onto the lost tip.
+  const dropped = listOverlays().filter((b) => !keepsBefore(MAIN, b, state.overlays[b].before));
+  if (dropped.length) {
+    const lines = dropped.map((b) => {
+      const o = state.overlays[b];
+      return `  ${b}: before ${short(o.before)}, tagged ember-backup/${state.id}/${overlayName(b)}-pre-upgrade. If the intended result really is upstream's tree, record the old tip with: ${recoverBefore(state, b)}. Otherwise redo the resolve.`;
+    });
+    die(
+      `${dropped.length} no longer contain their pre-upgrade tip: the merge dropped the overlay's own history.\n${lines.join("\n")}`,
+    );
+  }
   for (const b of listOverlays()) {
     const o = state.overlays[b];
     if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet.`);
