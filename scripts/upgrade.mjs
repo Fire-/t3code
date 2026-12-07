@@ -17,6 +17,7 @@ import {
   restoreDroid,
   updateDroid,
 } from "./upgrade-droid.mjs";
+import { badTestFiles, sandboxArgv } from "./upgrade-sandbox.mjs";
 
 const HOME = NodeOS.homedir();
 const RUNTIME = process.env.T3_RUNTIME_DIR ?? NodePath.join(HOME, ".t3/code");
@@ -170,6 +171,15 @@ function logged(state, name, cwd, cmd, args, env = process.env) {
 
 const tail = (file, lines = 60) =>
   NodeFS.readFileSync(file, "utf8").split("\n").slice(-lines).join("\n");
+
+// logged(), but through mise's write sandbox (see upgrade-sandbox.mjs): the spawned
+// command may write only inside the checkout and the temp dir, so a checked-in
+// script cannot touch the rest of the machine. sandboxArgv's first element is the
+// mise binary itself.
+const loggedSandboxed = (state, name, cwd, cmd, args, env = process.env) => {
+  const [bin, ...rest] = sandboxArgv(cwd, cmd, args);
+  return logged(state, name, cwd, bin, rest, env);
+};
 
 function renderReport(s) {
   const lines = [
@@ -839,7 +849,7 @@ function check([target]) {
     if (t !== "local") checkoutForCheck(state, t);
     const vp = NodePath.join(cwd, "node_modules/.bin/vp");
     const env = t === "local" ? process.env : worktreeEnv();
-    const r = logged(
+    const r = loggedSandboxed(
       state,
       `check-${overlayName(t)}`,
       cwd,
@@ -874,7 +884,15 @@ function baseline(files) {
   if (!files.length) die("Usage: baseline <test files...>  (runs them on plain origin/main)");
   checkoutForCheck(state, "origin/main");
   const vp = NodePath.join(WORKTREE, "node_modules/.bin/vp");
-  const r = logged(state, "baseline", WORKTREE, vp, ["test", "run", ...files], worktreeEnv());
+  // Sandboxed like check, so both runs see the same conditions.
+  const r = loggedSandboxed(
+    state,
+    "baseline",
+    WORKTREE,
+    vp,
+    ["test", "run", ...files],
+    worktreeEnv(),
+  );
   const verdict =
     r.code === 0
       ? "pass on origin/main (so the failure is ours)"
@@ -886,6 +904,34 @@ function baseline(files) {
   });
   save(state);
   console.log(`${verdict}\n${tail(r.log, 25)}`);
+}
+
+// `vp test run` on named files, in the upgrade worktree as it is checked out (or the
+// main checkout with --local). The guards come before anything runs, because vitest
+// with no file arguments runs every test file in the suite — what a glob that
+// matched nothing becomes inside `$(ls ...)` in the agent's shell.
+function test(args) {
+  const local = args[0] === "--local";
+  const files = local ? args.slice(1) : args;
+  if (!files.length) die("Usage: test [--local] <test files...>  (runs `vp test run` on them)");
+  const cwd = local ? MAIN : WORKTREE;
+  if (!local && !NodeFS.existsSync(WORKTREE))
+    die(`No upgrade worktree at ${WORKTREE}; run check first, or pass --local.`);
+  const bad = badTestFiles(cwd, files);
+  if (bad) die(`Refusing to run tests: ${bad}.`);
+  const state = requireRun("running");
+  const vp = NodePath.join(cwd, "node_modules/.bin/vp");
+  const env = local ? process.env : worktreeEnv();
+  const r = loggedSandboxed(state, "test", cwd, vp, ["test", "run", ...files], env);
+  const verdict = r.code === 0 ? "pass" : "FAIL";
+  state.notes.push({
+    at: now(),
+    subject: "test",
+    text: `${files.join(" ")}: ${verdict}; log ${r.log}`,
+  });
+  save(state);
+  console.log(`${verdict} (${r.seconds}s) ${r.log}\n${tail(r.log, 25)}`);
+  if (r.code !== 0) process.exit(1);
 }
 
 function rebuild() {
@@ -1609,6 +1655,7 @@ const steps = {
   intent,
   check,
   baseline,
+  test,
   rebuild,
   accept,
   rehearse,
