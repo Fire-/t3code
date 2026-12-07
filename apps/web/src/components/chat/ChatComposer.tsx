@@ -65,6 +65,7 @@ import { formatComposerModelMention } from "@t3tools/client-runtime/composer-mod
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { serializeTaskCitation, type TaskCitation } from "@t3tools/shared/assistantCitations";
 import {
   canFallbackLocalFileToPath,
   type FolderDropTarget,
@@ -189,6 +190,7 @@ import {
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
+import { type TaskCiteStepStatus } from "./TaskCitationChip";
 import {
   ComposerContextActionsContext,
   composerContextRecordsFromDraft,
@@ -197,6 +199,7 @@ import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
   collectInlineContextIds,
   type ComposerContextReference,
+  contextInsertionOffset,
   ensureInlineContextReferences,
   formatInlineContextReference,
   insertInlineContextReference,
@@ -383,6 +386,7 @@ export interface ChatComposerHandle {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  citeTaskItem: (taskCitation: TaskCitation) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -430,6 +434,8 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
+  /** The thread's live to-do list, so task cite chips can dim when their item drifts. */
+  taskCiteSteps?: ReadonlyArray<TaskCiteStepStatus> | null | undefined;
   canOperateThread: boolean;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
@@ -702,6 +708,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onRestoreEditingQueuedAttachment,
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
+    taskCiteSteps,
   } = props;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -925,6 +932,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     openPullRequest: (event: React.MouseEvent<HTMLElement>, url: string) => {
       openPrLink(event, url);
+    },
+    editReviewComment: (comment: ReviewCommentContext, text: string) => {
+      addComposerDraftReviewComment(
+        composerDraftTarget,
+        { ...comment, text },
+        { appendReference: false },
+      );
     },
   };
   const composerContextRecords = composerContextRecordsFromDraft({
@@ -2006,6 +2020,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         sourceAnchor: AssistantCitationSourceAnchor;
         insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
       };
+      taskCitationComment?: {
+        start: number;
+        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
+      };
     },
   ): boolean => {
     if (
@@ -2041,6 +2059,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         citationStart: options.citationComment.start,
         sourceAnchor: options.citationComment.sourceAnchor,
         insertedSpaces: options.citationComment.insertedSpaces,
+      });
+    }
+    if (options?.taskCitationComment) {
+      composerEditorRef.current?.requestTaskCitationComment({
+        previousValue: currentText,
+        value: next.text,
+        citationStart: options.taskCitationComment.start,
+        insertedSpaces: options.taskCitationComment.insertedSpaces,
       });
     }
     promptRef.current = next.text;
@@ -3075,10 +3101,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const insertComposerText = (
     text: string,
-    position: "cursor" | "end",
+    position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
       citationCommentAnchor?: AssistantCitationSourceAnchor;
+      taskCitationComment?: boolean;
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
     },
@@ -3086,7 +3113,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       text.length === 0 ||
       !canInsertComposerText ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
+      ((options?.citationCommentAnchor || options?.taskCitationComment) &&
+        !composerEditorRef.current)
     ) {
       return false;
     }
@@ -3094,7 +3122,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       text = importPastedComposerText(options.clipboardPaste, importContextFragment);
     }
     const prompt = promptRef.current;
-    const cursor = position === "cursor" ? readLiveComposerSelection().start : prompt.length;
+    const cursor =
+      position === "cursor"
+        ? readLiveComposerSelection().start
+        : position === "end"
+          ? prompt.length
+          : Math.max(0, Math.min(prompt.length, position));
     const needsLeadingSpace =
       (options?.ensureLeadingBoundary ?? false) &&
       cursor > 0 &&
@@ -3113,9 +3146,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             },
             focusEditorAfterReplace: false,
           }
-        : options?.focus === false
-          ? { focusEditorAfterReplace: false }
-          : undefined,
+        : options?.taskCitationComment
+          ? {
+              taskCitationComment: {
+                start: cursor + (needsLeadingSpace ? 1 : 0),
+                insertedSpaces: { before: needsLeadingSpace, after: rangeEnd === cursor },
+              },
+              focusEditorAfterReplace: false,
+            }
+          : options?.focus === false
+            ? { focusEditorAfterReplace: false }
+            : undefined,
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -3536,10 +3577,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerPasteStable = useStableCallback(onComposerPaste);
   const insertContextReferencesAtCaret = (
     references: ReadonlyArray<ComposerContextReference>,
-  ): boolean =>
-    insertComposerText(`${references.map(formatInlineContextReference).join(" ")} `, "cursor", {
-      ensureLeadingBoundary: true,
-    });
+  ): boolean => {
+    const selection = composerEditorRef.current?.readSelectionRange();
+    return insertComposerText(
+      `${references.map(formatInlineContextReference).join(" ")} `,
+      selection ? contextInsertionOffset(promptRef.current, selection) : "cursor",
+      { ensureLeadingBoundary: true },
+    );
+  };
   const insertContextReferencesAtCaretStable = useStableCallback(insertContextReferencesAtCaret);
   const setContextInsertionHandler = useComposerDraftStore(
     (store) => store.setContextInsertionHandler,
@@ -3836,12 +3881,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return insertComposerTextAtEndStable(paste.text);
       },
-      citeAssistantText: (citation, sourceAnchor) =>
-        insertComposerTextStable(
+      citeAssistantText: (citation, sourceAnchor) => {
+        // A refused cite must not also remove the cite it would have replaced.
+        if (canInsertComposerText) composerEditorRef.current?.discardYieldedCitation();
+        return insertComposerTextStable(
           formatAssistantCitationForComposer(citation, citation.comment),
           "cursor",
           { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
-        ),
+        );
+      },
+      citeTaskItem: (taskCitation) =>
+        insertComposerTextStable(`${serializeTaskCitation(taskCitation)} `, "cursor", {
+          ensureLeadingBoundary: true,
+          taskCitationComment: true,
+        }),
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (pendingUserInputs.length > 0 || projectSelectionRequired) return false;
@@ -4466,6 +4519,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <ComposerPromptEditor
                     draftKey={composerDraftTargetKey}
                     answeringQuestion={activePendingProgress !== null}
+                    taskCiteSteps={taskCiteSteps}
                     // Switching threads lands focus here, so the label names the thread.
                     ariaLabel={
                       activeThread

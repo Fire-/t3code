@@ -1,4 +1,4 @@
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
@@ -83,7 +83,7 @@ export const MARKDOWN_LINK =
  * the stored text, so most messages store nothing extra.
  */
 export const readableSearchText = (text: string) => {
-  const readable = assistantCitationsToPlainText(text).replace(
+  const readable = citationsToPlainText(text).replace(
     MARKDOWN_LINK,
     (link, _open: string, label: string) => {
       const decoded = label.replace(

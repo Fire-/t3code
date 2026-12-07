@@ -43,6 +43,7 @@ describe("review comment context parsing", () => {
       `\`\`\`\`ts\n${contents}\n\`\`\`\``,
     );
   });
+
   it("quotes the commented lines of a file that breaks lines with a lone CR or CRLF", () => {
     const lines = ["const a = 1;", "const b = 2;", "const c = 3;"];
     for (const lineBreak of ["\r", "\r\n"]) {
@@ -70,6 +71,31 @@ describe("review comment context parsing", () => {
     expect(comment.diff).toBe("-const retries = 1;\n+const retries = 3;");
     expect(buildReviewCommentRenderablePatch(comment)).toBe("");
   });
+
+  it("carries a rendered-text quote on a file comment", () => {
+    const contents = "one\ntwo\nthree\n";
+    const comment = buildFileReviewComment({
+      id: "comment-quoted",
+      filePath: "notes.md",
+      startLine: 2,
+      endLine: 3,
+      text: "",
+      contents,
+      quote: { exact: "two three", prefix: "one ", suffix: " four" },
+    });
+    expect(comment.quote).toEqual({ exact: "two three", prefix: "one ", suffix: " four" });
+    expect(comment.diff).toBe("two\nthree");
+    const withoutQuote = buildFileReviewComment({
+      id: "comment-plain",
+      filePath: "notes.md",
+      startLine: 2,
+      endLine: 3,
+      text: "",
+      contents,
+    });
+    expect(withoutQuote.quote).toBeUndefined();
+  });
+
   it("formats mixed diff-side selections with the mobile review-comment contract", () => {
     const [fileDiff] = parsePatchFiles(
       [

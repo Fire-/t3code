@@ -30,7 +30,7 @@ import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
   type EnvironmentId,
-  type MessageId,
+  MessageId,
   type OrchestrationV2TurnItem,
   type RunAttemptId,
   type ServerProviderSkill,
@@ -90,7 +90,11 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureTapCiteItem,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
+import { useCitationCommentOpen } from "./citationCommentPresence";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -237,6 +241,16 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
   animated: true,
 } as const satisfies MaintainScrollAtEndOptions;
+// A soft keyboard resizes the list as it opens and closes. Re-pinning the end each time moves
+// the text under the reader: up as the keyboard opens, then back down as it closes.
+const TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+  on: { ...TIMELINE_MAINTAIN_SCROLL_AT_END.on, layout: false },
+} as const satisfies MaintainScrollAtEndOptions;
+const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD,
+  animated: true,
+} as const satisfies MaintainScrollAtEndOptions;
 
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
@@ -261,6 +275,8 @@ interface MessagesTimelineProps {
     citation: AssistantCitation,
     sourceAnchor: AssistantCitationSourceAnchor,
   ) => boolean;
+  /** Dock anchor above the composer where the touch Cite chip mounts. */
+  citeChipAnchor?: HTMLElement | null;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -398,6 +414,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   citationRequest = null,
   citationHistory = CITED_HISTORY_LOADING,
   onCiteAssistantText,
+  citeChipAnchor = null,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -505,6 +522,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const citationCommentOpen = useCitationCommentOpen();
+  // The comment box is where a touch reader opens the soft keyboard while reading the thread.
+  const keyboardMayResizeList = coarsePointer && citationCommentOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops an in-flight end-follow scroll before a soft keyboard resize lets its retry jump the list
+  useLayoutEffect(() => {
+    if (keyboardMayResizeList) listRef.current?.cancelScroll();
+  }, [keyboardMayResizeList, listRef]);
+  const [tapCite, setTapCite] = useState<{
+    readonly messageId: MessageId;
+    /** Sending a message ends the mode; a new latest user message shows it was sent. */
+    readonly latestUserMessageId: MessageId | null;
+  } | null>(null);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -530,6 +560,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
     setFullscreenAppRowId(null);
+    setTapCite(null);
     paintedExpandedRunIds = rememberedPosition?.disclosures?.runs ?? new Set();
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
@@ -797,6 +828,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
             ).then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };
+  const latestUserRow = rows.findLast(
+    (row) => row.kind === "message" && row.message.role === "user",
+  );
+  const latestUserMessageId = latestUserRow?.kind === "message" ? latestUserRow.message.id : null;
+  const canTapCite =
+    coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
+  const tapCiteMessageId =
+    !identityChanged &&
+    canTapCite &&
+    tapCite !== null &&
+    tapCite.latestUserMessageId === latestUserMessageId
+      ? tapCite.messageId
+      : null;
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -1364,6 +1408,28 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    tapCiteMessageId,
+    onToggleTapCite: canTapCite
+      ? (messageId) =>
+          setTapCite(tapCiteMessageId === messageId ? null : { messageId, latestUserMessageId })
+      : undefined,
+    onTapCite: (target) => {
+      if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
+      // A long press selects text, which the Cite chip offers instead.
+      if (window.getSelection()?.isCollapsed === false) return;
+      const tapped = captureTapCiteItem(target);
+      const messageId = tapped?.source.dataset.assistantCitationSource;
+      if (!tapped || messageId !== tapCiteMessageId) return;
+      onCiteAssistantText(
+        {
+          version: 1,
+          ...citationThreadRef,
+          messageId: MessageId.make(messageId),
+          ...tapped.selector,
+        },
+        { source: tapped.source, range: tapped.range, viewport: timelineViewportElement },
+      );
+    },
   };
   const compactionAwaitingRow =
     isCompacting &&
@@ -1716,6 +1782,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 threadRef={citationThreadRef}
                 {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
                 {...(readFromHere ? { readFromHere } : {})}
+                anchor={citeChipAnchor}
               />
             ) : null}
             <LegendList<MessagesTimelineRow>
@@ -1743,8 +1810,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 fullscreenAppRowId !== null
                   ? false
                   : isWorking && !syncing && !prefersReducedMotion && settlingListIdentity === null
-                    ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-                    : TIMELINE_MAINTAIN_SCROLL_AT_END
+                    ? keyboardMayResizeList
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+                    : keyboardMayResizeList
+                      ? TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD
+                      : TIMELINE_MAINTAIN_SCROLL_AT_END
               }
               // A restore owns the scroll position until it lands. Anchoring would
               // move it for the previous thread's header as the list swaps threads.
