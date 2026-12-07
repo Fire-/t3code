@@ -2,12 +2,19 @@ import type { ProjectId } from "@t3tools/contracts";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import {
   generateSpreadPinOrderKeys,
+  isLeadingPinTierKey,
   LEADING_ORDER_TIER,
   pinOrderKeyBetween,
 } from "@t3tools/shared/pinOrderKey";
 import type { EnvironmentThreadShell } from "./models.ts";
 
-export { generateSpreadPinOrderKeys, pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
+export {
+  bottomOfLeadingPinTierOrderKey,
+  generateSpreadPinOrderKeys,
+  isLeadingPinTierKey,
+  pinOrderKeyBetween,
+  topOfStandardPinTierOrderKey,
+} from "@t3tools/shared/pinOrderKey";
 
 export interface ThreadSortInput {
   readonly createdAt: string;
@@ -194,8 +201,13 @@ export function planPinnedReorder(input: {
   readonly movedId: string;
   readonly writableIds?: ReadonlySet<string>;
   readonly topKey?: string | null;
+  /** Pinned sections only: a drop at the Home/Waiting tier boundary keeps the
+      dragged row's tier, and rewrites never strip "0" prefixes. The Active
+      section leaves this off — its implied keys use the same prefix for
+      unarranged rows. */
+  readonly preserveLeadingTier?: boolean;
 }): ReadonlyArray<{ readonly id: string; readonly orderKey: string }> {
-  const { orderedIds, keysById, movedId, writableIds, topKey } = input;
+  const { orderedIds, keysById, movedId, writableIds, topKey, preserveLeadingTier } = input;
   const visibleIds = new Set(orderedIds);
   const reservedKeys = new Set(
     [...keysById].flatMap(([id, key]) => (!visibleIds.has(id) && key != null ? [key] : [])),
@@ -215,7 +227,15 @@ export function planPinnedReorder(input: {
     return key;
   };
   if (beforeUsable && afterUsable) {
-    const key = between(beforeKey, afterKey);
+    let key = preserveLeadingTier
+      ? pinReorderKeyBetween({ beforeKey, afterKey, movedKey: keysById.get(movedId) ?? null })
+      : between(beforeKey, afterKey);
+    while (key !== null && reservedKeys.has(key)) {
+      key =
+        preserveLeadingTier === true && isLeadingPinTierKey(key) && !isLeadingPinTierKey(afterKey)
+          ? pinOrderKeyBetween(key, null)
+          : pinOrderKeyBetween(key, afterKey);
+    }
     if (key !== null) return [{ id: movedId, orderKey: key }];
   }
   // Independent environments can give their pins the same key. Split just the smaller
@@ -246,13 +266,96 @@ export function planPinnedReorder(input: {
       if (assignments.length === end - start + 1) return assignments;
     }
   }
-  const keys = generateSpreadPinOrderKeys(orderedIds.length + reservedKeys.size)
-    .filter((key) => !reservedKeys.has(key))
-    .slice(0, orderedIds.length);
+  const keys = tieredPinnedSpreadKeys({
+    orderedIds,
+    keysById,
+    reservedKeys,
+    movedId,
+    ...(preserveLeadingTier === true
+      ? {
+          movedTier: pinnedMovedTier({
+            beforeKey,
+            afterKey,
+            movedKey: keysById.get(movedId) ?? null,
+          }),
+        }
+      : {}),
+  });
   return orderedIds.flatMap((id, index) => {
     const key = keys[index]!;
     return keysById.get(id) === key ? [] : [{ id, orderKey: key }];
   });
+}
+
+/** Key for a moved pinned row between its new neighbors, keeping the row's
+    tier at the Home/Waiting boundary: a drop between the tiers leaves the
+    dragged row's tier alone, while dropping strictly above a Home row
+    promotes and strictly below a Waiting row demotes. */
+export function pinReorderKeyBetween(input: {
+  readonly beforeKey: string | null;
+  readonly afterKey: string | null;
+  readonly movedKey: string | null;
+}): string | null {
+  const { beforeKey, afterKey, movedKey } = input;
+  if (isLeadingPinTierKey(beforeKey) && !isLeadingPinTierKey(afterKey)) {
+    return isLeadingPinTierKey(movedKey)
+      ? pinOrderKeyBetween(beforeKey, null)
+      : pinOrderKeyBetween(null, afterKey);
+  }
+  return pinOrderKeyBetween(beforeKey, afterKey);
+}
+
+/** Tier the fallback rewrite gives a moved row, mirroring the boundary rule
+    of `pinReorderKeyBetween` for neighbor pairs the fast path cannot place. */
+function pinnedMovedTier(input: {
+  readonly beforeKey: string | null;
+  readonly afterKey: string | null;
+  readonly movedKey: string | null;
+}): "leading" | "standard" {
+  const { beforeKey, afterKey, movedKey } = input;
+  if (isLeadingPinTierKey(beforeKey)) {
+    if (isLeadingPinTierKey(afterKey)) return "leading";
+    return isLeadingPinTierKey(movedKey) ? "leading" : "standard";
+  }
+  if (isLeadingPinTierKey(afterKey)) return "leading";
+  if (beforeKey != null) return "standard";
+  return isLeadingPinTierKey(movedKey) ? "leading" : "standard";
+}
+
+/** Spread keys for a full pinned rewrite that keeps top-tier rows in their
+    tier: each tier spreads independently, top-tier keys prefixed with
+    `LEADING_ORDER_TIER`. `movedTier` overrides the moved row's tier; without
+    it every row takes the tier of its own key. */
+export function tieredPinnedSpreadKeys(input: {
+  readonly orderedIds: readonly string[];
+  readonly keysById: ReadonlyMap<string, string | null | undefined>;
+  readonly reservedKeys?: ReadonlySet<string>;
+  readonly movedId?: string;
+  readonly movedTier?: "leading" | "standard";
+}): readonly string[] {
+  const reserved = input.reservedKeys ?? new Set<string>();
+  const tierOf = (id: string): "leading" | "standard" =>
+    input.movedId === id && input.movedTier !== undefined
+      ? input.movedTier
+      : isLeadingPinTierKey(input.keysById.get(id) ?? null)
+        ? "leading"
+        : "standard";
+  const tiers = input.orderedIds.map(tierOf);
+  const leadingCount = tiers.filter((tier) => tier === "leading").length;
+  const reservedLeading = [...reserved].filter(isLeadingPinTierKey);
+  const spread = (count: number, reservedInTier: number) =>
+    generateSpreadPinOrderKeys(count + reservedInTier)
+      .filter((key) => !reserved.has(key))
+      .slice(0, count);
+  const leading = spread(leadingCount, reservedLeading.length).map(
+    (key) => `${LEADING_ORDER_TIER}${key}`,
+  );
+  const standard = spread(tiers.length - leadingCount, reserved.size - reservedLeading.length);
+  let leadingIndex = 0;
+  let standardIndex = 0;
+  return tiers.map((tier) =>
+    tier === "leading" ? leading[leadingIndex++]! : standard[standardIndex++]!,
+  );
 }
 
 export function sortPinnedThreadsByOrderKey<

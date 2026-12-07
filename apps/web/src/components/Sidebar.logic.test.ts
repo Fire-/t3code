@@ -18,6 +18,7 @@ import {
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
   pinOrderKeyBetween,
+  pinTierDividerIndex,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
   resolveSidebarDropTarget,
@@ -374,6 +375,81 @@ describe("pinOrderKeyBetween", () => {
       if (i % 2 === 0) low = key;
       else high = key;
     }
+  });
+});
+
+describe("planSidebarThreadDrop keeps pin tiers", () => {
+  const dropPinned = (movedId: string, targetOrder: string[], keys: [string, string | null][]) =>
+    planSidebarThreadDrop({
+      activeKey: movedId,
+      activeSection: "pinned",
+      target: { section: "pinned", pinnedOrder: targetOrder, activeOrder: [] },
+      pinnedOrder: keys.map(([id]) => id),
+      pinnedKeysById: new Map(keys),
+      activeOrder: [],
+      activeKeysById: new Map(keys),
+      reorderableKeys: new Set(keys.map(([id]) => id)),
+    });
+
+  it("keeps a waiting thread waiting when dropped at the tier boundary", () => {
+    const plan = dropPinned(
+      "late",
+      ["home", "late", "top"],
+      [
+        ["home", "0t"],
+        ["top", "g"],
+        ["late", "t"],
+      ],
+    );
+    expect(plan).toMatchObject({
+      kind: "reorder-pinned",
+      assignments: [{ id: "late", orderKey: pinOrderKeyBetween(null, "g") }],
+    });
+  });
+
+  it("keeps a top-tier thread top-tier when dropped at the tier boundary", () => {
+    const plan = dropPinned(
+      "h1",
+      ["h2", "h1", "w"],
+      [
+        ["h1", "0b"],
+        ["h2", "0g"],
+        ["w", "g"],
+      ],
+    );
+    expect(plan).toMatchObject({
+      kind: "reorder-pinned",
+      assignments: [{ id: "h1", orderKey: pinOrderKeyBetween("0g", null) }],
+    });
+  });
+
+  it("promotes a waiting thread dragged strictly above a top-tier thread", () => {
+    const plan = dropPinned(
+      "late",
+      ["late", "home", "top"],
+      [
+        ["home", "0t"],
+        ["top", "g"],
+        ["late", "t"],
+      ],
+    );
+    const key = plan.kind === "reorder-pinned" ? plan.assignments[0]!.orderKey : null;
+    expect(key).not.toBeNull();
+    expect(key! > "0t").toBe(false);
+  });
+});
+
+describe("pinTierDividerIndex", () => {
+  it("sits before the first standard pin when both tiers exist", () => {
+    expect(
+      pinTierDividerIndex([{ pinOrderKey: "0t" }, { pinOrderKey: "g" }, { pinOrderKey: null }]),
+    ).toBe(1);
+  });
+
+  it("is null unless both tiers have pins", () => {
+    expect(pinTierDividerIndex([{ pinOrderKey: "g" }, { pinOrderKey: null }])).toBeNull();
+    expect(pinTierDividerIndex([{ pinOrderKey: "0t" }, { pinOrderKey: "0g" }])).toBeNull();
+    expect(pinTierDividerIndex([])).toBeNull();
   });
 });
 

@@ -16,7 +16,7 @@ import {
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
+import { pinOrderKeyBetween, planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
@@ -429,6 +429,47 @@ describe("buildThreadListV2Items", () => {
     expect(layout.settledShelfHeaderIndex).toBe(1);
   });
 
+  it("marks the boundary between top-tier and standard pinned threads", () => {
+    const { items } = buildThreadListV2Items({
+      threads: [
+        makeThread({ id: ThreadId.make("home"), title: "home", pinnedAt: NOW, pinOrderKey: "0t" }),
+        makeThread({
+          id: ThreadId.make("waiting"),
+          title: "waiting",
+          pinnedAt: NOW,
+          pinOrderKey: "g",
+        }),
+        makeThread({ id: ThreadId.make("late"), title: "late", pinnedAt: NOW, pinOrderKey: "t" }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(items.map((item) => [item.thread.id, item.pinTierDivider])).toEqual([
+      ["home", false],
+      ["waiting", true],
+      ["late", false],
+    ]);
+  });
+
+  it("omits the pin tier marker unless both tiers have pinned threads", () => {
+    const { items } = buildThreadListV2Items({
+      threads: [
+        makeThread({
+          id: ThreadId.make("waiting"),
+          title: "waiting",
+          pinnedAt: NOW,
+          pinOrderKey: "g",
+        }),
+        makeThread({ id: ThreadId.make("late"), title: "late", pinnedAt: NOW, pinOrderKey: "t" }),
+      ],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+    });
+    expect(items.every((item) => item.pinTierDivider !== true)).toBe(true);
+  });
+
   it("keeps settled threads in the tail and filters by search query", () => {
     const { items } = buildThreadListV2Items({
       threads: [
@@ -715,6 +756,21 @@ describe("buildThreadListV2ListItems", () => {
 });
 
 describe("pending mobile thread moves", () => {
+  const oldEnvironment = EnvironmentId.make("older-server");
+
+  function rows(section: "active" | "pinned", keys: readonly (string | null)[]) {
+    return keys.map((key, index) =>
+      makeThread({
+        id: ThreadId.make(`move-${index}`),
+        title: `Move ${index}`,
+        environmentId: index === 1 ? oldEnvironment : environmentId,
+        activeOrderKey: section === "active" ? key : null,
+        pinOrderKey: section === "pinned" ? key : null,
+        pinnedAt: section === "pinned" ? NOW : null,
+      }),
+    );
+  }
+
   function fixture(section: "active" | "pinned" = "active") {
     const rows = ["a", "b", "c"].map((id, index) =>
       makeThread({
@@ -802,6 +858,36 @@ describe("pending mobile thread moves", () => {
       index === 0 ? { ...row, settledOverride: "settled" as const } : row,
     );
     expect(layout(settled, pending)).toEqual(layout(settled, null));
+  });
+
+  it("keeps a waiting pin waiting when dropped at the tier boundary", () => {
+    const ordered = rows("pinned", ["0t", "g", "t"]);
+    const plan = createThreadMovePlanner({
+      ordered,
+      section: "pinned",
+      reorderableEnvironmentIds: new Set([environmentId, oldEnvironment]),
+    });
+    const assignments = plan(`${environmentId}:move-2`, {
+      targetId: `${environmentId}:move-0`,
+      placement: "after",
+    });
+    expect(assignments).toHaveLength(1);
+    expect(assignments![0]!.orderKey).toBe(pinOrderKeyBetween(null, "g"));
+  });
+
+  it("keeps a top-tier pin top-tier when dropped at the tier boundary", () => {
+    const ordered = rows("pinned", ["0g", "0b", "m"]);
+    const plan = createThreadMovePlanner({
+      ordered,
+      section: "pinned",
+      reorderableEnvironmentIds: new Set([environmentId, oldEnvironment]),
+    });
+    const assignments = plan(`${environmentId}:move-0`, {
+      targetId: `${oldEnvironment}:move-1`,
+      placement: "after",
+    });
+    expect(assignments).toHaveLength(1);
+    expect(assignments![0]!.orderKey).toBe(pinOrderKeyBetween("0b", null));
   });
 });
 
