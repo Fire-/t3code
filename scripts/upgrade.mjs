@@ -293,6 +293,25 @@ function daemonStatus() {
 
 const localTime = (iso) => new Date(iso).toLocaleString("sv-SE").slice(0, 16);
 
+// Droid background commands (Execute with fireAndForget) are invisible to the SQL
+// probe, yet a restart would kill them; scripts/t3-busy-bg.sh sees them via their
+// droid-bg-*.out stdout files, scoped to the live server's process tree.
+function backgroundCommands() {
+  const pid = exec("lsof", [`-tiTCP:${LIVE_PORT}`, "-sTCP:LISTEN"]).out.split("\n")[0];
+  if (!pid) return []; // no live server, nothing to protect
+  const r = exec("bash", [NodePath.join(import.meta.dirname, "t3-busy-bg.sh"), pid]);
+  if (r.code !== 0) return [`(background command probe failed: ${r.err.slice(0, 160)})`];
+  return r.out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [bgPid, age, cwd] = line.split(/\s+/);
+      const minutes = Number(age);
+      const shown = Number.isFinite(minutes) ? `${Math.round(minutes / 60)}m` : "?";
+      return `droid background command PID ${bgPid}, running ${shown}, in ${cwd}`;
+    });
+}
+
 // The threads that keep the daemon from restarting T3, by the daemon's own `busy` rules.
 // A thread waiting on a question stays busy until someone answers it, however long that takes.
 function busyThreads() {
@@ -311,7 +330,7 @@ GROUP BY b.thread_id;`;
     input: `${sql.slice(start, end)}\n${perThread}`,
   });
   if (r.code !== 0) return [`(busy probe failed: ${r.err.slice(0, 160)})`];
-  return (r.out ? JSON.parse(r.out) : []).map((t) => {
+  const threads = (r.out ? JSON.parse(r.out) : []).map((t) => {
     const title = t.title.replace(/\s+/g, " ");
     const shown = title.length > 60 ? `${title.slice(0, 57)}...` : title;
     const question = t.questionSince
@@ -319,6 +338,7 @@ GROUP BY b.thread_id;`;
       : "";
     return `"${shown}" (${t.id}): ${t.reasons}${question}`;
   });
+  return [...threads, ...backgroundCommands()];
 }
 
 // Runs from apps/server, where these imports resolve, with the database path as its argument.

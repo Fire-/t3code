@@ -44,6 +44,7 @@ HEALTH_URL="http://127.0.0.1:$PORT/"
 BACKGROUND_WORK_URL="http://127.0.0.1:$PORT/api/daemon/background-work"
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 BUSY_SQL_V2="$(dirname "$SELF")/t3-busy-v2.sql"
+BUSY_BG="$(dirname "$SELF")/t3-busy-bg.sh"
 
 # Tuning
 CRASH_BACKOFF=3
@@ -169,6 +170,20 @@ is_idle() {
 		fi
 		if [[ -n "$busy" ]]; then
 			busy_reason="threads busy ($busy)"
+			return 1
+		fi
+		# Droid background commands (Execute with fireAndForget) hold fds on
+		# droid-bg-*.out without a thread session; a restart would kill them.
+		local bg
+		if ! bg=$("$BUSY_BG" "$server_pid" 2>&1); then
+			busy_reason="background command probe failed: ${bg:0:160}"
+			return 1
+		fi
+		if [[ -n "$bg" ]]; then
+			local count
+			local shown="${bg:0:160}"
+			count=$(wc -l <<<"$bg" | tr -d ' ')
+			busy_reason="${count} droid background command(s) running (${shown//$'\n'/; })"
 			return 1
 		fi
 		return 0
