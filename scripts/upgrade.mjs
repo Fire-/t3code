@@ -17,6 +17,7 @@ import {
   restoreDroid,
   updateDroid,
 } from "./upgrade-droid.mjs";
+import { afterMet, splitAfter, waitsOn } from "./upgrade-inbox.mjs";
 import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
 
 const HOME = NodeOS.homedir();
@@ -510,7 +511,11 @@ async function preflight(args) {
   const overlays = listOverlays();
   const behind = overlays.filter((b) => !isAncestor("origin/main", b));
   const inbox = readInbox();
-  if (!behind.length && isAncestor("origin/main", "local") && !inbox.requests.length) {
+  // Requests that wait for upstream stay in the inbox untouched for a later run.
+  const taken = [];
+  const kept = [];
+  for (const r of inbox.requests) (r.after && !afterMet(MAIN, r.after) ? kept : taken).push(r);
+  if (!behind.length && isAncestor("origin/main", "local") && !taken.length) {
     console.log(
       `Up to date: every overlay and local contain origin/main (${short(rev("origin/main"))}).`,
     );
@@ -537,7 +542,7 @@ async function preflight(args) {
     deployedBefore: readJson(NodePath.join(RUNTIME, "dist/current/build-info.json")),
     daemon: { running: daemon.running, listening: daemon.listening },
     overlays: Object.fromEntries(overlays.map((b) => [b, { status: "pending" }])),
-    requests: inbox.requests.map((r) => ({ ...r, status: "open" })),
+    requests: taken.map((r) => ({ ...r, status: "open" })),
     steps: {},
     notes: [],
   };
@@ -551,9 +556,9 @@ async function preflight(args) {
   }
   save(state);
   NodeFS.writeFileSync(currentFile, `${id}\n`);
-  writeInbox({ ...inbox, requests: [] });
+  writeInbox({ ...inbox, requests: kept });
   record(state, "preflight", "ok", {
-    note: `${state.upstream.commits} upstream commits; ${behind.length}/${overlays.length} overlays behind; ${state.requests.length} requests; daemon ${daemon.running ? "running" : "NOT running"}`,
+    note: `${state.upstream.commits} upstream commits; ${behind.length}/${overlays.length} overlays behind; ${state.requests.length} requests${kept.length ? ` (${kept.length} waiting for upstream)` : ""}; daemon ${daemon.running ? "running" : "NOT running"}`,
   });
   pruneOldRuns(id);
   console.log(
@@ -562,6 +567,10 @@ async function preflight(args) {
   if (state.requests.length)
     console.log(
       `Requests for this run (close each with done or decline):\n${state.requests.map((r) => `- #${r.id}: ${r.text}`).join("\n")}`,
+    );
+  if (kept.length)
+    console.log(
+      `Waiting for upstream, still in the inbox (ask lists them):\n${kept.map((r) => `- #${r.id} ${waitsOn(r.after)}`).join("\n")}`,
     );
   if (!daemon.running || !daemon.listening)
     console.log(`WARNING: daemon not healthy:\n${daemon.text}`);
@@ -1545,15 +1554,22 @@ function abandon(rest) {
 
 function ask(args) {
   const inbox = readInbox();
-  const text = noteText(args, { bareWords: true });
+  const { args: rest, after } = splitAfter(args);
+  const text = noteText(rest, { bareWords: true });
+  if (after !== null && !after)
+    die('Usage: ask "<text>" --after "<upstream text>" (or --note-file <path>)');
   if (!text) {
     if (!inbox.requests.length) return console.log("The inbox is empty.");
-    for (const r of inbox.requests) console.log(`#${r.id} (${r.at}): ${r.text}`);
+    for (const r of inbox.requests)
+      console.log(`#${r.id} (${r.after ? waitsOn(r.after) : r.at}): ${r.text}`);
     return;
   }
   const request = { id: inbox.next, at: now(), text };
+  if (after !== null) request.after = after;
   writeInbox({ next: inbox.next + 1, requests: [...inbox.requests, request] });
-  console.log(`Request #${request.id} waits for the next run.`);
+  console.log(
+    `Request #${request.id} waits for the next run${after !== null ? " (and for upstream)" : ""}.`,
+  );
 }
 
 function unask([id]) {
@@ -1645,7 +1661,9 @@ function status() {
   const { requests } = readInbox();
   if (requests.length)
     console.log(
-      `Inbox for the next run:\n${requests.map((r) => `- #${r.id}: ${r.text}`).join("\n")}`,
+      `Inbox for the next run:\n${requests
+        .map((r) => `- #${r.id}${r.after ? ` (${waitsOn(r.after)})` : ""}: ${r.text}`)
+        .join("\n")}`,
     );
 }
 

@@ -83,7 +83,7 @@ That check cannot see a method that changed what it does. If Droid threads in T3
 
 ## Requests
 
-fire, or an agent on fire's behalf, leaves work for the next run without waking this thread: `ask "<text>"` (or `--note-file <path>`) puts a request in `~/.t3/code/upgrades/inbox.json`. `ask` alone lists the inbox, and `unask <id>` takes one back out. The next `preflight` takes every waiting request into its run, even on a day upstream has nothing new; requests asked during a run wait for the next one.
+fire, or an agent on fire's behalf, leaves work for the next run without waking this thread: `ask "<text>"` (or `--note-file <path>`) puts a request in `~/.t3/code/upgrades/inbox.json`. `ask` alone lists the inbox, and `unask <id>` takes one back out. A request can wait for a given upstream change: `ask --after "(#50276)" "<text>"` stores the text, and `preflight` takes the request only once a commit whose message contains it is on origin/main, leaving the rest in the inbox for a later run. The next `preflight` takes every waiting request into its run, even on a day upstream has nothing new; requests asked during a run wait for the next one.
 
 Handle each request after `plan`, by the same rules as the rest of the run: anything you are unsure about, block and escalate. Close each one with `done <id> --note "<what you did>"` or `decline <id> --note "<why not>"`; `publish` refuses while one is open. If upstream had no commits and no request changed an overlay, there is nothing to build: once every request is closed, `abandon "only requests; nothing to build"`.
 
