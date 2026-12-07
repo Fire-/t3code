@@ -51,6 +51,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
+import { withInitialIdentity } from "../../threadIdentityMcp.ts";
 import { ProjectToolkit } from "./tools.ts";
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
@@ -541,6 +542,16 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             }
             return unavailable();
           }),
+          (launch) =>
+            withInitialIdentity(
+              threadId,
+              replaying ? undefined : input.identity,
+              context.threads.getThreadShell(threadId).pipe(
+                Effect.map((shell) => shell !== null),
+                Effect.mapError(unavailable),
+              ),
+              launch,
+            ),
         );
         const thread = result.projection.thread;
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
