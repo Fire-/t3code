@@ -327,6 +327,12 @@ function WebSearchResultLink(props: {
   );
 }
 
+// Scripts, file contents, and other large arguments get a height-capped block of their own
+// instead of growing the inspector without bound after their key.
+function isBlockToolArg(value: string): boolean {
+  return value.length > 300 || value.includes("\n");
+}
+
 function ToolCallBody(
   props: ToolOutputState & {
     readonly command?: string;
@@ -352,6 +358,8 @@ function ToolCallBody(
                 <span className="text-muted-foreground">{key} </span>
                 {language ? (
                   <StructuredValue value={text} language={language} inline={inlineJson} />
+                ) : isBlockToolArg(text) ? (
+                  <StructuredValue value={text} />
                 ) : (
                   text
                 )}
