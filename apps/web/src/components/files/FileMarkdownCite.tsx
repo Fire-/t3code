@@ -11,18 +11,40 @@ import { createPortal } from "react-dom";
 
 import { useComposerDraftStore, type DraftId } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import {
-  isSelectionRectVisible,
-  observeSelectionActions,
-  resolveSelectionActionPosition,
-  type SelectionActionPoint,
-} from "~/lib/selectionActions";
+import { isSelectionRectVisible, observeSelectionActions } from "~/lib/selectionActions";
 import { buildFileReviewComment, type ReviewCommentContext } from "~/reviewCommentContext";
 import { cn } from "~/lib/utils";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
 import { Button } from "../ui/button";
 import { captureFileCiteSelection, type FileCiteSelection } from "./fileMarkdownCiteSelection";
 import { formatFileCommentRange, nextFileCommentId } from "./fileCommentAnnotations";
+
+// Upstream replaced the shared point model with measured toolbar placement when the timeline
+// toolbar moved, and stopped tracking a pointer; this surface still anchors a chip and a form at
+// a point, so it keeps the clamp it needs: just past the selection, inside the preview.
+type SelectionActionPoint = { x: number; y: number };
+
+function resolveSelectionActionPosition(options: {
+  bounds: { left: number; top: number; width: number; height: number };
+  selectionRect: { right: number; bottom: number } | null;
+  viewport: { width: number; height: number };
+}): SelectionActionPoint {
+  const { bounds, selectionRect, viewport } = options;
+  const preferred = {
+    x: selectionRect?.right ?? bounds.left + bounds.width - 140,
+    y: selectionRect ? selectionRect.bottom + 4 : bounds.top + 12,
+  };
+  return {
+    x: Math.max(
+      8,
+      Math.min(Math.max(bounds.left, preferred.x), bounds.left + bounds.width, viewport.width - 8),
+    ),
+    y: Math.max(
+      8,
+      Math.min(Math.max(bounds.top, preferred.y), bounds.top + bounds.height, viewport.height - 8),
+    ),
+  };
+}
 
 type CiteOffer = FileCiteSelection & {
   /** Null for a touch offer, which shows as the docked chip. */
@@ -89,7 +111,7 @@ export function FileMarkdownCite(props: {
     setComment(null);
   });
 
-  const update = useStableCallback((pointer: SelectionActionPoint | null, touch: boolean) => {
+  const update = useStableCallback((touch: boolean) => {
     const viewport = props.viewport;
     const content = props.content;
     if (!viewport || !content) return;
@@ -117,7 +139,6 @@ export function FileMarkdownCite(props: {
         : resolveSelectionActionPosition({
             bounds: viewport.getBoundingClientRect(),
             selectionRect: rects.item(rects.length - 1) ?? captured.range.getBoundingClientRect(),
-            pointer,
             viewport: { width: window.innerWidth, height: window.innerHeight },
           }),
     });

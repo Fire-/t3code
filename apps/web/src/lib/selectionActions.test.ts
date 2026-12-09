@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { observeSelectionActions, resolveSelectionActionPosition } from "./selectionActions";
+import { observeSelectionActions } from "./selectionActions";
 
 /**
  * Node has no DOM, so the observer runs against a hand-rolled tree: listeners are
@@ -117,7 +117,7 @@ describe("observeSelectionActions", () => {
     expect(fixture.onSelection).not.toHaveBeenCalled();
     vi.advanceTimersByTime(850);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenCalledWith(null, true);
+    expect(fixture.onSelection).toHaveBeenCalledWith(true);
   });
 
   it("keeps re-offering a touch selection while its handles drag it", () => {
@@ -136,7 +136,7 @@ describe("observeSelectionActions", () => {
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
     expect(fixture.onSelection).toHaveBeenCalledTimes(2);
-    expect(fixture.onSelection).toHaveBeenLastCalledWith(null, true);
+    expect(fixture.onSelection).toHaveBeenLastCalledWith(true);
   });
 
   it("offers nothing for a touch tap that selects nothing", () => {
@@ -189,7 +189,7 @@ describe("observeSelectionActions", () => {
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
     expect(fixture.onSelection).toHaveBeenCalledTimes(2);
-    expect(fixture.onSelection).toHaveBeenLastCalledWith(null, true);
+    expect(fixture.onSelection).toHaveBeenLastCalledWith(true);
   });
 
   it("keeps a touch selection pending when its tap lands on the action element", () => {
@@ -220,7 +220,7 @@ describe("observeSelectionActions", () => {
     fixture.viewEvent({ type: "resize" });
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenCalledWith(null, true);
+    expect(fixture.onSelection).toHaveBeenCalledWith(true);
   });
 
   it("keeps a touch offer through a resize", () => {
@@ -271,7 +271,7 @@ describe("observeSelectionActions", () => {
     fixture.elementEvent({ type: "mouseup", detail: 1, clientX: 30, clientY: 20 });
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenCalledWith({ x: 30, y: 20 }, false);
+    expect(fixture.onSelection).toHaveBeenCalledWith(false);
   });
 
   it("still dismisses a mouse offer on scroll and re-offers once it settles", () => {
@@ -280,12 +280,12 @@ describe("observeSelectionActions", () => {
     fixture.elementEvent({ type: "mouseup", detail: 1, clientX: 30, clientY: 20 });
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenCalledWith({ x: 30, y: 20 }, false);
+    expect(fixture.onSelection).toHaveBeenCalledWith(false);
     fixture.elementEvent({ type: "scroll" });
     expect(fixture.onDismiss).toHaveBeenCalledWith("cancel");
     vi.advanceTimersByTime(150);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenLastCalledWith(null, false);
+    expect(fixture.onSelection).toHaveBeenLastCalledWith(false);
   });
 
   it("treats a pen long-press like touch", () => {
@@ -296,23 +296,6 @@ describe("observeSelectionActions", () => {
     fixture.actions.selectionChanged();
     vi.advanceTimersByTime(1000);
     fixture.runScheduledFrames();
-    expect(fixture.onSelection).toHaveBeenCalledWith(null, true);
-  });
-});
-
-describe("resolveSelectionActionPosition", () => {
-  const bounds = { left: 0, top: 0, width: 800, height: 600 };
-  const selectionRect = { right: 400, bottom: 300 };
-  const viewport = { width: 800, height: 600 };
-
-  it("still follows the pointer by default", () => {
-    expect(
-      resolveSelectionActionPosition({
-        bounds,
-        selectionRect,
-        pointer: { x: 380, y: 280 },
-        viewport,
-      }),
-    ).toEqual({ x: 380, y: 280 });
+    expect(fixture.onSelection).toHaveBeenCalledWith(true);
   });
 });

@@ -66,7 +66,9 @@ export function AssistantCitationCommentEditor({
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const [comment, setComment] = useState(citation?.comment ?? initialComment ?? "");
+  // A cite-less editor has no citation to compare against, so the draft it started with is the baseline.
+  const originalComment = citation?.comment ?? initialComment ?? "";
+  const [comment, setComment] = useState(originalComment);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -103,7 +105,7 @@ export function AssistantCitationCommentEditor({
     return () => onVoiceSetupOpenChange?.(false);
   }, [onVoiceSetupOpenChange, setupOpen]);
   const confirmDiscard = () => {
-    if (!assistantCitationCommentChanged(comment, citation.comment)) return false;
+    if (!assistantCitationCommentChanged(comment, originalComment)) return false;
     flushSync(() => setConfirmingDiscard(true));
     keepEditingRef.current?.focus();
     return true;
