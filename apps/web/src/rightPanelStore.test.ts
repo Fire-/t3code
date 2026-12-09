@@ -14,7 +14,6 @@ import {
   selectActiveRightPanelSurface,
   selectThreadPanelOpen,
   selectThreadRightPanelState,
-  selectThreadPanelOpen,
   useRightPanelStore,
 } from "./rightPanelStore";
 
