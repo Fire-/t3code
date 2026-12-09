@@ -3,6 +3,8 @@ import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
+import { annotateTaskCitationsForSend } from "@t3tools/shared/assistantCitations";
+import type { ThreadTodoListPresentation } from "@t3tools/client-runtime/state/thread-execution";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -315,6 +317,8 @@ interface ComposerSendInput {
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
+  /** The thread's live to-do list, for the send-time stale notes on task cites. */
+  readonly todoList: ThreadTodoListPresentation | null;
 }
 
 /**
@@ -881,13 +885,19 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    // The queued edit saved the draft as typed. What goes out records how each task cite's
+    // snapshot drifted from the live list, which only the client knows at send time.
+    const promptForProvider = annotateTaskCitationsForSend(
+      promptForSend,
+      input.todoList?.steps ?? null,
+    );
     const {
       trimmedPrompt: trimmed,
       sendableTerminalContexts: sendableComposerTerminalContexts,
       expiredTerminalContextCount,
       hasSendableContent,
     } = deriveComposerSendState({
-      prompt: promptForSend,
+      prompt: promptForProvider,
       imageCount: composerImages.length + composerFiles.length,
       terminalContexts: composerTerminalContexts,
       elementContextCount:
@@ -1008,7 +1018,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: promptForProvider,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,

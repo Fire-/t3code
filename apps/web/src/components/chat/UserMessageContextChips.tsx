@@ -40,6 +40,7 @@ import {
   pullRequestContextDisplayState,
   pullRequestContextKindLabel,
   reviewCommentContextLabel,
+  reviewCommentQuoteAccessibleName,
 } from "~/lib/composerContextRecords";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
@@ -497,11 +498,13 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
           <UserMessageContextPopover
             copyMarkdown={context.copyMarkdown}
             accessibleLabel={
-              record.pullRequest
-                ? context.m(
-                    msg`${{ kind: kindLabel }}, ${{ label }}, ${{ title: record.pullRequest.title }}`,
+              record.quote !== undefined
+                ? reviewCommentQuoteAccessibleName(record, context.m)
+                : context.m(
+                    record.pullRequest
+                      ? msg`${{ kind: kindLabel }}, ${{ label }}, ${{ title: record.pullRequest.title }}`
+                      : msg`${{ kind: kindLabel }}, ${{ label }}`,
                   )
-                : context.m(msg`${{ kind: kindLabel }}, ${{ label }}`)
             }
             kind={isPullRequest ? PULL_REQUEST_CHIP_KINDS[pullRequestState] : "review-comment"}
             icon={isPullRequest ? <PullRequestGlyph.pullRequest /> : <MessageCircleIcon />}
