@@ -5,9 +5,11 @@ import type { EnvironmentThreadShell } from "./models.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
 import {
   activeSortKeys,
-  generateSpreadPinOrderKeys,
+  isLeadingPinTierKey,
   pinOrderKeyBetween,
+  pinReorderKeyBetween,
   planPinnedReorder,
+  tieredPinnedSpreadKeys,
 } from "./threadSort.ts";
 
 export type ThreadMoveDestination =
@@ -173,7 +175,12 @@ export function createThreadMovePlanner(input: {
     if (step === null) return null;
     const nextIds = threadOrderAfterMove(orderedIds, step.movedId, step.destination);
     if (nextIds === null) return null;
-    const assignments = planPinnedReorder({ orderedIds: nextIds, keysById, movedId: step.movedId });
+    const assignments = planPinnedReorder({
+      orderedIds: nextIds,
+      keysById,
+      movedId: step.movedId,
+      preserveLeadingTier: input.section === "pinned",
+    });
     return assignments === null ||
       assignments.length === 0 ||
       assignments.some((assignment) => !writableIds.has(assignment.id))
@@ -225,18 +232,28 @@ export function computeThreadMoveAvailability(input: {
   });
   // Swaps affect at most two positions; precomputed totals allow constant-size availability checks.
   const midpoints = new Map<string, string | null>();
-  const fastPathKey = (beforeKey: string | null, afterKey: string | null): string | null => {
-    const memoKey = `${beforeKey ?? ""}\u0000${afterKey ?? ""}`;
+  const tiered = input.section === "pinned";
+  const fastPathKey = (
+    beforeKey: string | null,
+    afterKey: string | null,
+    movedKey: string | null,
+  ): string | null => {
+    const memoKey = `${beforeKey ?? ""}\u0000${afterKey ?? ""}\u0000${movedKey ?? ""}`;
     const cached = midpoints.get(memoKey);
     if (cached !== undefined) return cached;
-    let key = pinOrderKeyBetween(beforeKey, afterKey);
-    while (key !== null && reservedKeys.has(key)) key = pinOrderKeyBetween(key, afterKey);
+    let key = tiered
+      ? pinReorderKeyBetween({ beforeKey, afterKey, movedKey })
+      : pinOrderKeyBetween(beforeKey, afterKey);
+    while (key !== null && reservedKeys.has(key)) {
+      key =
+        tiered && isLeadingPinTierKey(key) && !isLeadingPinTierKey(afterKey)
+          ? pinOrderKeyBetween(key, null)
+          : pinOrderKeyBetween(key, afterKey);
+    }
     midpoints.set(memoKey, key);
     return key;
   };
-  const spreadKeys = generateSpreadPinOrderKeys(orderedIds.length + reservedKeys.size)
-    .filter((key) => !reservedKeys.has(key))
-    .slice(0, orderedIds.length);
+  const spreadKeys = tieredPinnedSpreadKeys({ orderedIds, keysById, reservedKeys });
   const currentKeys = orderedIds.map((id) => keysById.get(id) ?? null);
   const writableRow = orderedIds.map((id) => writableIds.has(id));
   let baselineWrites = 0;
@@ -296,7 +313,7 @@ export function computeThreadMoveAvailability(input: {
       const beforeKey = beforeId === null ? null : (keysById.get(beforeId) ?? null);
       const afterKey = afterId === null ? null : (keysById.get(afterId) ?? null);
       if ((beforeId === null || beforeKey != null) && (afterId === null || afterKey != null)) {
-        const key = fastPathKey(beforeKey, afterKey);
+        const key = fastPathKey(beforeKey, afterKey, keysById.get(movedId) ?? null);
         if (key !== null) return true;
       }
       return rewriteViable(Math.min(index, shifted));
