@@ -1019,8 +1019,8 @@ describe("rendered Markdown cite", () => {
 
   /** The list that holds the rendered pieces; it is the element that scrolls. */
   function markdownScroller(container: Element): HTMLElement {
-    return container.querySelector("[data-file-cite-dock]")!.parentElement!.firstElementChild!
-      .firstElementChild as HTMLElement;
+    const panel = container.querySelector("[data-file-cite-dock]")!.parentElement!;
+    return panel.querySelector("[data-markdown-list-root]")!.firstElementChild as HTMLElement;
   }
 
   /** A mouse drag from the start of one element to a character in another. */

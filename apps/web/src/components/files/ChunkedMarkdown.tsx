@@ -358,6 +358,7 @@ export function ChunkedMarkdown(props: {
   const list = (
     <div
       ref={setRoot}
+      data-markdown-list-root="true"
       // Clicking the text focuses the preview, so Select All stays inside it.
       tabIndex={-1}
       className="flex min-h-0 flex-1 flex-col outline-none"
