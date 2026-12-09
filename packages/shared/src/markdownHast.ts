@@ -241,6 +241,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "file",
       "sandbox",
       "t3-citation",
+      "t3-task-cite",
       "t3-context",
       THREAD_LINK_PROTOCOL,
       // Scheme only: the renderer's URL transform checks the rest of the link shape.

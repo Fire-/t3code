@@ -1,7 +1,4 @@
-import {
-  assistantCitationsToPlainText,
-  splitsSurrogatePair,
-} from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText, splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -134,7 +131,7 @@ export function resolveTimelineMinimapPreview(
         userText: markdownMinimapPreview(
           item.userText === null
             ? null
-            : assistantCitationsToPlainText(
+            : citationsToPlainText(
                 replaceComposerContextReferences(item.userText, (reference) => reference.label),
               ),
           // As the bubble reads it: a single `~` stays text.
