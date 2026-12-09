@@ -11,6 +11,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { keepsBefore } from "./upgrade-ancestry.mjs";
+import { onlyArtifactsDirty, restoreBuildArtifacts } from "./upgrade-artifacts.mjs";
 import {
   adapterMethods,
   describeDroid,
@@ -503,6 +504,9 @@ async function preflight(args) {
   }
 
   const problems = [];
+  const restoredArtifacts = restoreBuildArtifacts(MAIN);
+  if (restoredArtifacts.length)
+    console.log(`restored build artifacts: ${restoredArtifacts.join(", ")}`);
   if (dirty(MAIN)) problems.push(`main checkout has uncommitted changes:\n${dirty(MAIN)}`);
   if (NodeFS.existsSync(NodePath.join(MAIN, ".git/MERGE_HEAD")))
     problems.push("main checkout is mid-merge");
@@ -575,6 +579,12 @@ async function preflight(args) {
       text: `previous run ${prev.id} ended ${prev.status}`,
     });
   }
+  if (restoredArtifacts.length)
+    state.notes.push({
+      at: now(),
+      subject: "preflight",
+      text: `restored build artifacts: ${restoredArtifacts.join(", ")}`,
+    });
   save(state);
   NodeFS.writeFileSync(currentFile, `${id}\n`);
   writeInbox({ ...inbox, requests: kept });
@@ -1024,6 +1034,16 @@ function rebuild() {
   if (behind.length) die(`Overlays still behind origin/main: ${behind.join(", ")}`);
   requireSteps(state, "intent");
 
+  const restored = restoreBuildArtifacts(MAIN);
+  if (restored.length) {
+    state.notes.push({
+      at: now(),
+      subject: "rebuild",
+      text: `restored build artifacts: ${restored.join(", ")}`,
+    });
+    save(state);
+  }
+
   const steps = [
     ["rebuild-local", "mise", ["run", "rebuild-local"]],
     // Through mise, so a toolchain bump committed during this run is what installs.
@@ -1061,9 +1081,20 @@ function rebuild() {
   const bin = NodePath.join(MAIN, "apps/server/dist/bin.mjs");
   const info = readJson(NodePath.join(MAIN, "apps/server/dist/build-info.json"));
   state.build = { commit: rev("local"), sha256: sha256(bin), info };
-  if (!info || info.commit !== state.build.commit || info.dirty) {
+  const dirtyFailure = () => {
     record(state, "rebuild", "failed", { note: "build-info.json does not match a clean local" });
     die(`build-info.json says ${JSON.stringify(info)}, but local is ${short(state.build.commit)}.`);
+  };
+  if (!info || info.commit !== state.build.commit) dirtyFailure();
+  if (info.dirty) {
+    if (!onlyArtifactsDirty(MAIN)) dirtyFailure();
+    const regenerated = restoreBuildArtifacts(MAIN);
+    state.notes.push({
+      at: now(),
+      subject: "rebuild",
+      text: `the build regenerated ${regenerated.join(", ")}; restored them (build-info keeps dirty: true)`,
+    });
+    save(state);
   }
   record(state, "rebuild", "ok", { note: `local ${short(state.build.commit)}` });
   console.log("Next: check local");
