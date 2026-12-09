@@ -30,6 +30,8 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -82,10 +84,15 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
-const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
-  Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+const layerIdentityConfig = ServerConfig.layerTest(process.cwd(), {
+  prefix: "t3-mcp-identity-",
+}).pipe(Layer.provideMerge(NodeServices.layer));
+const layerMcp = OrchestratorMcpService.layer.pipe(Layer.provideMerge(layerIdentityConfig));
+const layerLaunchStubs = Layer.mergeAll(
+  Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
 );
+const layerOrchestratorService = layerMcp.pipe(Layer.provide(layerLaunchStubs));
 
 describe("OrchestratorMcpService", () => {
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
@@ -2320,7 +2327,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             cwd,
             detail: "fatal: not a git repository (or any of the parent directories): .git",
           });
-        const layerService = OrchestratorMcpService.layer.pipe(
+        const layerService = layerMcp.pipe(
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               isNonGitProject: () => Effect.succeed(true),
@@ -2652,7 +2659,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           ServerSettings.layerTest(),
         );
-        const layerService = OrchestratorMcpService.layer.pipe(
+        const layerService = layerMcp.pipe(
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               prepareRun: (input) =>
@@ -2679,6 +2686,158 @@ describe("OrchestratorMcpService provider resolution", () => {
           yield* Deferred.await(prepared);
           assert.deepEqual(yield* Ref.get(wakePolicies), mode === "wait" ? ["always"] : []);
         }).pipe(Effect.provide(layerService.pipe(Layer.provide(layerDependencies))));
+      }),
+  );
+
+  it.effect(
+    "retrying an accepted driver-only delegation replays even after the project disables every candidate",
+    () =>
+      Effect.gen(function* () {
+        const altInstanceId = ProviderInstanceId.make("codex-alt");
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const accepted = yield* Ref.make(false);
+        const identity = { name: "Wren" };
+        const renamed = { name: "Lark" };
+        const observed: Array<ThreadIdentity.ThreadIdentity | undefined> = [];
+        const identityServices = yield* Layer.build(layerIdentityConfig);
+        const { stateDir } = yield* ServerConfig.ServerConfig.pipe(
+          Effect.provide(identityServices),
+        );
+        const everyCandidateDisabled = yield* Ref.make(false);
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          origin: "app_owned",
+          createdBy: "agent",
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: codexInstanceId,
+          providerThreadId: null,
+          childThreadId,
+          nativeTaskRef: null,
+          prompt: "Summarize the diff.",
+          title: null,
+          model: "gpt-5.4",
+          status: "running",
+          result: null,
+          startedAt: null,
+          completedAt: null,
+        };
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: (threadId) =>
+              Ref.get(accepted).pipe(
+                Effect.map((isAccepted) =>
+                  threadId === parentThreadId
+                    ? parentProjection(isAccepted ? [task] : [])
+                    : childProjection,
+                ),
+              ),
+            hasReceipt: () => Ref.get(accepted),
+            isProviderInstanceEnabledForProject: () =>
+              Ref.get(everyCandidateDisabled).pipe(Effect.map((disabled) => !disabled)),
+            assertProviderInstanceEnabled: ({ projectId, instanceId }) =>
+              Effect.all([Ref.get(accepted), Ref.get(everyCandidateDisabled)]).pipe(
+                Effect.flatMap(([isAccepted, disabled]) =>
+                  isAccepted || !disabled
+                    ? Effect.void
+                    : Effect.fail(
+                        new ThreadManagementService.ThreadManagementProviderInstanceDisabledError({
+                          projectId,
+                          instanceId,
+                        }),
+                      ),
+                ),
+              ),
+            dispatch: (command) =>
+              ThreadIdentity.get(
+                stateDir,
+                IdAllocator.derive.delegatedTaskThread({ commandId: command.commandId }),
+              ).pipe(
+                Effect.tap((stored) => Effect.sync(() => observed.push(stored))),
+                Effect.orDie,
+                Effect.provide(identityServices),
+                Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
+                Effect.andThen(Ref.set(accepted, true)),
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      sequence: 1,
+                      commandId: null,
+                      event: { type: "subagent.updated", payload: task },
+                    },
+                  ],
+                } as never),
+              ),
+          }),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+            providerSnapshot({
+              instanceId: altInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId, altInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const first = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { driverKind: ProviderDriverKind.make("codex") },
+            mode: "async",
+            clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
+          });
+          assert.equal(first.status, "running");
+          const firstCommand = (yield* Ref.get(dispatched))[0] as { commandId: CommandId };
+          yield* ThreadIdentity.set(
+            stateDir,
+            IdAllocator.derive.delegatedTaskThread({ commandId: firstCommand.commandId }),
+            renamed,
+          ).pipe(Effect.provide(identityServices));
+
+          yield* Ref.set(everyCandidateDisabled, true);
+
+          const retry = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { driverKind: ProviderDriverKind.make("codex") },
+            mode: "async",
+            clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
+          });
+          assert.equal(retry.status, "running");
+
+          const commands = yield* Ref.get(dispatched);
+          assert.equal(commands.length, 2);
+          const retryCommand = commands[1] as {
+            modelSelection: { instanceId: string; model: string };
+          };
+          assert.equal(retryCommand.modelSelection.instanceId, codexInstanceId);
+          assert.deepEqual(observed, [identity, renamed]);
+        }).pipe(
+          Effect.provide(
+            OrchestratorMcpService.layer.pipe(
+              Layer.provide(layerLaunchStubs),
+              Layer.provide(layerDependencies),
+              Layer.provide(Layer.succeedContext(identityServices)),
+            ),
+          ),
+        );
       }),
   );
 
@@ -3386,7 +3545,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       /** Stores each keyed create under the id its key derives, as the real service does. */
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
-      OrchestratorMcpService.layer.pipe(
+      layerMcp.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(
           Layer.mock(GitVcsDriver.GitVcsDriver)({
@@ -3594,7 +3753,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         readonly environment?: ScheduledTask["modelSelection"];
       } = { project: existing.modelSelection },
     ) =>
-      OrchestratorMcpService.layer.pipe(
+      layerMcp.pipe(
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(

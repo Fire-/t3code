@@ -11,7 +11,6 @@ import {
   OrchestratorMcpThreadHandoffResult,
   OrchestratorMcpCreateThreadsInput,
   OrchestratorMcpCreateThreadsResult,
-  OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpDeleteScheduledTaskInput,
   OrchestratorMcpDeleteScheduledTaskResult,
@@ -55,6 +54,10 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import * as ThreadIdentityMcp from "../../threadIdentityMcp.ts";
+import * as ServerConfig from "../../../config.ts";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -94,7 +97,7 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
     "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
-  parameters: OrchestratorMcpDelegateTaskInput,
+  parameters: ThreadIdentityMcp.DelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -289,6 +292,24 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, false);
 
+const ThreadIdentityTool = Tool.make("t3_thread_identity", {
+  description:
+    "Get, set, or clear an agent's name in a thread, separate from its title. Omit `threadId` for this thread. `set` takes `name` (one line, 1–40 characters) and an optional `note` (up to 500 characters). `get` and `clear` take neither. Droid uses the identity on its next turn.",
+  parameters: ThreadIdentityMcp.IdentityInput,
+  success: ThreadIdentityMcp.IdentityResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [
+    ...threadMetadataDependencies,
+    ServerConfig.ServerConfig,
+    FileSystem.FileSystem,
+    Path.Path,
+  ],
+})
+  .annotate(Tool.Title, "Get or change a T3 thread's agent name")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true);
+
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
     "Send a message to any thread. The target cannot run with broader modes than yours. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: mid-turn update. `restart`: interrupt and restart. A send to a finished child thread starts a fresh task and returns its `taskId`. In your reply, name it as its `link` verbatim.",
@@ -412,6 +433,7 @@ export const OrchestratorToolkit = Toolkit.make(
   ThreadListTool,
   ThreadReadTool,
   ThreadUpdateTool,
+  ThreadIdentityTool,
   ThreadSendTool,
   ThreadWaitTool,
   ThreadInterruptTool,
