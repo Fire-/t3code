@@ -7059,6 +7059,13 @@
   "01072a167f10eb08": "Wird komprimiert…",
   "cd7b04b6cf312a8e": "Vor Ablauf des Caches automatisch komprimiert",
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
+  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+  "7aed2deab99c1f43": "Steer",
+  "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
+  "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
   "b4dc01021faf4127": "Verknüpfe diese Umgebung mit T3 Connect, um eine öffentliche URL zu erhalten.",
   "c197c95f5ed66584": "Nur dieser Computer kann diese Adresse aufrufen. Verknüpfe T3 Connect für eine öffentliche URL.",
   "656bc2938fa43ab7": "Funktioniert überall, wo die Adresse dieser Umgebung erreichbar ist, zum Beispiel über Tailscale oder deinen eigenen Proxy. Verknüpfe T3 Connect für eine öffentliche URL.",
@@ -13101,11 +13108,6 @@
       }
     ]
   ],
-  "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
-  "270bc6ec122a3a2f": "Umlenkung wartet darauf, dass der Agent sie nach Ende des laufenden Befehls liest",
-  "f79d0bbc0cdc88f6": "Umlenkung",
-  "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
-  "90005ecaf617a07c": "Zuerst eingereiht, dann zum Umlenken der aktiven Runde vorgezogen",
   "94e2249f07c5618b": "Details zur Worktree-Einrichtung",
   "f4863adc6ba72b82": "Setup-Skript",
   "573cc24c455d486e": [
@@ -13966,5 +13968,6 @@
   "58e50732a57c3e94": "Wird entfernt, wenn du dich von T3 Connect abmeldest oder das Konto wechselst.",
   "5a6ecd53c23f1ef1": [["address"], " · direkt gekoppelt"],
   "d26940b4c84bc412": "Direkte Kopplung fehlgeschlagen",
-  "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt."
+  "cf60d69dc03bf548": "Diese Route wurde während der Kopplung geändert oder entfernt.",
+  "3eea9d71e49b0c3f": ["Tasks ", ["done"], "/", ["total"]]
 }

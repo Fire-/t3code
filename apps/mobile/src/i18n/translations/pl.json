@@ -7782,6 +7782,13 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
+  "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
+  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+  "7aed2deab99c1f43": "Steer",
+  "90005ecaf617a07c": "Początkowo w kolejce, potem podniesione do sterowania bieżącą wymianą",
+  "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
   "b4dc01021faf4127": "Połącz to środowisko z T3 Connect, aby uzyskać publiczny URL.",
   "c197c95f5ed66584": "Tylko ten komputer może wywołać ten adres. Połącz T3 Connect, aby uzyskać publiczny URL.",
   "656bc2938fa43ab7": "Działa wszędzie tam, gdzie adres tego środowiska jest osiągalny, na przykład przez Tailscale lub własny proxy. Połącz T3 Connect, aby uzyskać publiczny URL.",
@@ -14106,11 +14113,6 @@
       }
     ]
   ],
-  "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
-  "270bc6ec122a3a2f": "Sterowanie czeka, aż agent je odczyta po zakończeniu działającego polecenia",
-  "f79d0bbc0cdc88f6": "Steruj",
-  "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
-  "90005ecaf617a07c": "Początkowo w kolejce, potem podniesione do sterowania bieżącą wymianą",
   "94e2249f07c5618b": "Szczegóły konfiguracji worktree",
   "f4863adc6ba72b82": "Skrypt konfiguracji",
   "573cc24c455d486e": [
@@ -15015,5 +15017,6 @@
   "58e50732a57c3e94": "Usuwane po wylogowaniu z T3 Connect lub zmianie konta.",
   "5a6ecd53c23f1ef1": [["address"], " · sparowano bezpośrednio"],
   "d26940b4c84bc412": "Nie udało się sparować bezpośrednio",
-  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta."
+  "cf60d69dc03bf548": "Podczas parowania ta trasa została zmieniona lub usunięta.",
+  "3eea9d71e49b0c3f": ["Tasks ", ["done"], "/", ["total"]]
 }
