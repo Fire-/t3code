@@ -25,7 +25,7 @@ import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type { OrchestrationV2UserWait, WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
@@ -233,6 +233,7 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END = {
 } as const satisfies MaintainScrollAtEndOptions;
 const EMPTY_RUN_IDS: ReadonlySet<RunId> = new Set();
 const EMPTY_TIMELINE_ENTRIES: ReadonlyArray<TimelineEntry> = [];
+const EMPTY_USER_WAITS: ReadonlyArray<OrchestrationV2UserWait> = [];
 const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
   animated: true,
@@ -271,6 +272,9 @@ interface MessagesTimelineProps {
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
   providerStartingLabel?: string | null;
   providerStarting?: NonNullable<ThreadRunSummary["providerStarting"]> | null;
+  activeTurnPausedAt?: string | null;
+  /** Time spent waiting on the user, left out of "Worked for" durations. */
+  userWaits?: ReadonlyArray<OrchestrationV2UserWait>;
   worktreeSetup?: WorktreeSetupSnapshot | null;
   onCancelWorktreeSetup?: () => void;
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
@@ -407,6 +411,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   activeTurnStartedAt = null,
   providerStartingLabel = null,
   providerStarting = null,
+  activeTurnPausedAt = null,
+  userWaits = EMPTY_USER_WAITS,
   worktreeSetup = null,
   footer = null,
   footerStatus = null,
@@ -742,6 +748,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     isWorking,
     runlessWorkActive,
     activeTurnStartedAt,
+    activeTurnPausedAt,
+    userWaits,
     turnDiffSummaries,
     supportsConversationRollback,
     threadStartCheckpointAvailable,
