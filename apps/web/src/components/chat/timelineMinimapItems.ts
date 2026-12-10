@@ -1,6 +1,7 @@
 import {
-  assistantCitationsToPlainText,
+  citationsToPlainText,
   collectAssistantCitations,
+  collectTaskCitations,
   splitsSurrogatePair,
 } from "@t3tools/shared/assistantCitations";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
@@ -134,8 +135,11 @@ function userMessagePreview(text: string) {
     return String.fromCharCode(code++);
   };
   let markdown = replaceComposerContextReferences(text, (reference) => hide(reference.label));
-  for (const { source } of collectAssistantCitations(markdown))
-    markdown = markdown.replace(source, () => hide(assistantCitationsToPlainText(source)));
+  for (const { source } of [
+    ...collectAssistantCitations(markdown),
+    ...collectTaskCitations(markdown),
+  ])
+    markdown = markdown.replace(source, () => hide(citationsToPlainText(source)));
   const preview = markdownMinimapPreview(markdown, { escapeHtml: true, singleTilde: false });
   const line = preview?.replace(/[\uE000-\uF8FF]/g, (token) => hidden.get(token) ?? token);
   return line ? line.slice(0, splitsSurrogatePair(line, 1_500) ? 1_499 : 1_500) : null;

@@ -1,4 +1,8 @@
-import { ASSISTANT_CITATION_MAX_COMMENT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
+import {
+  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
+  EnvironmentId,
+  type AssistantCitation,
+} from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -8,6 +12,7 @@ import {
   useState,
   type Ref,
   type RefObject,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 
@@ -28,6 +33,8 @@ export type AssistantCitationCommentEditorHandle = {
   cancelDictation: () => void;
   /** True when the comment has unsaved changes, after asking whether to discard them. */
   confirmDiscard: () => boolean;
+  /** Whether speech is being recorded or transcribed into the comment. */
+  active: () => boolean;
 };
 
 export type AssistantCitationSpeechTarget = {
@@ -38,6 +45,9 @@ export type AssistantCitationSpeechTarget = {
 
 export function AssistantCitationCommentEditor({
   citation,
+  initialComment,
+  preview,
+  textareaAriaLabel,
   inputRef,
   speechTarget,
   onSubmit,
@@ -47,19 +57,26 @@ export function AssistantCitationCommentEditor({
   onVoiceSetupOpenChange,
   editorRef,
 }: {
-  citation: AssistantCitation;
-  inputRef?: RefObject<HTMLTextAreaElement | null>;
+  citation?: AssistantCitation | undefined;
+  /** Initial comment for a cite-less editor, such as a task cite's. */
+  initialComment?: string | undefined;
+  /** Shown above the textarea when the quoted text is not visible beside the editor. */
+  preview?: ReactNode | undefined;
+  textareaAriaLabel?: string | undefined;
+  inputRef?: RefObject<HTMLTextAreaElement | null> | undefined;
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
-  onSubmitAndSend?: (comment: string) => boolean;
+  onSubmitAndSend?: ((comment: string) => boolean) | undefined;
   onCancel: () => void;
-  onDraftChange?: (comment: string) => void;
-  onVoiceSetupOpenChange?: (open: boolean) => void;
-  editorRef?: Ref<AssistantCitationCommentEditorHandle>;
+  onDraftChange?: ((comment: string) => void) | undefined;
+  onVoiceSetupOpenChange?: ((open: boolean) => void) | undefined;
+  editorRef?: Ref<AssistantCitationCommentEditorHandle> | undefined;
 }) {
   const gt = useGT();
   const locale = useFormattingLocale();
-  const [comment, setComment] = useState(citation.comment ?? "");
+  // A cite-less editor has no citation to compare against, so the draft it started with is the baseline.
+  const originalComment = citation?.comment ?? initialComment ?? "";
+  const [comment, setComment] = useState(originalComment);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -72,23 +89,26 @@ export function AssistantCitationCommentEditor({
       mountedRef.current = false;
     };
   }, []);
-  const { environmentId, projectId } = use(ComposerContextActionsContext);
+  const { environmentId: contextEnvironmentId, projectId } = use(ComposerContextActionsContext);
+  const speechEnvironmentId = contextEnvironmentId ?? citation?.environmentId ?? null;
   const updateComment = (text: string) => {
     setComment(text);
     onDraftChange?.(text);
   };
   const speech = useTextFieldSpeech({
-    environmentId: environmentId ?? citation.environmentId,
+    // A cite-less editor without an environment cannot dictate; the field stays typeable.
+    environmentId: speechEnvironmentId ?? EnvironmentId.make("environment/unavailable"),
+    disabled: speechEnvironmentId === null,
     projectId,
     ownerKey:
       speechTarget?.ownerKey ??
       JSON.stringify([
         "citation",
-        environmentId,
-        citation.threadId,
-        citation.messageId,
-        citation.start,
-        citation.end,
+        speechEnvironmentId,
+        citation?.threadId,
+        citation?.messageId,
+        citation?.start,
+        citation?.end,
       ]),
     label: speechTarget?.label,
     persistentDraft: speechTarget?.persistentDraft,
@@ -103,7 +123,7 @@ export function AssistantCitationCommentEditor({
     return () => onVoiceSetupOpenChange?.(false);
   }, [onVoiceSetupOpenChange, setupOpen]);
   const confirmDiscard = () => {
-    if (!assistantCitationCommentChanged(comment, citation.comment)) return false;
+    if (!assistantCitationCommentChanged(comment, originalComment)) return false;
     flushSync(() => setConfirmingDiscard(true));
     keepEditingRef.current?.focus();
     return true;
@@ -130,6 +150,7 @@ export function AssistantCitationCommentEditor({
     },
     cancelDictation: () => speech.cancel(),
     confirmDiscard,
+    active: () => speech.blocksSubmission || speech.preparing,
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
   const submit = () => {
@@ -139,6 +160,24 @@ export function AssistantCitationCommentEditor({
       }
     });
   };
+  // One tap answers a cited question; a typed comment follows the reply.
+  const submitQuickReply = (reply: string) => {
+    speech.submitAfterDictation((text) => {
+      const typed = text.trim();
+      const answer = typed ? `${reply}. ${typed}` : reply;
+      if (answer.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) onSubmit(answer);
+    });
+  };
+  const quickReplies = [
+    { label: gt({ context: "quick reply to a cited question" })`Yes` },
+    { label: gt({ context: "quick reply to a cited question" })`No` },
+    {
+      label: gt({ context: "quick reply, short for: go with your recommendation" })`Rec`,
+      reply: gt`Go with your recommendation`,
+      ariaLabel: gt`Rec: go with your recommendation`,
+    },
+    { label: gt({ context: "quick reply to a cited question" })`Later` },
+  ];
   const submitAndSend = () => {
     speech.submitAfterDictation((text) => {
       if (mountedRef.current && text.length <= ASSISTANT_CITATION_MAX_COMMENT_LENGTH) {
@@ -161,10 +200,11 @@ export function AssistantCitationCommentEditor({
         }
       }}
     >
+      {preview}
       <textarea
         ref={textareaRef}
         readOnly={speech.freezesEditor}
-        aria-label={gt`Comment on selected text`}
+        aria-label={textareaAriaLabel ?? gt`Comment on selected text`}
         aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
         aria-invalid={commentTooLong || undefined}
         placeholder={gt`Add an optional comment...`}
@@ -207,6 +247,23 @@ export function AssistantCitationCommentEditor({
           </T>
         </p>
       ) : null}
+      <div role="group" aria-label={gt`Quick replies`} className="mt-1 flex flex-wrap gap-1.5">
+        {quickReplies.map((quick) => (
+          <Button
+            key={quick.label}
+            variant="outline"
+            size="xs"
+            // Like Cancel, out of the Tab order: Tab then Enter from the comment must save it.
+            tabIndex={-1}
+            disabled={speech.preparing || (commentTooLong && !speech.blocksSubmission)}
+            aria-label={quick.ariaLabel}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => submitQuickReply(quick.reply ?? quick.label)}
+          >
+            {quick.label}
+          </Button>
+        ))}
+      </div>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         {confirmingDiscard ? (
           <p role="status" className="me-auto text-xs text-muted-foreground">
