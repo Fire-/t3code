@@ -1474,6 +1474,7 @@ it.effect.each(["complete", "stop-before-end"] as const)(
           text: "late steer",
           attachments: [],
           modelSelection: composerSelection,
+          timeZone: "Asia/Tokyo",
           dispatchMode: { type: "steer_active", targetRunId: first.runId },
           createdBy: "user",
           creationSource: "web",
@@ -1561,6 +1562,10 @@ it.effect.each(["complete", "stop-before-end"] as const)(
               .filter((item) => item.runId === first.runId)
               .map((item) => item.ordinal),
           ),
+        );
+        assert.equal(
+          projection.messages.find((message) => message.id === "message:steer")?.timeZone,
+          "Asia/Tokyo",
         );
       }).pipe(Effect.provide(layer));
     }),
