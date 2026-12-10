@@ -13242,6 +13242,15 @@
     "% 사용"
   ],
   "7a101aceb8045610": [
-    ["count", "plural", { "one": [["count"], "개 실행 중"], "other": [["count"], "개 실행 중"] }]
-  ]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "개 실행 중"],
+        "other": [["count"], "개 실행 중"]
+      }
+    ]
+  ],
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top"
 }

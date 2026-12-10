@@ -15,6 +15,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { isLeadingPinTierKey } from "@t3tools/client-runtime/state/thread-sort";
 import {
   AuthOrchestrationOperateScope,
   type ScopedThreadRef,
@@ -100,6 +101,7 @@ export function useThreadActionMenu(input: {
     unsnoozeThread,
     pinThread,
     confirmAndUnpinThread,
+    toggleTopPinTier,
     setThreadAutoSettle,
     archiveThread,
     deleteThread,
@@ -155,6 +157,7 @@ export function useThreadActionMenu(input: {
       branch: thread.branch ?? null,
       projectFilter: null,
       isPinned: thread.pinnedAt != null,
+      isTopPinTier: isLeadingPinTierKey(thread.pinOrderKey),
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
       isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -280,6 +283,11 @@ export function useThreadActionMenu(input: {
           );
           return;
         }
+        case "pin-top":
+          await reportFailure(m(msg("Failed to reorder pinned threads")), () =>
+            toggleTopPinTier(threadRef),
+          );
+          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>

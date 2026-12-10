@@ -13948,6 +13948,15 @@
     " % använt vid det här laget"
   ],
   "7a101aceb8045610": [
-    ["count", "plural", { "one": [["count"], " körs"], "other": [["count"], " körs"] }]
-  ]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körs"],
+        "other": [["count"], " körs"]
+      }
+    ]
+  ],
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top"
 }
