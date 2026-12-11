@@ -207,5 +207,15 @@ describe("escalated child approvals", () => {
     expect(escalationNotificationBody(escalated!, "Cleanup lead")).toBe(
       "Tidy the repository needs your approval. Cleanup lead recommends approve: It only reflows files.",
     );
+    const named = {
+      ...escalated!,
+      approval: {
+        ...escalated!.approval,
+        escalation: { ...escalated!.approval.escalation!, byTitle: "Repo steward" },
+      },
+    };
+    expect(escalationNotificationBody(named, "Cleanup lead")).toBe(
+      "Tidy the repository needs your approval. Repo steward recommends approve: It only reflows files.",
+    );
   });
 });

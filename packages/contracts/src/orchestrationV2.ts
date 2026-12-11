@@ -1525,6 +1525,8 @@ export function isQueuedProviderThreadPlaceholder(
 /** A delegating thread's advice on its child's approval; only the user can act on it. */
 export const OrchestrationV2ApprovalEscalation = Schema.Struct({
   byThreadId: ThreadId,
+  /** The delegating thread's title when it escalated, so clients can name it. */
+  byTitle: Schema.optional(Schema.String),
   recommendation: Schema.Literals(["approve", "deny"]),
   why: Schema.String,
 });

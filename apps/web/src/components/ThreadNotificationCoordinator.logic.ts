@@ -159,6 +159,6 @@ export function escalationNotificationBody(
   const escalation = entry.approval.escalation;
   if (escalation === undefined) return m(msg`${{ child: entry.title }} needs your approval.`);
   return m(
-    msg`${{ child: entry.title }} needs your approval. ${{ parent: parentTitle }} recommends ${{ recommendation: escalation.recommendation }}: ${{ why: escalation.why }}`,
+    msg`${{ child: entry.title }} needs your approval. ${{ parent: escalation.byTitle?.trim() || parentTitle }} recommends ${{ recommendation: escalation.recommendation }}: ${{ why: escalation.why }}`,
   );
 }

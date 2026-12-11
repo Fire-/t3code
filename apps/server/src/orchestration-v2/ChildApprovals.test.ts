@@ -316,6 +316,7 @@ it.effect("escalation keeps the request pending for the user, who answers first"
     assert.equal(pending.status, "pending");
     assert.deepInclude(pending.escalation, {
       byThreadId: parentThreadId,
+      byTitle: "Parent",
       recommendation: "approve",
       why: "It only reflows files.",
     });
@@ -400,7 +401,8 @@ it.effect("keeps an escalation when the provider updates or resolves the request
     });
     const escalation = {
       byThreadId: parentThreadId,
-      recommendation: "approve",
+      byTitle: "Parent",
+      recommendation: "approve" as const,
       why: "It only reflows files.",
     };
     // Adapters re-send the request from their own copy, which never had the escalation.

@@ -100,6 +100,10 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
   if (input.action.type === "escalate") {
     const why = input.action.why.trim();
     if (!why) return yield* refuse("Escalate needs a `why` the user can read.");
+    const byTitle = yield* threads.getThreadRecords(input.callerThreadId, []).pipe(
+      Effect.map(({ thread }) => thread.title?.trim() || undefined),
+      Effect.orElseSucceed(() => undefined),
+    );
     yield* dispatchOrExplain({
       type: "runtime-request.escalate",
       commandId: input.commandId,
@@ -107,6 +111,7 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
       requestId: request.id,
       escalation: {
         byThreadId: input.callerThreadId,
+        ...(byTitle === undefined ? {} : { byTitle }),
         recommendation: input.action.recommendation,
         why,
       },

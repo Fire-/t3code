@@ -1,4 +1,8 @@
 {
+  "4073dc3dcfec5f22": [["name"], "'s recommendation"],
+  "d6ea46d57717b573": "Delegating thread:",
+  "95c733a082d87652": "Recommends approving.",
+  "b9b32ed9ee916694": "Recommends denying.",
   "fae1a8b4b51e90f4": [["child"], " needs your approval."],
   "89b45c267adf07fe": [
     ["child"],
@@ -10,8 +14,6 @@
     ["why"]
   ],
   "8a6f01fba0780d11": "Delegating thread's recommendation",
-  "90cfd5bbb4555ad1": "Delegating thread: Recommends approving.",
-  "437369f60df4d648": "Delegating thread: Recommends denying.",
   "58340a699c9ec941": "侧聊",
   "80b5e637e4e2b99b": "评论必须锚定到差异中的某一行。",
   "ee478f4526b4ca8f": "会话",
