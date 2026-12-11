@@ -140,7 +140,6 @@ import {
   DEFERRED_WORK_ITEM_TYPES,
   decodeThreadHistoryCursor,
   deferWorkHistoryRows,
-  findCursorEndIndex,
   selectDeferredWorkPage,
   selectTurnFoldCandidateRuns,
   encodeThreadHistoryCursor,
@@ -9540,18 +9539,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                           turnFoldRunKeys,
                         )
                       : planningRows;
-                  // Folding can hide the cursor's row: a snapshot folds no work in a thread with no
-                  // user turn. The page then ends at the first row kept from the cursor on.
-                  const cursorRow =
-                    planningRows[
-                      findCursorEndIndex(planningRows, decodeThreadHistoryCursor(cursor))
-                    ];
-                  const end =
-                    cursorRow === undefined
-                      ? -1
-                      : historyItems.findIndex(
-                          (row) => row.canonicalPosition >= cursorRow.canonicalPosition,
-                        );
                   const page =
                     workMode === "work"
                       ? selectDeferredWorkPage({
@@ -9563,9 +9550,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                           rowEncodedBytes: () => 0,
                         })
                       : selectHistoryPageFromCursor({
-                          items: historyItems,
+                          items: planningRows,
                           cursor,
-                          exclusiveEndIndex: end === -1 ? historyItems.length : end,
+                          // Fold the page only up to the cursor: a window read mid-run can name
+                          // a row that folds once the run completes, at a position counted from
+                          // that window rather than the whole index.
+                          deferWork:
+                            workMode === "deferred"
+                              ? {
+                                  inlineLimit,
+                                  retainEntryId,
+                                  mode: deferWorkMode,
+                                  latestStartedRunId,
+                                  turnFoldRunKeys,
+                                }
+                              : undefined,
                           snapshotSequence,
                           rowEncodedBytes: () => 0,
                           policy,
