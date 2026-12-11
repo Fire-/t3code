@@ -8,7 +8,7 @@ node = "26.14.0"
 _.path = ["{{config_root}}/node_modules/.bin"]
 
 [tasks.sync]
-description = "Fetch upstream and re-overlay overlay/* branches onto origin/main; skips synced ones, leaves conflicting ones untouched (requires clean worktree)"
+description = "Fetch upstream and re-overlay overlay/* branches onto origin/main; skips synced ones, leaves conflicting ones untouched, stops at the first overlay git-overlay does not finish (requires clean worktree)"
 run = '''
 set -eu
 if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -25,6 +25,7 @@ git fetch origin main
 pending=""
 conflicts=""
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
+  case $b in *-overlayed-on-top-of-*) continue ;; esac
   if git merge-base --is-ancestor origin/main "$b"; then continue; fi
   if git merge-tree --write-tree --name-only origin/main "$b" >/dev/null; then
     pending="$pending $b"
@@ -48,6 +49,10 @@ done
 reattach() {
   printf '%s\n' "$held" | while IFS="$tab" read -r b wt; do
     if [ -n "$b" ]; then
+      # A checkout git-overlay left on its staging branch keeps it, so the conflicts can be finished there.
+      case "$(git -C "$wt" branch --show-current)" in
+        *-overlayed-on-top-of-*) echo "NOTE: $wt is on a staging branch and stays there"; continue ;;
+      esac
       git -C "$wt" switch -q "$b" || echo "WARNING: $wt is still detached; run: git -C '$wt' switch $b"
     fi
   done
@@ -57,8 +62,32 @@ printf '%s\n' "$held" | while IFS="$tab" read -r b wt; do
   if [ -n "$b" ]; then git -C "$wt" switch -q --detach; fi
 done
 
+# Stops at the first overlay git-overlay does not finish, so no later overlay is built on a
+# half-done one. The checkout stays where git-overlay stopped, so the conflicts can be finished there.
+stop_on_overlay() {
+  overlay=$1
+  reason=$2
+  staging="$overlay-overlayed-on-top-of-origin/main"
+  echo "ERROR: sync stopped: $reason. The overlays after $overlay were not attempted."
+  if git show-ref --verify --quiet "refs/heads/$staging" || git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    if git show-ref --verify --quiet "refs/heads/$staging"; then echo "  staging branch: $staging"; fi
+    unmerged=$(git diff --name-only --diff-filter=U | paste -sd' ' -)
+    if [ -n "$unmerged" ]; then echo "  conflicted files: $unmerged"; fi
+    echo "  this checkout is on $(git branch --show-current)"
+    echo 'Next: resolve the conflicts in this checkout, git add the files, then run: bash ~/code/git-overlay/git-overlay --continue'
+    echo "Then: resolved $overlay --note \"<what conflicted and why>\" if you resolved conflicts by hand, and rerun: mise run sync"
+  else
+    echo "  no staging branch was left behind. Fix the cause above, then rerun: mise run sync."
+  fi
+  exit 1
+}
 for b in $pending; do
-  bash "$HOME/code/git-overlay/git-overlay" origin/main "$b"
+  rc=0
+  bash "$HOME/code/git-overlay/git-overlay" origin/main "$b" || rc=$?
+  if [ "$rc" -ne 0 ]; then stop_on_overlay "$b" "git-overlay exited $rc on $b"; fi
+  if git show-ref --verify --quiet "refs/heads/$b-overlayed-on-top-of-origin/main" || git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    stop_on_overlay "$b" "git-overlay exited 0 but did not finish $b"
+  fi
 done
 if [ -n "$branch" ]; then git checkout -q "$branch"; fi
 
@@ -87,6 +116,7 @@ mise run check-overlays
 git checkout local
 git reset --hard origin/main
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
+  case $b in *-overlayed-on-top-of-*) continue ;; esac
   # rerere stages recorded conflict resolutions but merge still exits
   # non-zero — conclude the merge so the sequence can continue hands-free.
   # A genuinely new conflict leaves unmerged paths and commit fails, aborting.
@@ -109,6 +139,7 @@ description = "Fail if overlay/* branches share a commit SHA (stacked) or a cher
 run = '''
 set -euo pipefail
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
+  case $b in *-overlayed-on-top-of-*) continue ;; esac
   git log --no-merges -p origin/main.."$b" | git patch-id --stable |
     while read -r pid sha; do
       printf '%s\t%s\t%s\t%s\n' "$(git log -1 --format=%s "$sha")" "$pid" "$b" "$sha"

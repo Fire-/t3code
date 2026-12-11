@@ -77,6 +77,8 @@ fails if their patches differ; amend every copy together or none.
 | `mise run daemon-status`                      | Daemon, server, tier, and busy-session health at a glance                                                                                                                              |
 | `mise run daemon-log` / `server-log` / `logs` | Tail daemon log / server log / both                                                                                                                                                    |
 
+A git-overlay stop halts `mise run sync` at that overlay and names its staging branch and the next step; see UPGRADING.md step 3.
+
 Tasks chain sequentially via `&&` — mise `depends` runs tasks in parallel,
 which races the git operations. Don't convert these to `depends`.
 

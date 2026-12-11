@@ -81,10 +81,22 @@ const noteText = ([flag, ...rest], { bareWords = false } = {}) => {
   if (flag === "--note") return rest.join(" ").trim();
   return bareWords ? [flag, ...rest].join(" ").trim() : "";
 };
+// git-overlay names its staging branch <layer>-overlayed-on-top-of-<base> and renames it over
+// the layer when done. A leftover one is not an overlay, so no listing includes it.
+const isStagingBranch = (b) => b.includes("-overlayed-on-top-of-");
 const listOverlays = () =>
   gitOk(MAIN, "for-each-ref", "--format=%(refname:short)", "refs/heads/overlay/")
     .split("\n")
-    .filter(Boolean);
+    .filter((b) => b && !isStagingBranch(b));
+// A branch can appear after this run's plan, so this run's state may have no entry for it.
+const overlayEntry = (state, b) => {
+  const o = state.overlays[b];
+  if (!o)
+    die(
+      `${b} has no entry in this run's state (run ${state.id}). It was probably created after plan ran, so this run does not know it. Abandon this run with: abandon "<why>", then start over with preflight. Do not rerun plan here: it resets the saved tips of the other overlays.`,
+    );
+  return o;
+};
 
 function worktreesByBranch() {
   const map = new Map();
@@ -699,7 +711,7 @@ function plan() {
 // If no worktree holds the branch, WORKTREE must switch to it first: after sync
 // its HEAD is whatever the sync task left there.
 function recoverBefore(state, b) {
-  const before = state.overlays[b].before;
+  const before = overlayEntry(state, b).before;
   const holder = worktreesByBranch().get(b);
   const merge = `git -C ${holder ?? WORKTREE} merge -s ours --no-edit ${before}`;
   return holder ? merge : `git -C ${WORKTREE} switch ${b} && ${merge}`;
@@ -709,10 +721,24 @@ function sync() {
   const state = requireRun("running");
   requireSteps(state, "plan");
   const r = logged(state, "sync", MAIN, "mise", ["run", "sync"]);
+  // The sync task stops on an overlay git-overlay does not finish, and leaves its staging branch.
+  const stuck =
+    r.code === 0
+      ? []
+      : gitOk(MAIN, "branch", "--list", "*-overlayed-on-top-of-*", "--format=%(refname:short)")
+          .split("\n")
+          .filter(Boolean);
+  if (stuck.length) {
+    const layers = stuck.map((s) => s.replace(/-overlayed-on-top-of-.*$/, "")).join(", ");
+    record(state, "sync", "failed", { log: r.log, note: `git-overlay left ${stuck.join(", ")}` });
+    die(
+      `sync stopped: git-overlay left ${stuck.join(", ")} in ${MAIN}. Finish ${layers} there: resolve the conflicts, git add the files, then run: bash ${GIT_OVERLAY} --continue. If you resolved conflicts by hand, record it with: resolved ${layers} --note "<what conflicted and why>". Then rerun: sync. Log: ${r.log}`,
+    );
+  }
   const pending = [];
   const dropped = [];
   for (const b of listOverlays()) {
-    const o = state.overlays[b];
+    const o = overlayEntry(state, b);
     if (isAncestor("origin/main", b)) {
       if (!keepsBefore(MAIN, b, o.before)) {
         dropped.push(b);
@@ -737,7 +763,7 @@ function sync() {
       `The merge dropped the pre-upgrade tip of ${dropped.length}; they must not be marked synced.`,
     );
     for (const b of dropped) {
-      const o = state.overlays[b];
+      const o = overlayEntry(state, b);
       console.log(
         `  ${b}: before ${short(o.before)}, tagged ember-backup/${state.id}/${overlayName(b)}-pre-upgrade. If the intended result really is upstream's tree, record the old tip with: ${recoverBefore(state, b)}, then rerun: sync. Otherwise redo the resolve.`,
       );
@@ -747,7 +773,7 @@ function sync() {
   if (pending.length) {
     console.log(`Synced all but ${pending.length}. Resolve each with: resolve <overlay>`);
     for (const b of pending)
-      console.log(`  ${b}: ${state.overlays[b].conflicts?.join(", ") ?? ""}`);
+      console.log(`  ${b}: ${overlayEntry(state, b).conflicts?.join(", ") ?? ""}`);
     process.exit(2);
   }
   console.log("All overlays contain origin/main. Next: intent");
@@ -759,12 +785,12 @@ function borrow(state, b) {
   if (!holder || holder === WORKTREE) return;
   if (dirty(holder)) die(`${b} has uncommitted changes in ${holder}; leave it for fire.`);
   gitOk(holder, "switch", "-q", "--detach");
-  state.overlays[b].heldBy = holder;
+  overlayEntry(state, b).heldBy = holder;
   save(state);
 }
 
 function giveBack(state, b) {
-  const o = state.overlays[b];
+  const o = overlayEntry(state, b);
   if (worktreesByBranch().get(b) === WORKTREE) gitOk(WORKTREE, "checkout", "-q", "--detach", b);
   if (!o.heldBy) return;
   const r = git(o.heldBy, "switch", "-q", b);
@@ -882,7 +908,9 @@ function intent() {
   const patches = NodePath.join(runDir(state.id), "patches");
   const flagged = [];
   // An agent that ignored sync's exit 2 must not carry on onto the lost tip.
-  const dropped = listOverlays().filter((b) => !keepsBefore(MAIN, b, state.overlays[b].before));
+  const dropped = listOverlays().filter(
+    (b) => !keepsBefore(MAIN, b, overlayEntry(state, b).before),
+  );
   if (dropped.length) {
     const lines = dropped.map((b) => {
       const o = state.overlays[b];
@@ -893,7 +921,7 @@ function intent() {
     );
   }
   for (const b of listOverlays()) {
-    const o = state.overlays[b];
+    const o = overlayEntry(state, b);
     if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet.`);
     const name = overlayName(b);
     const beforeFile = NodePath.join(patches, `${name}.before.diff`);
@@ -914,7 +942,7 @@ function intent() {
     note: flagged.length ? `review: ${flagged.join(", ")}` : "all overlays unchanged",
   });
   for (const b of listOverlays()) {
-    const i = state.overlays[b].intent;
+    const i = overlayEntry(state, b).intent;
     console.log(
       `${i.result.padEnd(8)} ${b}${i.file ? `  ${i.changedLines} lines: ${i.file}` : ""}`,
     );
