@@ -4855,6 +4855,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-mobile-pending-actions="true"
                     className="absolute bottom-0 right-0 flex items-center justify-end gap-1"
                   >
+                    {/* The footer hides here while dictation is idle, so this row carries the mic. */}
+                    {speechControls}
                     <ComposerPrimaryActions
                       compact
                       canOperateThread={canOperateThread}
