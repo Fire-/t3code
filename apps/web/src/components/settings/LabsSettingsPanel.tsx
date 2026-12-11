@@ -9,7 +9,7 @@ import {
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -157,19 +157,41 @@ function ThreadPopoutWindowsRow() {
 
 /** Signed out of T3 Connect, the row offers to sign in instead of its switch. */
 function GuestLinksRowWithSignIn() {
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
   const { isSignedIn } = useAuth();
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
   const publicBaseUrl = useScopedSettings((settings) => settings.guestSharePublicBaseUrl);
+  return (
+    <GuestLinksSignInGate
+      isSignedIn={isSignedIn}
+      publicBaseUrl={publicBaseUrl}
+      onSignIn={openAuthPrompt}
+    >
+      <GuestLinksRow />
+    </GuestLinksSignInGate>
+  );
+}
+
+export function GuestLinksSignInGate({
+  isSignedIn,
+  publicBaseUrl,
+  onSignIn,
+  children,
+}: {
+  readonly isSignedIn: boolean | undefined;
+  readonly publicBaseUrl: string | null;
+  readonly onSignIn: () => void;
+  readonly children: ReactNode;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
   // `isSignedIn` is undefined until Clerk loads. A configured address works without T3 Connect.
-  if (isSignedIn !== false || publicBaseUrl != null) return <GuestLinksRow />;
+  if (isSignedIn !== false || publicBaseUrl != null) return children;
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
       description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect, or set a public link address, to use guest links.`}
       control={
-        <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+        <Button size="sm" variant="outline" onClick={onSignIn}>
           <T>Sign in</T>
         </Button>
       }
@@ -226,18 +248,16 @@ function GuestLinksRow() {
 
 /** The HTTPS address guest links point at when this machine does not use T3 Connect. */
 function GuestLinksAddressRow() {
-  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
   const mixed = useScopedSettingsMixed(["guestSharePublicBaseUrl"]);
-  const committed = settings.guestSharePublicBaseUrl;
-  // The problem belongs to the value in the box, so it hides once the committed value moves on.
-  const [problem, setProblem] = useState<{
-    readonly forCommitted: string | null;
-    readonly message: string;
-  } | null>(null);
-  const problemMessage = problem?.forCommitted === (committed ?? null) ? problem.message : null;
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const field = useGuestLinksAddressField({
+    committed: settings.guestSharePublicBaseUrl,
+    mixed,
+    onCommit: (guestSharePublicBaseUrl) => updateSettings({ guestSharePublicBaseUrl }),
+  });
   return (
     <SettingsRow
       serverScoped
@@ -246,58 +266,80 @@ function GuestLinksAddressRow() {
       settingKeys={["guestSharePublicBaseUrl"]}
       title={gt`Public link address`}
       description={gt`Your own HTTPS address for this machine, such as https://t3.example.com, from a tunnel or reverse proxy you run. Links point at it instead of T3 Connect; changing or clearing it stops current links.`}
-      status={
-        problemMessage === null ? undefined : (
-          <p role="alert" className="text-destructive text-xs">
-            {problemMessage}
-          </p>
-        )
-      }
-      resetAction={
-        mixed || committed !== null ? (
-          <SettingResetButton
-            ariaLabel={gt`public link address`}
-            onClick={() => {
-              setProblem(null);
-              updateSettings({ guestSharePublicBaseUrl: null });
-            }}
-          />
-        ) : null
-      }
-      control={
-        <Input
-          key={`${mixed}:${committed ?? ""}`}
-          aria-label={gt`Public link address`}
-          autoCapitalize="none"
-          spellCheck={false}
-          type="url"
-          placeholder={mixed ? gt`Mixed` : "https://t3.example.com"}
-          defaultValue={mixed ? "" : (committed ?? "")}
-          onBlur={(event) => {
-            if (mixed) return;
-            const value = event.target.value.trim();
-            if (value === "") {
-              setProblem(null);
-              if (committed !== null) updateSettings({ guestSharePublicBaseUrl: null });
-              return;
-            }
-            // The server's schema stays the authority; this catches the same shapes before the
-            // round trip and shows its answer in the toast the writer already raises.
-            const origin = guestSharePublicBaseUrlOrigin(value);
-            if (origin === null) {
-              setProblem({
-                forCommitted: committed ?? null,
-                message: gt`Enter an HTTPS address with no path, such as https://t3.example.com.`,
-              });
-              return;
-            }
-            setProblem(null);
-            if (origin !== committed) updateSettings({ guestSharePublicBaseUrl: origin });
-          }}
-        />
-      }
+      status={field.status}
+      resetAction={field.resetAction}
+      control={field.control}
     />
   );
+}
+
+/** The address box, its problem message and its reset, apart from the row that hosts them. */
+export function useGuestLinksAddressField({
+  committed,
+  mixed,
+  onCommit,
+}: {
+  readonly committed: string | null;
+  readonly mixed: boolean;
+  readonly onCommit: (origin: string | null) => void;
+}) {
+  const gt = useGT();
+  // The problem belongs to the value in the box, so it hides once the committed value moves on.
+  const [problem, setProblem] = useState<{
+    readonly forCommitted: string | null;
+    readonly message: string;
+  } | null>(null);
+  const problemMessage = problem?.forCommitted === (committed ?? null) ? problem.message : null;
+  return {
+    status:
+      problemMessage === null ? undefined : (
+        <p role="alert" className="text-destructive text-xs">
+          {problemMessage}
+        </p>
+      ),
+    resetAction:
+      mixed || committed !== null ? (
+        <SettingResetButton
+          ariaLabel={gt`public link address`}
+          onClick={() => {
+            setProblem(null);
+            onCommit(null);
+          }}
+        />
+      ) : null,
+    control: (
+      <Input
+        key={`${mixed}:${committed ?? ""}`}
+        aria-label={gt`Public link address`}
+        autoCapitalize="none"
+        spellCheck={false}
+        type="url"
+        placeholder={mixed ? gt`Mixed` : "https://t3.example.com"}
+        defaultValue={mixed ? "" : (committed ?? "")}
+        onBlur={(event) => {
+          if (mixed) return;
+          const value = event.target.value.trim();
+          if (value === "") {
+            setProblem(null);
+            if (committed !== null) onCommit(null);
+            return;
+          }
+          // The server's schema stays the authority; this catches the same shapes before the
+          // round trip and shows its answer in the toast the writer already raises.
+          const origin = guestSharePublicBaseUrlOrigin(value);
+          if (origin === null) {
+            setProblem({
+              forCommitted: committed ?? null,
+              message: gt`Enter an HTTPS address with no path, such as https://t3.example.com.`,
+            });
+            return;
+          }
+          setProblem(null);
+          if (origin !== committed) onCommit(origin);
+        }}
+      />
+    ),
+  };
 }
 
 function WorkflowsRow() {
