@@ -6,6 +6,8 @@ import * as Result from "effect/Result";
 
 /** A custom model's upstream id and provider in Droid's settings, with the hub origin it is sent to. */
 export interface DroidCustomModelRoute {
+  /** Absent when settings give neither an id nor a display name to derive one from. */
+  readonly id?: string;
   readonly model: string;
   readonly provider: string;
   readonly endpoint: string;
@@ -38,7 +40,7 @@ export function parseDroidCustomModelRoutes(
   const customModels: ReadonlyArray<unknown> = Array.isArray(settings.customModels)
     ? settings.customModels
     : [];
-  return customModels.flatMap((entry): Array<DroidCustomModelRoute> => {
+  return customModels.flatMap((entry, index): Array<DroidCustomModelRoute> => {
     if (
       !Predicate.isObject(entry) ||
       !Predicate.isString(entry.model) ||
@@ -48,10 +50,27 @@ export function parseDroidCustomModelRoutes(
       return [];
     }
     const endpoint = endpointOrigin(entry.baseUrl);
-    return endpoint === undefined
-      ? []
-      : [{ model: entry.model, provider: entry.provider, endpoint }];
+    if (endpoint === undefined) return [];
+    const id = customModelId(entry, index);
+    return [
+      {
+        ...(id === undefined ? {} : { id }),
+        model: entry.model,
+        provider: entry.provider,
+        endpoint,
+      },
+    ];
   });
+}
+
+/**
+ * The id Droid selects a custom model by: its own `id`, or else one Droid derives from the
+ * display name and the entry's position, such as `custom:Inkling-2-Mini-(local)-0`.
+ */
+function customModelId(entry: { readonly [key: string]: unknown }, index: number) {
+  if (Predicate.isString(entry.id) && entry.id.trim() !== "") return entry.id;
+  if (!Predicate.isString(entry.displayName) || entry.displayName.trim() === "") return undefined;
+  return `custom:${entry.displayName.trim().replace(/\s+/g, "-")}-${index}`;
 }
 
 /**

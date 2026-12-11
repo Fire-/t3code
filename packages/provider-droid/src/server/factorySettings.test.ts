@@ -33,6 +33,32 @@ describe("parseDroidCustomModelRoutes", () => {
     expect(JSON.stringify(routes)).not.toContain("/fixture/helper");
   });
 
+  it("keeps each custom model's Droid id, deriving it like Droid when settings omit one", () => {
+    const routes = parseDroidCustomModelRoutes(
+      JSON.stringify({
+        customModels: [
+          {
+            model: "inkling-2-mini",
+            displayName: "Inkling 2 Mini (local)",
+            provider: "generic-chat-completion-api",
+            baseUrl: "http://127.0.0.1:8347/v1",
+          },
+          {
+            id: "custom:claude-opus-5-5-hub",
+            model: "claude-opus-5-5",
+            displayName: "Opus 5.5 (hub)",
+            provider: "anthropic",
+            baseUrl: "http://127.0.0.1:8317/v1",
+          },
+        ],
+      }),
+    );
+    expect(routes?.map((route) => [route.id, route.model])).toEqual([
+      ["custom:Inkling-2-Mini-(local)-0", "inkling-2-mini"],
+      ["custom:claude-opus-5-5-hub", "claude-opus-5-5"],
+    ]);
+  });
+
   it("returns undefined when the settings text is not JSON", () => {
     expect(parseDroidCustomModelRoutes("{ not json")).toBeUndefined();
   });

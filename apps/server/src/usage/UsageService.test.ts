@@ -45,6 +45,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
+import * as DroidUsageHistory from "./DroidUsageHistory.ts";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -255,7 +256,11 @@ const layerService = (input: {
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
-    Layer.provideMerge(CodexUsageHistory.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Layer.provideMerge(
+      Layer.mergeAll(CodexUsageHistory.layer, DroidUsageHistory.layer).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(
       Layer.mock(ServerSecretStore.ServerSecretStore)({
@@ -3088,6 +3093,238 @@ describe("UsageService", () => {
         }).pipe(
           Effect.scoped,
           Effect.provide(layerService({ prefix: "usage-service-revision-test", home, settings })),
+        );
+      }),
+  );
+});
+
+const seedDroidTurn = (input: {
+  readonly id: string;
+  readonly provider?: string;
+  readonly model: string;
+  readonly completedAt: string;
+  readonly usage: unknown;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const provider = input.provider ?? "droid";
+    const runId = `run-${input.id}`;
+    const attemptId = `attempt-${input.id}`;
+    yield* sql`INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+      run_id: runId,
+      thread_id: `thread-${input.id}`,
+      ordinal: 1,
+      provider,
+      provider_instance_id: provider,
+      provider_thread_id: `provider-thread-${input.id}`,
+      status: "completed",
+      requested_at: input.completedAt,
+      payload_json: encodeUnknownJsonString({
+        id: runId,
+        modelSelection: { instanceId: provider, model: input.model },
+      }),
+    })}`;
+    yield* sql`INSERT INTO orchestration_v2_projection_run_attempts ${sql.insert({
+      attempt_id: attemptId,
+      thread_id: `thread-${input.id}`,
+      run_id: runId,
+      attempt_ordinal: 1,
+      root_node_id: `node-${input.id}`,
+      provider,
+      provider_instance_id: provider,
+      provider_thread_id: `provider-thread-${input.id}`,
+      provider_turn_id: null,
+      status: "completed",
+      payload_json: encodeUnknownJsonString({ nativeThreadId: `session-${input.id}` }),
+    })}`;
+    yield* sql`INSERT INTO orchestration_v2_projection_provider_turns ${sql.insert({
+      provider_turn_id: `turn-${input.id}`,
+      thread_id: `thread-${input.id}`,
+      provider_thread_id: `provider-thread-${input.id}`,
+      node_id: `node-${input.id}`,
+      run_attempt_id: attemptId,
+      ordinal: 1,
+      status: "completed",
+      started_at: input.completedAt,
+      completed_at: input.completedAt,
+      payload_json: encodeUnknownJsonString({ turnTokenUsage: input.usage }),
+    })}`;
+    return { runId };
+  });
+
+const seedDroidSubagent = (input: {
+  readonly id: string;
+  readonly runId: string;
+  readonly origin: "provider_native" | "app_owned";
+  readonly childSessionId: string;
+  readonly completedAt: string;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+      subagent_id: `subagent-${input.id}`,
+      thread_id: "thread-parent",
+      run_id: input.runId,
+      parent_node_id: "node-parent",
+      provider: "droid",
+      driver: "droid",
+      provider_instance_id: "droid",
+      child_thread_id: `child-thread-${input.id}`,
+      origin: input.origin,
+      status: "completed",
+      started_at: input.completedAt,
+      completed_at: input.completedAt,
+      updated_at: input.completedAt,
+      payload_json: encodeUnknownJsonString({
+        nativeTaskRef: { driver: "droid", nativeId: input.childSessionId, strength: "strong" },
+      }),
+    })}`;
+  });
+
+describe("Droid usage", () => {
+  it.effect(
+    "counts each Droid turn and native sub-agent once, priced through Droid's custom models",
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* setup;
+        const factory = NodePath.join(home, ".factory");
+        const sessions = NodePath.join(factory, "sessions", "-proj");
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(sessions, { recursive: true });
+          await NodeFSP.writeFile(
+            NodePath.join(factory, "settings.json"),
+            encodeUnknownJsonString({
+              customModels: [
+                {
+                  id: "custom:claude-opus-5-5-hub",
+                  model: "claude-opus-5-5",
+                  provider: "anthropic",
+                  baseUrl: "http://127.0.0.1:8317/v1",
+                  apiKey: "FIXTURE-NOT-A-KEY",
+                },
+              ],
+            }),
+          );
+          for (const id of ["child-native", "child-delegated"]) {
+            await NodeFSP.writeFile(
+              NodePath.join(sessions, `${id}.settings.json`),
+              encodeUnknownJsonString({
+                model: "claude-haiku-5-5",
+                tokenUsage: { inputTokens: 5, outputTokens: 7, thinkingTokens: 2 },
+              }),
+            );
+          }
+        });
+        yield* Effect.gen(function* () {
+          const { runId } = yield* seedDroidTurn({
+            id: "main",
+            model: "custom:claude-opus-5-5-hub",
+            completedAt: "2026-08-01T10:00:00.000Z",
+            usage: {
+              usageScope: "main_agent",
+              inputTokens: 130,
+              cachedInputTokens: 20,
+              cacheCreationTokens: 10,
+              outputTokens: 10,
+              reasoningTokens: 4,
+              hasSubagents: true,
+              usageStatus: "complete",
+            },
+          });
+          yield* seedDroidTurn({
+            id: "outside-window",
+            model: "claude-opus-5-5",
+            completedAt: "2026-07-01T10:00:00.000Z",
+            usage: { usageStatus: "complete", inputTokens: 1000, outputTokens: 1000 },
+          });
+          yield* seedDroidTurn({
+            id: "unavailable",
+            model: "claude-opus-5-5",
+            completedAt: "2026-08-01T11:00:00.000Z",
+            usage: { usageStatus: "unavailable", hasSubagents: false },
+          });
+          yield* seedDroidTurn({
+            id: "acp",
+            provider: "acpRegistry_factory_droid",
+            model: "claude-opus-5-5",
+            completedAt: "2026-08-01T10:00:00.000Z",
+            usage: { usageStatus: "complete", inputTokens: 1000, outputTokens: 1000 },
+          });
+          yield* seedDroidSubagent({
+            id: "native",
+            runId,
+            origin: "provider_native",
+            childSessionId: "child-native",
+            completedAt: "2026-08-01T10:00:00.000Z",
+          });
+          // A T3-delegated child is its own thread whose turns count as ordinary turns.
+          yield* seedDroidSubagent({
+            id: "delegated",
+            runId,
+            origin: "app_owned",
+            childSessionId: "child-delegated",
+            completedAt: "2026-08-01T10:00:00.000Z",
+          });
+
+          const service = yield* UsageService.make;
+          const summary = yield* service.readSummary(WINDOW);
+          const droid = summary.buckets
+            .filter((bucket) => bucket.provider === "droid")
+            .toSorted((left, right) => right.model.localeCompare(left.model));
+          assert.deepStrictEqual(
+            droid.map((bucket) => [bucket.model, bucket.totals, bucket.costUsd, bucket.records]),
+            [
+              [
+                "custom:claude-opus-5-5-hub",
+                {
+                  uncachedInputTokens: 100,
+                  cachedInputTokens: 20,
+                  cacheCreationTokens: 10,
+                  outputTokens: 10,
+                  reasoningTokens: 4,
+                },
+                100 + 20 + 10 + 20,
+                1,
+              ],
+              [
+                "claude-haiku-5-5 (sub-agent)",
+                {
+                  uncachedInputTokens: 5,
+                  cachedInputTokens: 0,
+                  cacheCreationTokens: 0,
+                  outputTokens: 7,
+                  reasoningTokens: 2,
+                },
+                5 + 7 * 3,
+                1,
+              ],
+            ],
+          );
+          const source = summary.sources.find((entry) => entry.fingerprint.provider === "droid");
+          assert.strictEqual(source?.status, "ok");
+          assert.strictEqual(source?.distinctSessions, 2);
+          assert.notInclude(JSON.stringify(summary), "FIXTURE-NOT-A-KEY");
+        }).pipe(
+          Effect.provide(
+            layerService({
+              prefix: "usage-droid",
+              home,
+              settings: {
+                providerInstances: {
+                  [ProviderInstanceId.make("droid")]: { driver: ProviderDriverKind.make("droid") },
+                },
+              },
+              ratesDocument: {
+                "claude-opus-5-5": {
+                  input_cost_per_token: 1,
+                  output_cost_per_token: 2,
+                  cache_read_input_token_cost: 1,
+                  cache_creation_input_token_cost: 1,
+                },
+                "claude-haiku-5-5": { input_cost_per_token: 1, output_cost_per_token: 3 },
+              },
+            }),
+          ),
         );
       }),
   );

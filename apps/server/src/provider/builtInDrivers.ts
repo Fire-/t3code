@@ -16,6 +16,12 @@ import type {
   ProviderUsageReaderEnv,
 } from "@t3tools/provider-core/server/driver";
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
+import type { DroidSettings } from "@t3tools/provider-droid/settings";
+import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
+import type * as FileSystem from "effect/FileSystem";
+import type * as Path from "effect/Path";
+import type * as DroidUsageHistory from "../usage/DroidUsageHistory.ts";
+import { droidUsageReader } from "./Drivers/droidUsage.ts";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv
@@ -44,6 +50,13 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   AcpRegistryDriver,
 ];
 
+// The Droid package has no access to T3's database, so its usage reader is attached here.
+const DroidUsageDriver: ProviderDriver<
+  DroidSettings,
+  DroidDriverEnv,
+  DroidUsageHistory.DroidUsageHistory | FileSystem.FileSystem | Path.Path
+> = { ...DroidDriver, usage: droidUsageReader };
+
 export type BuiltInUsageReadersEnv =
   | ProviderUsageReaderEnv<typeof ClaudeDriver>
   | ProviderUsageReaderEnv<typeof CodexDriver>
@@ -51,7 +64,8 @@ export type BuiltInUsageReadersEnv =
   | ProviderUsageReaderEnv<typeof AntigravityDriver>
   | ProviderUsageReaderEnv<typeof CursorDriver>
   | ProviderUsageReaderEnv<typeof PiDriver>
-  | ProviderUsageReaderEnv<typeof MuseDriver>;
+  | ProviderUsageReaderEnv<typeof MuseDriver>
+  | ProviderUsageReaderEnv<typeof DroidUsageDriver>;
 
 /** Order matters: aggregation keeps the first duplicate record. */
 export const BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
@@ -64,4 +78,5 @@ export const BUILT_IN_USAGE_DRIVERS: ReadonlyArray<
   MuseDriver,
   AntigravityDriver,
   CursorDriver,
+  DroidUsageDriver,
 ];

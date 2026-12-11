@@ -1,0 +1,221 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  DROID_SUBAGENT_MODEL_SUFFIX,
+  droidChildTotals,
+  droidRateModel,
+  droidTurnTotals,
+  droidUsageRecords,
+  type DroidSubagentRow,
+  type DroidTurnRow,
+} from "./droidUsage.ts";
+
+const routes = [
+  {
+    id: "custom:claude-opus-5-5-hub",
+    model: "claude-opus-5-5",
+    provider: "anthropic",
+    endpoint: "http://127.0.0.1:8317",
+  },
+  {
+    id: "custom:Inkling-2-Mini-(local)-0",
+    model: "inkling-2-mini",
+    provider: "generic-chat-completion-api",
+    endpoint: "http://127.0.0.1:8347",
+  },
+];
+
+const turn = (overrides: Partial<DroidTurnRow> = {}): DroidTurnRow => ({
+  providerTurnId: "provider-turn:1",
+  instanceId: "droid",
+  sessionId: "session-1",
+  model: "claude-opus-5-5",
+  startedAt: "2026-12-10T10:00:00.000Z",
+  completedAt: "2026-12-10T10:05:00.000Z",
+  usageJson: JSON.stringify({
+    usageScope: "main_agent",
+    inputTokens: 181638,
+    cachedInputTokens: 157766,
+    cacheCreationTokens: 23494,
+    outputTokens: 7325,
+    reasoningTokens: 4171,
+    hasSubagents: false,
+    usageStatus: "complete",
+  }),
+  ...overrides,
+});
+
+const subagent = (overrides: Partial<DroidSubagentRow> = {}): DroidSubagentRow => ({
+  subagentId: "node:subagent:1",
+  instanceId: "droid",
+  childSessionId: "child-1",
+  parentModel: "custom:claude-opus-5-5-hub",
+  startedAt: "2026-12-10T10:01:00.000Z",
+  completedAt: "2026-12-10T10:03:00.000Z",
+  ...overrides,
+});
+
+describe("droidTurnTotals", () => {
+  it("splits input into uncached, cache reads, and cache writes without double counting", () => {
+    expect(droidTurnTotals(turn().usageJson)).toEqual({
+      uncachedInputTokens: 378,
+      cachedInputTokens: 157766,
+      cacheCreationTokens: 23494,
+      outputTokens: 7325,
+      reasoningTokens: 4171,
+    });
+  });
+
+  it("skips missing, unavailable, malformed, and zero usage", () => {
+    expect(droidTurnTotals(null)).toBeNull();
+    expect(droidTurnTotals("{ not json")).toBeNull();
+    expect(
+      droidTurnTotals(JSON.stringify({ usageStatus: "unavailable", hasSubagents: false })),
+    ).toBeNull();
+    expect(
+      droidTurnTotals(JSON.stringify({ usageStatus: "complete", inputTokens: 0, outputTokens: 0 })),
+    ).toBeNull();
+  });
+
+  it("keeps a partial turn's counted tokens", () => {
+    expect(
+      droidTurnTotals(JSON.stringify({ usageStatus: "partial", inputTokens: 10, outputTokens: 2 })),
+    ).toEqual({
+      uncachedInputTokens: 10,
+      cachedInputTokens: 0,
+      cacheCreationTokens: 0,
+      outputTokens: 2,
+      reasoningTokens: 0,
+    });
+  });
+});
+
+describe("droidChildTotals", () => {
+  it("reads a Droid session's own counts, where input excludes cache and thinking is output", () => {
+    expect(
+      droidChildTotals({
+        inputTokens: 28,
+        outputTokens: 12858,
+        cacheCreationTokens: 65877,
+        cacheReadTokens: 659589,
+        thinkingTokens: 4560,
+        factoryCredits: 287435,
+      }),
+    ).toEqual({
+      uncachedInputTokens: 28,
+      cachedInputTokens: 659589,
+      cacheCreationTokens: 65877,
+      outputTokens: 12858,
+      reasoningTokens: 4560,
+    });
+    expect(droidChildTotals({ inputTokens: 0, outputTokens: 0 })).toBeNull();
+    expect(droidChildTotals(undefined)).toBeNull();
+  });
+});
+
+describe("droidRateModel", () => {
+  it("maps a custom model to its upstream model from Droid's settings", () => {
+    expect(droidRateModel("custom:claude-opus-5-5-hub", routes)).toBe("claude-opus-5-5");
+    expect(droidRateModel("custom:Inkling-2-Mini-(local)-0", routes)).toBe("inkling-2-mini");
+  });
+
+  it("strips the custom prefix and hub suffix when settings do not list the model", () => {
+    expect(droidRateModel("custom:claude-haiku-5-5-hub")).toBe("claude-haiku-5-5");
+    expect(droidRateModel("custom:claude-haiku-5-5-hub", routes)).toBe("claude-haiku-5-5");
+  });
+
+  it("leaves Droid's built-in model ids alone", () => {
+    expect(droidRateModel("claude-opus-5-5", routes)).toBe("claude-opus-5-5");
+    expect(droidRateModel("auto")).toBe("auto");
+  });
+});
+
+describe("droidUsageRecords", () => {
+  it("makes one record per provider turn, at completion time, with a stable dedupe key", () => {
+    const records = droidUsageRecords({
+      turns: [
+        turn({ model: "custom:claude-opus-5-5-hub" }),
+        turn({ providerTurnId: "provider-turn:2", completedAt: null }),
+        turn({ providerTurnId: "provider-turn:3", usageJson: null }),
+      ],
+      subagents: [],
+      children: new Map(),
+      routes: () => routes,
+    });
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      provider: "droid",
+      model: "custom:claude-opus-5-5-hub",
+      rateModel: "claude-opus-5-5",
+      sessionId: "session-1",
+      timestampMs: Date.parse("2026-12-10T10:05:00.000Z"),
+      reportedCostUsd: null,
+      speed: "standard",
+      dedupeKey: "droid:turn:provider-turn:1",
+    });
+    expect(records[1]).toMatchObject({
+      model: "claude-opus-5-5",
+      timestampMs: Date.parse("2026-12-10T10:00:00.000Z"),
+      dedupeKey: "droid:turn:provider-turn:2",
+    });
+    expect(records[1]).not.toHaveProperty("rateModel");
+  });
+
+  it("records a Droid sub-agent separately, priced as its own model when known", () => {
+    const records = droidUsageRecords({
+      turns: [],
+      subagents: [
+        subagent(),
+        subagent({ subagentId: "node:subagent:2", childSessionId: "child-2" }),
+      ],
+      children: new Map([
+        [
+          "child-1",
+          {
+            model: "claude-haiku-5-5",
+            tokenUsage: { inputTokens: 5, outputTokens: 7, cacheReadTokens: 11 },
+          },
+        ],
+        ["child-2", { model: null, tokenUsage: { inputTokens: 3, outputTokens: 4 } }],
+      ]),
+      routes: () => routes,
+    });
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      provider: "droid",
+      model: `claude-haiku-5-5${DROID_SUBAGENT_MODEL_SUFFIX}`,
+      rateModel: "claude-haiku-5-5",
+      sessionId: "child-1",
+      timestampMs: Date.parse("2026-12-10T10:03:00.000Z"),
+      dedupeKey: "droid:subagent:node:subagent:1",
+      totals: {
+        uncachedInputTokens: 5,
+        cachedInputTokens: 11,
+        cacheCreationTokens: 0,
+        outputTokens: 7,
+        reasoningTokens: 0,
+      },
+    });
+    // Without the child's model it prices as the parent's.
+    expect(records[1]).toMatchObject({
+      model: `custom:claude-opus-5-5-hub${DROID_SUBAGENT_MODEL_SUFFIX}`,
+      rateModel: "claude-opus-5-5",
+      sessionId: "child-2",
+    });
+  });
+
+  it("skips a sub-agent whose session usage is unknown or zero", () => {
+    expect(
+      droidUsageRecords({
+        turns: [],
+        subagents: [
+          subagent(),
+          subagent({ subagentId: "b", childSessionId: null }),
+          subagent({ subagentId: "c", childSessionId: "zero" }),
+        ],
+        children: new Map([["zero", { model: "x", tokenUsage: { inputTokens: 0 } }]]),
+        routes: () => [],
+      }),
+    ).toEqual([]);
+  });
+});
