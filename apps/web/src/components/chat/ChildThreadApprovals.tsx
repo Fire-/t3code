@@ -14,6 +14,7 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ApprovalEscalationNote } from "./ApprovalEscalationNote";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -51,6 +52,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
         </p>
       ) : null}
       {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
+      {approval.escalation ? (
+        <div className="mt-2">
+          <ApprovalEscalationNote escalation={approval.escalation} />
+        </div>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="mt-2 text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}

@@ -3,6 +3,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ApprovalEscalation,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserInputQuestion,
   ProviderApprovalFullAccessOverride,
@@ -65,6 +66,8 @@ export interface ThreadPendingApproval {
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
+  /** The delegating thread's advice when it handed this approval to the user. */
+  readonly escalation?: OrchestrationV2ApprovalEscalation;
 }
 
 export interface ApprovalTextPart {
@@ -544,6 +547,7 @@ export function derivePendingThreadRequests(
       ...(request.responseCapability.type === "live" && request.responseCapability.supportsFeedback
         ? { supportsFeedback: true }
         : {}),
+      ...(request.escalation === undefined ? {} : { escalation: request.escalation }),
     });
   }
 

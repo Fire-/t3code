@@ -17,7 +17,7 @@ vi.mock("../../state/threads", () => ({
 
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 
-function setup() {
+function setup(escalation?: ChildThreadApproval["approval"]["escalation"]) {
   state.respond.mockReset();
   state.respond
     .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Child environment offline"))))
@@ -36,6 +36,7 @@ function setup() {
         detail: "Run compiler",
         createdAt: "2026-11-01T00:00:00.000Z",
         responseCapability: "live",
+        ...(escalation === undefined ? {} : { escalation }),
       },
     },
   ]);
@@ -49,4 +50,22 @@ it("shows a failed decision and clears the error when the user retries", async (
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("shows the delegating thread's recommendation beside the approve button", async () => {
+  const thread = setup({
+    byThreadId: ThreadId.make("parent"),
+    recommendation: "approve",
+    why: "It only reflows the source files.",
+  });
+  await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
+  const note = screen.getByRole("note", { name: "Delegating thread's recommendation" });
+  await expect
+    .element(note)
+    .toHaveTextContent(
+      "Delegating thread: Recommends approving. It only reflows the source files.",
+    );
+  await expect
+    .element(screen.getByRole("button", { name: "Approve", exact: true }))
+    .toBeInTheDocument();
 });
