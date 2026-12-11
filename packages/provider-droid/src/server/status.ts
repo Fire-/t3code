@@ -231,8 +231,9 @@ const discoverDroidModels = Effect.fn("DroidProviderStatus.discoverDroidModels")
 
 /**
  * Best-effort credential hint. It looks at two things only: whether `FACTORY_API_KEY` is
- * non-blank, and whether a listing of `~/.factory` has an entry named `auth*`. No file in
- * there is ever opened, read, copied, or logged.
+ * non-blank, and whether a listing of `~/.factory` has an entry named `auth*`. It lists
+ * `~/.factory` and never opens a file there. Custom model routes are read from `settings.json`
+ * by `readDroidCustomModelRoutes` in `factorySettings.ts`.
  */
 export const detectDroidAuthHint = Effect.fn("detectDroidAuthHint")(function* (
   environment: NodeJS.ProcessEnv,
