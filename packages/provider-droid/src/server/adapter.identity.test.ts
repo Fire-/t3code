@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - take a synchronous disk snapshot inside the fake RPC receiver.
+// oxlint-disable effecttsgo/node-builtin-import -- take a synchronous disk snapshot inside the fake RPC receiver.
 import * as NodeFS from "node:fs";
 import { assert, it } from "@effect/vitest";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";

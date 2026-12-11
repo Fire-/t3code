@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off preferSchemaOverJson:off globalTimers:off - runs as the body of a fake `droid` child process, outside Effect.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- runs as the body of a fake droid child process, outside Effect.
 import * as NodeFS from "node:fs";
 
 /**

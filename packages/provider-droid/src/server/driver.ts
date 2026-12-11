@@ -152,10 +152,8 @@ export const DroidDriver: ProviderDriver<DroidSettings, DroidDriverEnv> = {
       initialSnapshot: (settings) =>
         buildInitialDroidProviderSnapshot(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider: checkDroidProviderStatus(effectiveConfig, processEnv).pipe(
-        Effect.flatMap((draft) =>
-          Ref.get(authFailed).pipe(
-            Effect.map((failed) => (failed ? withDroidAuthFailure(draft) : draft)),
-          ),
+        Effect.zipWith(Ref.get(authFailed), (draft, failed) =>
+          failed ? withDroidAuthFailure(draft) : draft,
         ),
         Effect.filterOrElse(
           (draft) => !(draft.enabled && draft.installed),

@@ -2596,12 +2596,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
               ...(behindWake ? { queuePlacement: "end_of_turn" } : {}),
               ...(payload.images.length === 0 ? {} : { images: payload.images }),
             }).pipe(
-              Effect.onExit((exit) =>
-                Exit.isFailure(exit)
-                  ? Effect.sync(() => {
-                      if (state.activeTurn === turn) state.activeTurn = null;
-                    })
-                  : Effect.void,
+              Effect.onError(() =>
+                Effect.sync(() => {
+                  if (state.activeTurn === turn) state.activeTurn = null;
+                }),
               ),
             );
           }
