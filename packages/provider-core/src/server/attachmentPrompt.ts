@@ -8,7 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- The adapters calling this provide no FileSystem service.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The adapters calling this provide no FileSystem service.
 import * as NodeFSP from "node:fs/promises";
 
 const encodePromptJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
