@@ -175,7 +175,7 @@ describe("sync task", () => {
     NodeFS.writeFileSync(NodePath.join(work, "upstream.txt"), "local\n");
     linkGitOverlay(REAL_GIT_OVERLAY);
     const r = runSync();
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(3);
     expect(r.out).toContain("ERROR: sync stopped: git-overlay exited 41 on overlay/aaa");
     expect(r.out).toContain("no staging branch was left behind");
     expect(isAncestor("origin/main", "overlay/bbb")).toBe(false);
@@ -187,7 +187,7 @@ describe("sync task", () => {
     git(work, "worktree", "add", "--quiet", linked, "overlay/aaa");
     linkStub();
     const r = runSync("conflict");
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(3);
     expect(r.out).toContain("ERROR: sync stopped: git-overlay exited 1 on overlay/aaa");
     expect(r.out).toContain(`staging branch: ${STAGING}`);
     expect(r.out).toContain("conflicted files: shared.txt");
@@ -202,7 +202,7 @@ describe("sync task", () => {
     newFixture();
     linkStub();
     const r = runSync("leave");
-    expect(r.code).not.toBe(0);
+    expect(r.code).toBe(3);
     expect(r.out).toContain(
       "ERROR: sync stopped: git-overlay exited 0 but did not finish overlay/aaa",
     );

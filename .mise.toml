@@ -64,6 +64,7 @@ done
 
 # Stops at the first overlay git-overlay does not finish, so no later overlay is built on a
 # half-done one. The checkout stays where git-overlay stopped, so the conflicts can be finished there.
+# Exit 3 means git-overlay stopped on an overlay. Exit 1 is reserved for the conflict listing below.
 stop_on_overlay() {
   overlay=$1
   reason=$2
@@ -79,7 +80,7 @@ stop_on_overlay() {
   else
     echo "  no staging branch was left behind. Fix the cause above, then rerun: mise run sync."
   fi
-  exit 1
+  exit 3
 }
 for b in $pending; do
   rc=0

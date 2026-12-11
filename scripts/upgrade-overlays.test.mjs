@@ -133,7 +133,7 @@ describe("branches with no entry in this run's state", () => {
       overlays: { "overlay/aaa": { status: "pending", before: sha("overlay/aaa") } },
     });
   };
-  const missing = "overlay/new has no entry in this run's state";
+  const missing = `overlay/new has no entry in this run's state (run ${RUN}); it was probably created after plan ran. Stop and report this to ember. Don't abandon the run or rerun plan.`;
 
   it("names the branch in intent instead of throwing a TypeError", () => {
     withNewOverlay();
@@ -156,10 +156,11 @@ describe("branches with no entry in this run's state", () => {
 });
 
 describe("sync when git-overlay stops", () => {
-  it("names the staging branch it left behind and does not report partial progress", () => {
+  // overlay/aaa is pending: upstream moves on after it branches off, so it lacks origin/main.
+  // Returns the directory that holds the stub mise, which goes first on PATH.
+  const withPendingOverlay = () => {
     newRepo();
     git("branch", "overlay/aaa", "origin/main");
-    // Upstream moves on, so overlay/aaa does not contain origin/main yet and sync must overlay it.
     const upstream = git(
       "commit-tree",
       "origin/main^{tree}",
@@ -175,13 +176,47 @@ describe("sync when git-overlay stops", () => {
     });
     const bin = NodePath.join(root, "bin");
     NodeFS.mkdirSync(bin);
-    // Stands in for mise run sync: git-overlay leaves its staging branch, then the task exits 1.
-    const mise = `#!/bin/sh\ngit branch ${STAGING} overlay/aaa\nexit 1\n`;
-    NodeFS.writeFileSync(NodePath.join(bin, "mise"), mise, { mode: 0o755 });
-    const r = upgrade(["sync"], { PATH: `${bin}:${env.PATH}` });
+    return bin;
+  };
+  // Stands in for mise run sync: `body` is the shell it runs.
+  const stubMise = (bin, body) => {
+    NodeFS.writeFileSync(NodePath.join(bin, "mise"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  };
+  const runSync = (bin) => upgrade(["sync"], { PATH: `${bin}:${env.PATH}` });
+
+  it("names the staging branch it left behind and does not report partial progress", () => {
+    const bin = withPendingOverlay();
+    // git-overlay leaves its staging branch, then the sync task exits 3.
+    stubMise(bin, `git branch ${STAGING} overlay/aaa\nexit 3`);
+    const r = runSync(bin);
     expect(r.code).toBe(1);
     expect(r.err).toContain(`git-overlay left ${STAGING}`);
     expect(r.out).not.toContain("Synced all but");
     expect(readState().steps.sync.status).toBe("failed");
+  });
+
+  it("stops on exit 3 with the task's own message when no staging branch is left", () => {
+    const bin = withPendingOverlay();
+    stubMise(
+      bin,
+      "echo 'ERROR: sync stopped: git-overlay exited 41 on overlay/aaa. The overlays after overlay/aaa were not attempted.'\nexit 3",
+    );
+    const r = runSync(bin);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(
+      "sync stopped: git-overlay stopped on an overlay and left no staging branch",
+    );
+    expect(r.err).toContain("ERROR: sync stopped: git-overlay exited 41 on overlay/aaa");
+    expect(r.out).not.toContain("Synced all but");
+    expect(readState().steps.sync.status).toBe("failed");
+  });
+
+  it("keeps exit 1 on the conflict path, which lists the overlays that did not sync", () => {
+    const bin = withPendingOverlay();
+    stubMise(bin, "exit 1");
+    const r = runSync(bin);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain("Synced all but 1");
+    expect(readState().steps.sync.status).toBe("partial");
   });
 });

@@ -93,7 +93,7 @@ const overlayEntry = (state, b) => {
   const o = state.overlays[b];
   if (!o)
     die(
-      `${b} has no entry in this run's state (run ${state.id}). It was probably created after plan ran, so this run does not know it. Abandon this run with: abandon "<why>", then start over with preflight. Do not rerun plan here: it resets the saved tips of the other overlays.`,
+      `${b} has no entry in this run's state (run ${state.id}); it was probably created after plan ran. Stop and report this to ember. Don't abandon the run or rerun plan.`,
     );
   return o;
 };
@@ -721,18 +721,29 @@ function sync() {
   const state = requireRun("running");
   requireSteps(state, "plan");
   const r = logged(state, "sync", MAIN, "mise", ["run", "sync"]);
-  // The sync task stops on an overlay git-overlay does not finish, and leaves its staging branch.
+  // The sync task exits 3 when git-overlay stops on an overlay. Exit 1 is its conflict listing,
+  // which sync reports below. A staging branch left by any non-zero exit also stops sync.
   const stuck =
     r.code === 0
       ? []
       : gitOk(MAIN, "branch", "--list", "*-overlayed-on-top-of-*", "--format=%(refname:short)")
           .split("\n")
           .filter(Boolean);
-  if (stuck.length) {
-    const layers = stuck.map((s) => s.replace(/-overlayed-on-top-of-.*$/, "")).join(", ");
-    record(state, "sync", "failed", { log: r.log, note: `git-overlay left ${stuck.join(", ")}` });
+  if (r.code === 3 || stuck.length) {
+    record(state, "sync", "failed", {
+      log: r.log,
+      note: stuck.length
+        ? `git-overlay left ${stuck.join(", ")}`
+        : "git-overlay stopped on an overlay",
+    });
+    if (stuck.length) {
+      const layers = stuck.map((s) => s.replace(/-overlayed-on-top-of-.*$/, "")).join(", ");
+      die(
+        `sync stopped: git-overlay left ${stuck.join(", ")} in ${MAIN}. Finish ${layers} there: resolve the conflicts, git add the files, then run: bash ${GIT_OVERLAY} --continue. If you resolved conflicts by hand, record it with: resolved ${layers} --note "<what conflicted and why>". Then rerun: sync. Log: ${r.log}`,
+      );
+    }
     die(
-      `sync stopped: git-overlay left ${stuck.join(", ")} in ${MAIN}. Finish ${layers} there: resolve the conflicts, git add the files, then run: bash ${GIT_OVERLAY} --continue. If you resolved conflicts by hand, record it with: resolved ${layers} --note "<what conflicted and why>". Then rerun: sync. Log: ${r.log}`,
+      `sync stopped: git-overlay stopped on an overlay and left no staging branch. Fix the cause in the log below, then rerun: sync. Log: ${r.log}\n${tail(r.log, 20)}`,
     );
   }
   const pending = [];
