@@ -327,6 +327,8 @@ interface ActiveDroidTurn {
   rateLimitCheckedAt: number | undefined;
   /** Completes when the turn ends, so the watchdog stops waiting on it. */
   readonly finished: Deferred.Deferred<void>;
+  /** Completes when activity moves the quiet window, so the watchdog re-times its wait. */
+  activity: Deferred.Deferred<void>;
   /**
    * Steers Droid accepted but has not echoed yet, by message id with the text sent. Droid queues
    * a steer behind the running native turn, so it may only start after that turn's completion:
@@ -1835,10 +1837,18 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
       });
 
+      /** Moves a turn's quiet window to now, and wakes the watchdog so it re-times its wait. */
+      const noteActivity = Effect.fnUntraced(function* (turn: ActiveDroidTurn) {
+        turn.lastActivityMs = yield* Clock.currentTimeMillis;
+        const previous = turn.activity;
+        turn.activity = yield* Deferred.make<void>();
+        yield* Deferred.succeed(previous, undefined);
+      });
+
       const handleEvent = Effect.fnUntraced(function* (event: DroidRpcEvent) {
         // Anything Droid sends, of whatever session, shows it is alive.
         const active = threadState?.activeTurn;
-        if (active != null) active.lastActivityMs = yield* Clock.currentTimeMillis;
+        if (active != null) yield* noteActivity(active);
         if (event._tag === "Request") return yield* handleInbound(event);
         const bound = boundNativeId();
         if (bound === undefined || (event.sessionId !== undefined && event.sessionId !== bound)) {
@@ -2443,6 +2453,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         turn: ActiveDroidTurn,
       ) {
         while (state.activeTurn === turn) {
+          // Taken before the clock is read, so activity after this point wakes the wait below.
+          const activity = turn.activity;
           const now = yield* Clock.currentTimeMillis;
           const quiet = awaitsQuietWork(state, turn);
           const quietSince = turn.lastActivityMs;
@@ -2460,8 +2472,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           }
           const wait = Math.min(checkWait, limitWait);
           if (wait > 0) {
-            const finished = yield* Deferred.await(turn.finished).pipe(Effect.timeoutOption(wait));
-            if (Option.isSome(finished)) return;
+            const woke = yield* Effect.raceFirst(
+              Deferred.await(turn.finished).pipe(Effect.as("finished" as const)),
+              Deferred.await(activity).pipe(Effect.as("activity" as const)),
+            ).pipe(Effect.timeoutOption(wait));
+            if (Option.isSome(woke) && woke.value === "finished") return;
           } else if (
             // A wait scheduled after the early check still ends the turn as a usage limit.
             (turn.compaction === undefined &&
@@ -2581,6 +2596,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             startedAtMs,
             rateLimitCheckedAt: undefined,
             finished: yield* Deferred.make<void>(),
+            activity: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
             awaitingNative: new Set(),
             compaction: undefined,
@@ -2795,7 +2811,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         yield* rpc.respond(pending.inboundId, reply);
         pendingRequests.delete(key);
         // Droid has been waiting on t3 and now has the answer: its silence counts from here.
-        pending.turn.lastActivityMs = yield* Clock.currentTimeMillis;
+        yield* noteActivity(pending.turn);
         if (kind.type === "permission" && (decision === "decline" || decision === "cancel")) {
           // Droid reports the declined tool as an error result; that is a refusal, not a failure.
           pending.turn.mapper = {
@@ -3115,6 +3131,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             startedAtMs,
             rateLimitCheckedAt: undefined,
             finished: yield* Deferred.make<void>(),
+            activity: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
             awaitingNative: new Set(),
             compaction,
