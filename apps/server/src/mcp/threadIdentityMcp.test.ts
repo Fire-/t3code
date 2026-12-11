@@ -1,7 +1,15 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,9 +19,17 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as ServerConfig from "../config.ts";
+import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import { withInitialIdentity } from "./threadIdentityMcp.ts";
 import * as ThreadMetadataMcpService from "./ThreadMetadataMcpService.ts";
 
@@ -31,58 +47,96 @@ const scope: McpInvocationScope = {
   issuedAt: 0,
 };
 
+const instanceId = ProviderInstanceId.make("codex");
+const adapter = {
+  instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("No provider process needed for identity commands"),
+} as ProviderAdapter.ProviderAdapterV2["Service"];
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerOrchestrator = Layer.mergeAll(
+  layerDatabase,
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
+  ProviderReplayHarness.layerWithRegistry(
+    { name: "thread-identity-mcp" },
+    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    { databaseLayer: layerDatabase, runEffectWorker: false },
+  ),
+);
+// The service builds its own ThreadCommandExecutor.layer; providing the same layer value here
+// lets the memoized build hand the test that same executor, so the test can hold the real lock.
+const layerIdentityService = ThreadMetadataMcpService.layer.pipe(
+  Layer.provide(NodeCrypto.layer),
+  Layer.provideMerge(ThreadCommandExecutor.layer),
+  Layer.provide(
+    ThreadManagementService.layer.pipe(
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+    ),
+  ),
+  Layer.provideMerge(layerOrchestrator),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-identity-lock-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
+
 it.live("reads thread identity without waiting on the thread command lock", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:no-lock-on-get");
-    const shell = liveThreadShell(threadId);
-    const setEntered = yield* Deferred.make<void>();
-    const releaseSet = yield* Deferred.make<void>();
-    const reads = yield* Ref.make(0);
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create:${threadId}`),
+      threadId,
+      projectId: ProjectId.make("project:identity"),
+      title: "Identity",
+      modelSelection: { instanceId, model: "gpt-5" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* ThreadIdentity.set(stateDir, threadId, { name: "Lark" });
 
-    const layer = ThreadMetadataMcpService.layer.pipe(
-      Layer.provide(NodeCrypto.layer),
-      Layer.provide(
-        Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: () =>
-            Effect.gen(function* () {
-              const count = yield* Ref.updateAndGet(reads, (n) => n + 1);
-              if (count === 1) {
-                yield* Deferred.succeed(setEntered, undefined);
-                yield* Deferred.await(releaseSet);
-              }
-              return shell;
-            }),
-        }),
-      ),
-      Layer.provideMerge(
-        ServerConfig.layerTest(process.cwd(), { prefix: "t3-identity-lock-" }).pipe(
-          Layer.provideMerge(NodeServices.layer),
-        ),
+    const lockHeld = yield* Deferred.make<void>();
+    const releaseLock = yield* Deferred.make<void>();
+    const holder = yield* Effect.forkChild(
+      executor.withLock(
+        threadId,
+        Deferred.succeed(lockHeld, undefined).pipe(Effect.andThen(Deferred.await(releaseLock))),
       ),
     );
+    yield* Deferred.await(lockHeld);
 
-    yield* Effect.gen(function* () {
-      const { stateDir } = yield* ServerConfig.ServerConfig;
-      const service = yield* ThreadMetadataMcpService.ThreadMetadataMcpService;
-      yield* ThreadIdentity.set(stateDir, threadId, { name: "Lark" });
+    // A write must queue behind the held lock, which shows the test holds the service's lock.
+    const setFiber = yield* Effect.forkChild(
+      service.identity(scope, { threadId, action: "set", name: "Wren" }),
+    );
+    const blockedSet = yield* Fiber.join(setFiber).pipe(Effect.timeoutOption("200 millis"));
+    assert.isTrue(Option.isNone(blockedSet), "set should wait for the thread command lock");
 
-      const setFiber = yield* Effect.forkChild(
-        service.identity(scope, { threadId, action: "set", name: "Wren" }),
-      );
-      yield* Deferred.await(setEntered);
+    const got = yield* service
+      .identity(scope, { threadId, action: "get" })
+      .pipe(Effect.timeoutOption("200 millis"));
+    yield* Deferred.succeed(releaseLock, undefined);
+    yield* Fiber.await(holder);
+    yield* Fiber.await(setFiber);
 
-      const got = yield* service
-        .identity(scope, { threadId, action: "get" })
-        .pipe(Effect.timeoutOption("200 millis"));
-      yield* Deferred.succeed(releaseSet, undefined);
-      yield* Fiber.await(setFiber);
-
-      if (Option.isNone(got)) {
-        assert.fail("expected get to finish without waiting for set lock");
-      }
-      assert.deepEqual(got.value, { threadId, identity: { name: "Lark" } });
-    }).pipe(Effect.provide(layer));
-  }).pipe(Effect.scoped),
+    if (Option.isNone(got)) {
+      assert.fail("expected get to finish without waiting for set lock");
+    }
+    assert.deepEqual(got.value, { threadId, identity: { name: "Lark" } });
+    assert.deepEqual(yield* ThreadIdentity.get(stateDir, threadId), { name: "Wren" });
+  }).pipe(Effect.provide(layerIdentityService), Effect.scoped),
 );
 
 it.effect(
