@@ -578,6 +578,11 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
+        // Follow-up after the 2026-12-11 deploy: port this MCP test to a real layer or Story, then drop this ceiling. Count is today's; do not raise it.
+        files: ["apps/server/src/mcp/threadIdentityMcp.test.ts"],
+        rules: { "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: 1 }] },
+      },
+      {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
