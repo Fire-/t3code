@@ -3209,7 +3209,7 @@ describe("Droid usage", () => {
             await NodeFSP.writeFile(
               NodePath.join(sessions, `${id}.settings.json`),
               encodeUnknownJsonString({
-                model: "claude-haiku-5-5",
+                model: "custom:claude-opus-5-5-hub",
                 tokenUsage: { inputTokens: 5, outputTokens: 7, thinkingTokens: 2 },
               }),
             );
@@ -3271,32 +3271,21 @@ describe("Droid usage", () => {
           const droid = summary.buckets
             .filter((bucket) => bucket.provider === "droid")
             .toSorted((left, right) => right.model.localeCompare(left.model));
+          // The native sub-agent ran the parent's model, so it folds into that model's row.
           assert.deepStrictEqual(
             droid.map((bucket) => [bucket.model, bucket.totals, bucket.costUsd, bucket.records]),
             [
               [
                 "custom:claude-opus-5-5-hub",
                 {
-                  uncachedInputTokens: 100,
+                  uncachedInputTokens: 105,
                   cachedInputTokens: 20,
                   cacheCreationTokens: 10,
-                  outputTokens: 10,
-                  reasoningTokens: 4,
+                  outputTokens: 17,
+                  reasoningTokens: 6,
                 },
-                100 + 20 + 10 + 20,
-                1,
-              ],
-              [
-                "claude-haiku-5-5 (sub-agent)",
-                {
-                  uncachedInputTokens: 5,
-                  cachedInputTokens: 0,
-                  cacheCreationTokens: 0,
-                  outputTokens: 7,
-                  reasoningTokens: 2,
-                },
-                5 + 7 * 3,
-                1,
+                100 + 20 + 10 + 20 + 5 + 7 * 2,
+                2,
               ],
             ],
           );

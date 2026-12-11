@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  DROID_SUBAGENT_MODEL_SUFFIX,
   droidChildTotals,
   droidRateModel,
   droidTurnTotals,
@@ -161,7 +160,7 @@ describe("droidUsageRecords", () => {
     expect(records[1]).not.toHaveProperty("rateModel");
   });
 
-  it("records a Droid sub-agent separately, priced as its own model when known", () => {
+  it("records a Droid sub-agent under its own model, or the parent's when unknown", () => {
     const records = droidUsageRecords({
       turns: [],
       subagents: [
@@ -183,8 +182,7 @@ describe("droidUsageRecords", () => {
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({
       provider: "droid",
-      model: `claude-haiku-5-5${DROID_SUBAGENT_MODEL_SUFFIX}`,
-      rateModel: "claude-haiku-5-5",
+      model: "claude-haiku-5-5",
       sessionId: "child-1",
       timestampMs: Date.parse("2026-12-10T10:03:00.000Z"),
       dedupeKey: "droid:subagent:node:subagent:1",
@@ -198,10 +196,12 @@ describe("droidUsageRecords", () => {
     });
     // Without the child's model it prices as the parent's.
     expect(records[1]).toMatchObject({
-      model: `custom:claude-opus-5-5-hub${DROID_SUBAGENT_MODEL_SUFFIX}`,
+      model: "custom:claude-opus-5-5-hub",
       rateModel: "claude-opus-5-5",
       sessionId: "child-2",
+      dedupeKey: "droid:subagent:node:subagent:2",
     });
+    expect(records[0]).not.toHaveProperty("rateModel");
   });
 
   it("skips a sub-agent whose session usage is unknown or zero", () => {

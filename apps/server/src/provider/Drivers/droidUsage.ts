@@ -26,8 +26,6 @@ import type {
 
 export type { DroidChildSession, DroidSubagentRow, DroidTurnRow };
 
-export const DROID_SUBAGENT_MODEL_SUFFIX = " (sub-agent)";
-
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 function nonZero(totals: UsageTokenTotals): UsageTokenTotals | null {
@@ -132,13 +130,13 @@ export function droidUsageRecords(input: {
     const totals = child === undefined ? null : droidChildTotals(child.tokenUsage);
     const timestampMs = recordTime(subagent.completedAt, subagent.startedAt);
     if (totals === null || timestampMs === null) continue;
-    const ownModel = child?.model ?? subagent.parentModel ?? "unknown";
-    const model = `${ownModel}${DROID_SUBAGENT_MODEL_SUFFIX}`;
+    // Same model, same price: a sub-agent shares its model's row with the main agent.
+    const model = child?.model ?? subagent.parentModel ?? "unknown";
     records.push({
       provider: "droid",
       timestampMs,
       model,
-      rateModel: droidRateModel(ownModel, input.routes(subagent.instanceId)),
+      ...withRateModel(model, droidRateModel(model, input.routes(subagent.instanceId))),
       sessionId: subagent.childSessionId,
       totals,
       reportedCostUsd: null,
@@ -158,10 +156,7 @@ export const droidUsageReader: ProviderUsageReader<
 > = {
   kind: "scan",
   provider: "droid",
-  rateModel: (model) =>
-    model.endsWith(DROID_SUBAGENT_MODEL_SUFFIX)
-      ? droidRateModel(model.slice(0, -DROID_SUBAGENT_MODEL_SUFFIX.length))
-      : droidRateModel(model),
+  rateModel: (model) => droidRateModel(model),
   scan: Effect.fn("droidUsageReader.scan")(function* ({ instances, windowStartMs, stateDir }) {
     if (stateDir === undefined || instances.length === 0) return [];
     const history = yield* DroidUsageHistory.DroidUsageHistory;
