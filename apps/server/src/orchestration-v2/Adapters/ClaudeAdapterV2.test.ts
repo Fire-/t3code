@@ -883,6 +883,34 @@ describe("ClaudeAdapterV2 approval presentation", () => {
       ],
     });
   });
+
+  it("uses a Bash call's description as the reason, ahead of the CLI's reason", () => {
+    const base = { permissionMode: "default" as const, prompt: "make build" };
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeApprovalPresentation({
+        ...base,
+        toolDescription: " Build the app ",
+        callbackOptions: {},
+      }),
+      { reason: "Build the app" },
+    );
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeApprovalPresentation({
+        ...base,
+        toolDescription: "Build the app",
+        callbackOptions: { decisionReason: "Matches an ask rule" },
+      }),
+      { reason: "Build the app (Matches an ask rule)" },
+    );
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeApprovalPresentation({
+        ...base,
+        toolDescription: "make build",
+        callbackOptions: {},
+      }),
+      {},
+    );
+  });
 });
 
 describe("ClaudeAdapterV2 session permissions", () => {

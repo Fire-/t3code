@@ -32,6 +32,7 @@ import {
   isCompactionCommandMessage,
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
+  isApprovalRequestKind,
   isProviderNativeSubagentThread,
   MessageId,
   type NodeId,
@@ -776,6 +777,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "queued-run.cancel":
     case "queued-run.edit":
     case "runtime-request.respond":
+    case "runtime-request.escalate":
     case "runtime-request.delivery.fail":
     case "thread.user-input.dismiss":
     case "checkpoint.rollback":
@@ -2687,7 +2689,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     return !child.runtimeRequests.some(
       (request) =>
-        request.kind === "user_input" &&
+        (request.kind === "user_input" || isApprovalRequestKind(request.kind)) &&
         request.status === "pending" &&
         messageId === `message:delegated-task-question:${threadId}:${request.id}`,
     );
@@ -13294,6 +13296,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchRuntimeRequestEscalate = Effect.fn("Orchestrator.dispatchRuntimeRequestEscalate")(
+    function* (
+      command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.escalate" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const context = yield* projectionStore
+        .getRuntimeResponseContext(command.threadId, command.requestId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const request = context.request;
+      if (request === undefined || !isApprovalRequestKind(request.kind)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Approval request ${command.requestId} was not found.`,
+        });
+      }
+      if (request.status !== "pending") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Runtime request ${command.requestId} is ${request.status}.`,
+        });
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        ...(context.node?.runId == null ? {} : { runId: context.node.runId }),
+        nodeId: request.nodeId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...request, escalation: command.escalation },
+      });
+    },
+  );
+
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
@@ -17974,6 +18017,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);
+        break;
+      case "runtime-request.escalate":
+        yield* dispatchRuntimeRequestEscalate(command, events);
         break;
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);

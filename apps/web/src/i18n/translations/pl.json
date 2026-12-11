@@ -1,4 +1,19 @@
 {
+  "4073dc3dcfec5f22": [["name"], "'s recommendation"],
+  "d6ea46d57717b573": "Delegating thread:",
+  "95c733a082d87652": "Recommends approving.",
+  "b9b32ed9ee916694": "Recommends denying.",
+  "fae1a8b4b51e90f4": [["child"], " needs your approval."],
+  "89b45c267adf07fe": [
+    ["child"],
+    " needs your approval. ",
+    ["parent"],
+    " recommends ",
+    ["recommendation"],
+    ": ",
+    ["why"]
+  ],
+  "8a6f01fba0780d11": "Delegating thread's recommendation",
   "58340a699c9ec941": "Czat boczny",
   "80b5e637e4e2b99b": "Komentarze muszą być przypisane do wiersza w diffie.",
   "ee478f4526b4ca8f": "Wątek",
