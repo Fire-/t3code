@@ -414,15 +414,15 @@ const layerBase: Layer.Layer<
     const keepEscalation = (
       event: Extract<OrchestrationV2DomainEvent, { readonly type: "runtime-request.updated" }>,
     ) =>
-      projectionStore
-        .getRuntimeRequest(event.threadId, event.payload.id)
-        .pipe(
-          Effect.map((current) =>
-            current?.escalation === undefined
-              ? event
-              : { ...event, payload: { ...event.payload, escalation: current.escalation } },
-          ),
-        );
+      projectionStore.getRuntimeRequest(event.threadId, event.payload.id).pipe(
+        // A thread the projection has not built yet holds no stored escalation to keep.
+        Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+        Effect.map((current) =>
+          current?.escalation === undefined
+            ? event
+            : { ...event, payload: { ...event.payload, escalation: current.escalation } },
+        ),
+      );
 
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
