@@ -1,3 +1,6 @@
+import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
+import { msg } from "gt-react";
+import { m } from "../i18n/messages";
 import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
@@ -130,4 +133,32 @@ export function createThreadNotificationGate<Key>(
       attended.clear();
     },
   };
+}
+
+/**
+ * Child approvals with a delegating thread's escalation not yet announced, in order. Marks them
+ * announced, so each escalation notifies the user once.
+ */
+export function takeNewEscalations(
+  entries: ReadonlyArray<ChildThreadApproval>,
+  announced: Set<string>,
+): ReadonlyArray<ChildThreadApproval> {
+  return entries.filter((entry) => {
+    if (entry.approval.escalation === undefined) return false;
+    const key = `${entry.thread.environmentId}:${entry.thread.threadId}:${entry.approval.requestId}`;
+    if (announced.has(key)) return false;
+    announced.add(key);
+    return true;
+  });
+}
+
+export function escalationNotificationBody(
+  entry: ChildThreadApproval,
+  parentTitle: string,
+): string {
+  const escalation = entry.approval.escalation;
+  if (escalation === undefined) return m(msg`${{ child: entry.title }} needs your approval.`);
+  return m(
+    msg`${{ child: entry.title }} needs your approval. ${{ parent: parentTitle }} recommends ${{ recommendation: escalation.recommendation }}: ${{ why: escalation.why }}`,
+  );
 }

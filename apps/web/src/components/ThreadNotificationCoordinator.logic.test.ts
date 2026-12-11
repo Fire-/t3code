@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
 
 import {
   createThreadNotificationGate,
+  escalationNotificationBody,
   isSnoozedForNotification,
+  takeNewEscalations,
   RELEASED_COMPLETION_GRACE_MS,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
@@ -164,5 +167,45 @@ describe("isSnoozedForNotification", () => {
     ["before the snooze, processed after the wake", thread, snoozedAt - 1, later, false],
   ])("a completion %s is suppressed: %s", (_name, shell, completedAt, now, expected) => {
     expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
+  });
+});
+
+describe("escalated child approvals", () => {
+  const entry = (
+    requestId: string,
+    escalation?: { recommendation: "approve" | "deny"; why: string },
+  ) =>
+    ({
+      thread: { environmentId: "env", threadId: "child" },
+      title: "Tidy the repository",
+      approval: {
+        requestId,
+        requestKind: "command",
+        createdAt: "2026-12-10T00:00:00.000Z",
+        responseCapability: "live",
+        ...(escalation === undefined
+          ? {}
+          : { escalation: { byThreadId: "parent", ...escalation } }),
+      },
+    }) as unknown as ChildThreadApproval;
+
+  it("announces each escalation once, and nothing that is not escalated", () => {
+    const announced = new Set<string>();
+    const first = [
+      entry("a"),
+      entry("b", { recommendation: "approve", why: "It only reflows files." }),
+    ];
+    expect(takeNewEscalations(first, announced).map((e) => e.approval.requestId)).toEqual(["b"]);
+    expect(takeNewEscalations(first, announced)).toEqual([]);
+  });
+
+  it("says who needs approval and what the parent recommends", () => {
+    const [escalated] = takeNewEscalations(
+      [entry("c", { recommendation: "approve", why: "It only reflows files." })],
+      new Set(),
+    );
+    expect(escalationNotificationBody(escalated!, "Cleanup lead")).toBe(
+      "Tidy the repository needs your approval. Cleanup lead recommends approve: It only reflows files.",
+    );
   });
 });
