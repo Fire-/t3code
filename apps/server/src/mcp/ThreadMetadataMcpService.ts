@@ -8,16 +8,27 @@ import {
   type ThreadMetadataMcpUpdateResult,
   ThreadId,
 } from "@t3tools/contracts";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as Path from "effect/Path";
 
+import * as ServerConfig from "../config.ts";
+import { DispatchModeLimit } from "../orchestration-v2/DispatchModeLimit.ts";
+import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
-import { threadNotFound } from "./threadAccess.ts";
+import { assertTargetWithinLimits, threadNotFound } from "./threadAccess.ts";
+import {
+  identityStoreFailure,
+  type IdentityInput,
+  type IdentityResult,
+} from "./threadIdentityMcp.ts";
 
 export class ThreadMetadataMcpService extends Context.Service<
   ThreadMetadataMcpService,
@@ -26,6 +37,14 @@ export class ThreadMetadataMcpService extends Context.Service<
       scope: McpInvocationScope,
       input: ThreadMetadataMcpUpdateInput,
     ) => Effect.Effect<ThreadMetadataMcpUpdateResult, OrchestratorMcpFailure>;
+    readonly identity: (
+      scope: McpInvocationScope,
+      input: IdentityInput,
+    ) => Effect.Effect<
+      IdentityResult,
+      OrchestratorMcpFailure,
+      ServerConfig.ServerConfig | FileSystem.FileSystem | Path.Path
+    >;
   }
 >()("t3/mcp/ThreadMetadataMcpService") {}
 
@@ -112,11 +131,12 @@ function resultFromThread(input: {
 
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
+  const commands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
 
-  const update = Effect.fn("ThreadMetadataMcpService.update")(function* (
+  const targetId = Effect.fn("ThreadMetadataMcpService.targetId")(function* (
     scope: McpInvocationScope,
-    input: ThreadMetadataMcpUpdateInput,
+    target: ThreadId | undefined,
   ) {
     if (!scope.capabilities.has("orchestration")) {
       return yield* failure(
@@ -125,13 +145,20 @@ const make = Effect.gen(function* () {
       );
     }
 
-    const threadId = input.threadId ?? scope.thread?.threadId;
+    const threadId = target ?? scope.thread?.threadId;
     if (threadId === undefined) {
       return yield* failure(
         "target_required",
         "Pass threadId: this MCP client is not running inside a T3 thread.",
       );
     }
+    return threadId;
+  });
+
+  const readTarget = Effect.fn("ThreadMetadataMcpService.readTarget")(function* (
+    scope: McpInvocationScope,
+    threadId: ThreadId,
+  ) {
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(
@@ -150,6 +177,61 @@ const make = Effect.gen(function* () {
         `Thread ${threadId} was not found.`,
       );
     }
+    return shell;
+  });
+
+  const identity = Effect.fn("ThreadMetadataMcpService.identity")(function* (
+    scope: McpInvocationScope,
+    input: IdentityInput,
+  ) {
+    const threadId = yield* targetId(scope, input.threadId);
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    if (input.action === "get") {
+      yield* readTarget(scope, threadId);
+      const stored = yield* ThreadIdentity.get(stateDir, threadId).pipe(
+        Effect.mapError(identityStoreFailure),
+      );
+      return { threadId, identity: stored ?? null };
+    }
+    return yield* commands.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const shell = yield* readTarget(scope, threadId);
+        const limit = yield* DispatchModeLimit;
+        if (limit !== undefined && threadId !== scope.thread?.threadId) {
+          yield* assertTargetWithinLimits(limit, shell);
+        }
+        const stored = yield* Effect.gen(function* () {
+          switch (input.action) {
+            case "clear":
+              return yield* ThreadIdentity.clear(stateDir, threadId);
+            case "set": {
+              if (input.name === undefined)
+                return yield* failure("invalid_request", "set requires name.");
+              return yield* ThreadIdentity.set(stateDir, threadId, {
+                name: input.name,
+                note: input.note,
+              });
+            }
+          }
+        }).pipe(
+          Effect.mapError((error) => {
+            if (error._tag === "OrchestratorMcpFailure") return error;
+            if (error._tag === "SchemaError") return failure("invalid_request", error.message);
+            return identityStoreFailure();
+          }),
+        );
+        return { threadId, identity: stored ?? null };
+      }),
+    );
+  });
+
+  const update = Effect.fn("ThreadMetadataMcpService.update")(function* (
+    scope: McpInvocationScope,
+    input: ThreadMetadataMcpUpdateInput,
+  ) {
+    const threadId = yield* targetId(scope, input.threadId);
+    yield* readTarget(scope, threadId);
     const requestKey =
       input.clientRequestId === undefined ? yield* random.uuidV4() : input.clientRequestId;
     const updateCommandId = commandId({
@@ -198,11 +280,11 @@ const make = Effect.gen(function* () {
     });
   });
 
-  return ThreadMetadataMcpService.of({ update });
+  return ThreadMetadataMcpService.of({ update, identity });
 });
 
 export const layer: Layer.Layer<
   ThreadMetadataMcpService,
   never,
   SecureRandom.SecureRandom | ThreadManagementService.ThreadManagementService
-> = Layer.effect(ThreadMetadataMcpService, make);
+> = Layer.effect(ThreadMetadataMcpService, make).pipe(Layer.provide(ThreadCommandExecutor.layer));
