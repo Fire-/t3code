@@ -99,6 +99,7 @@ interface SendOptions {
   readonly creationSource?: "web" | "mcp" | "provider";
   readonly freshContext?: boolean;
   readonly scheduledTaskId?: ScheduledTaskId;
+  readonly timeZone?: string;
 }
 
 const dispatchMessage = (
@@ -121,6 +122,7 @@ const dispatchMessage = (
   ...(options.modelSelection === undefined ? {} : { modelSelection: options.modelSelection }),
   ...(options.freshContext === undefined ? {} : { freshContext: options.freshContext }),
   ...(options.scheduledTaskId === undefined ? {} : { scheduledTaskId: options.scheduledTaskId }),
+  ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
   dispatchMode,
   createdBy: options.createdBy ?? "user",
   creationSource: options.creationSource ?? "web",

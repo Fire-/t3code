@@ -245,4 +245,40 @@ describe("Spec: Provider turn startup", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+  it.effect("tells the provider when the user sent each message, above any sender note", () => {
+    const zoned = Story.make({ name: "provider-turn-start-time-line", timeZone: "UTC" });
+    const thread = Thread.ref("time-line");
+    const agentNote =
+      "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]";
+    return zoned(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "First")),
+      Story.turnStarts(thread, "[01-01 00:00 UTC]\nFirst"),
+      // The gap counts from when the previous run finished, not from its message.
+      Story.advance("5 minutes"),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      Story.advance("2 minutes"),
+      Story.when(Thread.send(thread, "Continue")),
+      Story.turnStarts(thread, "[01-01 00:07 UTC Δ2m]\nContinue"),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      // Imports strip the time line only from the very start of the text (stripTurnTimeLine).
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.send(thread, "Run the report", { createdBy: "agent", creationSource: "mcp" }),
+      ),
+      Story.turnStarts(thread, `[01-01 00:08 UTC Δ1m]\n${agentNote}\n\nRun the report`),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      // The sender's device zone wins over the server's, and is stored on the message.
+      Story.when(Thread.send(thread, "From Tokyo", { timeZone: "Asia/Tokyo" })),
+      Story.turnStarts(thread, "[01-01 09:08 GMT+9 Δ1m]\nFrom Tokyo"),
+      Story.projection(thread, (p) => {
+        assert.equal(p.messages.at(-1)?.timeZone, "Asia/Tokyo");
+        assert.equal(p.messages.at(-1)?.text, "From Tokyo");
+      }),
+      Story.emit(Provider.turnCompleted(thread)),
+    );
+  });
 });
