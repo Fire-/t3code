@@ -138,10 +138,12 @@ export const makeAdapter = Effect.fnUntraced(function* (
   binaryPath = "droid",
   continuationRequests?: DroidAdapterV2Options["continuationRequests"],
   homeDirectory = NO_HOME,
+  // Off unless a test asks: the frames most tests assert predate the setting.
+  hideBuiltInSubagents = false,
 ) {
   const make = makeDroidAdapterV2({
     instanceId: DROID_INSTANCE_ID,
-    settings: { enabled: true, binaryPath, customModels: [] },
+    settings: { enabled: true, binaryPath, customModels: [], hideBuiltInSubagents },
     environment: {},
     ...(continuationRequests === undefined ? {} : { continuationRequests }),
   }).pipe(
@@ -204,6 +206,8 @@ export interface OpenOptions {
   readonly continuationRequests?: DroidAdapterV2Options["continuationRequests"];
   /** The home Droid keeps its sessions under. */
   readonly homeDirectory?: string;
+  /** The `hideBuiltInSubagents` setting `makeAdapter` builds with; off by default. */
+  readonly hideBuiltInSubagents?: boolean;
 }
 
 export const openRuntime = Effect.fnUntraced(function* (
@@ -220,6 +224,7 @@ export const openRuntime = Effect.fnUntraced(function* (
       options.binaryPath,
       options.continuationRequests,
       options.homeDirectory,
+      options.hideBuiltInSubagents,
     ));
   const open = adapter.openSession({
     threadId: THREAD_ID,

@@ -132,6 +132,7 @@ const SETTINGS_KEYS = [
   "autonomyLevel",
   "specModeModelId",
   "specModeReasoningEffort",
+  "disabledToolIds",
 ] as const;
 
 const mergeSettings = (

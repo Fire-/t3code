@@ -18479,6 +18479,8 @@
   "b6ad307ba765d6f4": "Modifier le nom et les options",
   "082c6baa31baf1c7": "Supprimer le modèle personnalisé",
   "6dd647ab5f06aad0": "Arguments de lancement",
+  "d446fbc25302a60a": "Masquer les sous-agents intégrés",
+  "fdfc8a4d04f9b597": "Désactive les outils Task, TaskOutput et TaskStop de Droid pour que les agents délèguent via T3 Code, où chaque sous-agent a son propre fil.",
   "1133859d617c8eea": "Chemin CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactage automatique après",
   "7fd508716da071e1": "Compacter les fils inactifs",

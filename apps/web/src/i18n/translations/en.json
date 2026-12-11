@@ -18170,6 +18170,8 @@
   "b6ad307ba765d6f4": "Edit name and options",
   "082c6baa31baf1c7": "Remove custom model",
   "6dd647ab5f06aad0": "Launch arguments",
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR path",
   "edc61db5a86061b3": "Auto-compact after",
   "7fd508716da071e1": "Compact idle threads",

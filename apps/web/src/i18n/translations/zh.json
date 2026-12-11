@@ -17123,6 +17123,8 @@
   "b6ad307ba765d6f4": "编辑名称和选项",
   "082c6baa31baf1c7": "移除自定义模型",
   "6dd647ab5f06aad0": "启动参数",
+  "d446fbc25302a60a": "隐藏内置子代理",
+  "fdfc8a4d04f9b597": "关闭 Droid 的 Task、TaskOutput 和 TaskStop 工具，让代理通过 T3 Code 委派，每个子代理都有自己的线程。",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR 路径",
   "edc61db5a86061b3": "自动压缩阈值",
   "7fd508716da071e1": "压缩空闲会话",

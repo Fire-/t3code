@@ -215,6 +215,7 @@ const settings = (overrides: Partial<DroidSettings> = {}): DroidSettings => ({
   enabled: true,
   binaryPath: "droid",
   customModels: [],
+  hideBuiltInSubagents: true,
   ...overrides,
 });
 

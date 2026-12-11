@@ -197,7 +197,12 @@ describe("DroidAdapterV2", () => {
           accentColor: undefined,
           enabled: true,
           environment: [],
-          config: { enabled: true, binaryPath: "droid", customModels: [] },
+          config: {
+            enabled: true,
+            binaryPath: "droid",
+            customModels: [],
+            hideBuiltInSubagents: false,
+          },
         }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner),
           Effect.provideService(HostProcess.Environment, {}),
@@ -235,7 +240,12 @@ describe("DroidAdapterV2", () => {
           };
           const adapter = yield* makeDroidAdapterV2({
             instanceId: DROID_INSTANCE_ID,
-            settings: { enabled: true, binaryPath: "/opt/droid/bin/droid", customModels: [] },
+            settings: {
+              enabled: true,
+              binaryPath: "/opt/droid/bin/droid",
+              customModels: [],
+              hideBuiltInSubagents: false,
+            },
             environment: { PATH: "/opt/droid/bin" },
           }).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),

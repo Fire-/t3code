@@ -18467,6 +18467,8 @@
   "b6ad307ba765d6f4": "Name und Optionen bearbeiten",
   "082c6baa31baf1c7": "Benutzerdefiniertes Modell entfernen",
   "6dd647ab5f06aad0": "Startargumente",
+  "d446fbc25302a60a": "Integrierte Subagenten ausblenden",
+  "fdfc8a4d04f9b597": "Schaltet Droids Tools Task, TaskOutput und TaskStop ab, damit Agenten über T3 Code delegieren, wo jeder Subagent einen eigenen Thread erhält.",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR-Pfad",
   "edc61db5a86061b3": "Automatisch komprimieren nach",
   "7fd508716da071e1": "Inaktive Threads komprimieren",

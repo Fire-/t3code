@@ -18419,6 +18419,8 @@
   "b6ad307ba765d6f4": "Editar nome e opções",
   "082c6baa31baf1c7": "Remover modelo personalizado",
   "6dd647ab5f06aad0": "Argumentos de inicialização",
+  "d446fbc25302a60a": "Ocultar subagentes integrados",
+  "fdfc8a4d04f9b597": "Desativa as ferramentas Task, TaskOutput e TaskStop do Droid para que os agentes deleguem pelo T3 Code, onde cada subagente tem sua própria conversa.",
   "1133859d617c8eea": "Caminho do CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Compactar automaticamente após",
   "7fd508716da071e1": "Compactar threads ociosas",

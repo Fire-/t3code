@@ -24,7 +24,15 @@ describe("DroidSettings", () => {
       enabled: false,
       binaryPath: "droid",
       customModels: [],
+      hideBuiltInSubagents: true,
     });
+  });
+
+  it("hides Droid's built-in subagents unless turned off, shown as a switch", () => {
+    expect(decodeDroidSettings({}).hideBuiltInSubagents).toBe(true);
+    expect(decodeDroidSettings({ hideBuiltInSubagents: false }).hideBuiltInSubagents).toBe(false);
+    expect(formAnnotation("hideBuiltInSubagents")?.control).toBe("switch");
+    expect(formAnnotation("hideBuiltInSubagents")?.hidden).not.toBe(true);
   });
 
   it("[VAL-REG-005] falls back to the default binary when the saved path is blank", () => {
@@ -39,6 +47,7 @@ describe("DroidSettings", () => {
     expect(formAnnotation("enabled")?.hidden).toBe(true);
     expect(Schema.resolveAnnotations(DroidSettings)?.providerSettingsFormSchema?.order).toEqual([
       "binaryPath",
+      "hideBuiltInSubagents",
     ]);
   });
 
@@ -47,13 +56,19 @@ describe("DroidSettings", () => {
       "binaryPath",
       "customModels",
       "enabled",
+      "hideBuiltInSubagents",
     ]);
     expect(() => decodeDroidSettings({})).not.toThrow();
   });
 
   it("[VAL-REG-003] decodes the saved config unchanged and keeps the explicit enabled flag", () => {
     const settings = decodeDroidSettings({ enabled: true, ...SAVED_CONFIG });
-    expect(settings).toEqual({ enabled: true, binaryPath: "droid", customModels: [] });
+    expect(settings).toEqual({
+      enabled: true,
+      binaryPath: "droid",
+      customModels: [],
+      hideBuiltInSubagents: true,
+    });
   });
 
   it("[VAL-REG-004] leaves Droid disabled when enabled is unset", () => {

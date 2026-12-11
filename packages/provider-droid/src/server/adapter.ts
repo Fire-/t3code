@@ -122,6 +122,8 @@ import {
   droidRaisedRuntimeMode,
   droidSessionSettings,
   droidSettingsParams,
+  DROID_SUBAGENT_TOOL_IDS,
+  droidDisabledToolIdsWithSubagents,
   resolveDroidModelId,
   withDroidReport,
   type DroidKnownSettings,
@@ -718,6 +720,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       let known: DroidKnownSettings = {};
       /** `load_session` takes no settings, so the next turn sends them whatever `known` says. */
       let settingsOwed = false;
+      /** What the next settings frame must set `disabledToolIds` to; set by a load that lacks them. */
+      let owedDisabledToolIds: ReadonlyArray<string> | undefined;
       /** The model list the latest `initialize_session` or `load_session` reported. */
       let models: ReadonlyArray<DroidModelInfo> | undefined;
       /** Input windows and compaction limits by Droid model id; empty once Droid reported none. */
@@ -1939,10 +1943,19 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       const sendSettings = (settings: DroidSessionSettings) => {
         known = droidSettingsParams(settings);
         settingsOwed = false;
-        return request("droid.update_session_settings", droidSettingsParams(settings)).pipe(
+        const disabledToolIds = owedDisabledToolIds;
+        return request("droid.update_session_settings", {
+          ...droidSettingsParams(settings),
+          ...(disabledToolIds === undefined ? {} : { disabledToolIds }),
+        }).pipe(
           Effect.tapError(() =>
             Effect.sync(() => {
               known = {};
+            }),
+          ),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (owedDisabledToolIds === disabledToolIds) owedDisabledToolIds = undefined;
             }),
           ),
           Effect.tap(() => measureContextLimits()),
@@ -2018,6 +2031,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           interactionMode: true,
         });
         settingsOwed = false;
+        owedDisabledToolIds = undefined;
       };
 
       /**
@@ -2028,6 +2042,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         models = droidModelCatalog(result) ?? models;
         known = withDroidReport({}, field(result, "settings"), { interactionMode: true });
         settingsOwed = true;
+        // A stored session keeps the tools it was created with, and `load_session` would replace
+        // its whole list, so the owed frame adds the subagent tools to what the session reports.
+        owedDisabledToolIds = options.settings.hideBuiltInSubagents
+          ? droidDisabledToolIdsWithSubagents(field(field(result, "settings"), "disabledToolIds"))
+          : undefined;
       };
 
       /** Opens a new Droid session carrying `settings` and makes it the thread's session. */
@@ -2042,6 +2061,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           machineId: "default",
           cwd,
           ...droidSettingsParams(settings),
+          ...(options.settings.hideBuiltInSubagents
+            ? { disabledToolIds: [...DROID_SUBAGENT_TOOL_IDS] }
+            : {}),
           ...servers,
           systemPrompt: droidSystemPrompt("mcpServers" in servers, identity),
         });

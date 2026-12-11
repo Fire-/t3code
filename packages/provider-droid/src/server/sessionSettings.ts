@@ -144,6 +144,25 @@ export const droidSessionSettings = (input: {
   };
 };
 
+/**
+ * Droid's built-in subagent tools, by the tool ids `disabledToolIds` takes. Disabling `task-cli`
+ * alone leaves the other two offered, so all three go together.
+ */
+export const DROID_SUBAGENT_TOOL_IDS = ["task-cli", "task-output-cli", "task-stop-cli"] as const;
+
+/**
+ * The `disabledToolIds` that adds the subagent tools to what a session `reported`, or
+ * `undefined` when it already disables them all. Droid replaces the whole list on every frame
+ * that carries one, so the ids the session already disables are kept.
+ */
+export const droidDisabledToolIdsWithSubagents = (
+  reported: unknown,
+): ReadonlyArray<string> | undefined => {
+  const current = Array.isArray(reported) ? reported.filter(Predicate.isString) : [];
+  const missing = DROID_SUBAGENT_TOOL_IDS.filter((id) => !current.includes(id));
+  return missing.length === 0 ? undefined : [...current, ...missing];
+};
+
 /** The fields t3 sends in a settings frame. Droid's `settings` reports use the same names. */
 const KNOWN_KEYS = [
   "interactionMode",

@@ -19794,6 +19794,8 @@
   "b6ad307ba765d6f4": "Edytuj nazwę i opcje",
   "082c6baa31baf1c7": "Usuń model niestandardowy",
   "6dd647ab5f06aad0": "Argumenty uruchamiania",
+  "d446fbc25302a60a": "Ukryj wbudowane podagenty",
+  "fdfc8a4d04f9b597": "Wyłącza narzędzia Task, TaskOutput i TaskStop w Droid, aby agenci delegowali przez T3 Code, gdzie każdy podagent dostaje własny wątek.",
   "1133859d617c8eea": "Ścieżka CLAUDE_CONFIG_DIR",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",

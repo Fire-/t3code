@@ -156,6 +156,7 @@ it.layer(layerTest)("DroidDriver", (it) => {
         enabled: false,
         binaryPath: "droid",
         customModels: [],
+        hideBuiltInSubagents: true,
       });
     }),
   );
