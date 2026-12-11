@@ -174,7 +174,7 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
     }),
     Schema.Struct({
       status: Schema.Literals(["denied", "escalated"]),
-      noteDelivery: Schema.optional(Schema.Literals(["feedback", "steered", "queued", "failed"])),
+      noteDelivery: Schema.optional(Schema.Literals(["feedback", "queued", "failed"])),
     }),
     OrchestrationV2DispatchCommandResult,
   ]),

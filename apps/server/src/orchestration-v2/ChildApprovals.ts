@@ -34,7 +34,6 @@ const NOT_PARENT =
   "Only the thread that delegated this task can answer its approvals. Ask the user instead.";
 const APPROVE_REFUSED =
   "Only the user can approve a delegated task's request. Deny it with a note, or escalate it to the user with your recommendation.";
-const ACTIVE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 
 const refuse = (message: string) => new ChildApprovalRefused({ message });
 
@@ -131,43 +130,28 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
   });
   if (nativeFeedback) return { status: "denied" as const, noteDelivery: "feedback" as const };
 
-  // Without native feedback the note follows the decline; a queued note can arrive too late.
-  const { runs } = yield* threads
-    .getThreadRecords(input.childThreadId, ["runs"])
-    .pipe(Effect.orElseSucceed(() => ({ runs: [] as typeof child.runs })));
-  const active = runs.find((run) => ACTIVE_RUN_STATUSES.has(run.status));
-  const message = (
-    dispatchMode: Extract<
-      OrchestrationV2Command,
-      { readonly type: "message.dispatch" }
-    >["dispatchMode"],
-  ) =>
-    threads.dispatch({
+  // Without native feedback the note follows the decline as its own message. Providers such as
+  // Droid end the run on a decline, so a note steered into that run is never acted on; a queued
+  // note starts a new turn once the run ends, and dispatching it reopens a settled child.
+  const noteDelivery = yield* threads
+    .dispatch({
       type: "message.dispatch",
       commandId: input.commandId.concat(":note") as CommandId,
       threadId: input.childThreadId,
       messageId: MessageId.make(`message:child-approval-note:${request.id}`),
       text: reason,
       attachments: [],
-      dispatchMode,
+      dispatchMode: { type: "queue_after_active" },
       createdBy: "agent",
       creationSource: "server",
-    });
-  const noteDelivery = yield* (
-    active === undefined
-      ? message({ type: "queue_after_active" }).pipe(Effect.as("queued" as const))
-      : message({ type: "steer_active", targetRunId: active.id }).pipe(
-          Effect.as("steered" as const),
-          Effect.catch(() =>
-            message({ type: "queue_after_active" }).pipe(Effect.as("queued" as const)),
-          ),
-        )
-  ).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("delivering a child approval denial note failed", { error }).pipe(
-        Effect.as("failed" as const),
+    })
+    .pipe(
+      Effect.as("queued" as const),
+      Effect.catch((error) =>
+        Effect.logWarning("delivering a child approval denial note failed", { error }).pipe(
+          Effect.as("failed" as const),
+        ),
       ),
-    ),
-  );
+    );
   return { status: "denied" as const, noteDelivery };
 });

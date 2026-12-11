@@ -336,3 +336,27 @@ it.effect("escalation keeps the request pending for the user, who answers first"
     assert.equal(after.escalation?.recommendation, "approve");
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("queues a deny note to start a new turn once the declined run ends", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, parentThreadId, childThreadId, requestId } =
+      yield* setup("deny-queued");
+    // A provider without native feedback can end the run on a decline, so a steered note is lost.
+    const denied = yield* ChildApprovals.answerChildApproval(orchestrator, {
+      commandId: CommandId.make("deny-queued-1"),
+      callerThreadId: parentThreadId,
+      childThreadId,
+      requestId,
+      action: { type: "deny", note: "Use the lint script." },
+    });
+    assert.equal(denied.noteDelivery, "queued");
+    const child = yield* projections.getThreadRecords(childThreadId, ["runs", "messages"]);
+    const note = child.messages.find((message) => message.text.includes("Use the lint script."));
+    assert.isDefined(note);
+    const queued = child.runs.filter((run) => run.status === "queued");
+    assert.deepEqual(
+      queued.map((run) => run.userMessageId),
+      [note!.id],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
