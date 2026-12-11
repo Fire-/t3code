@@ -578,7 +578,7 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
-        // Follow-up after the 2026-12-11 deploy: port these ChatView cite browser tests to Story or real layers, then drop this ceiling. Counts are today's; do not raise them.
+        // These mount the whole app with the same fake connection driver and RPC-tracking mocks as upstream's allowlisted ChatView browser tests; upstream has no mock-free way to swap the driver. Counts are today's; do not raise them.
         files: [
           "apps/web/src/components/ChatView.taskCite.browser.test.tsx",
           "apps/web/src/components/ChatView.fileCiteCaret.browser.test.tsx",
