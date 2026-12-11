@@ -408,6 +408,21 @@ const layerBase: Layer.Layer<
         });
       });
 
+    // Adapters re-send and resolve requests from their own copy, which lacks the parent's
+    // escalation, so the stored escalation would otherwise be overwritten.
+    const keepEscalation = (
+      event: Extract<OrchestrationV2DomainEvent, { readonly type: "runtime-request.updated" }>,
+    ) =>
+      projectionStore
+        .getRuntimeRequest(event.threadId, event.payload.id)
+        .pipe(
+          Effect.map((current) =>
+            current?.escalation === undefined
+              ? event
+              : { ...event, payload: { ...event.payload, escalation: current.escalation } },
+          ),
+        );
+
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
@@ -430,7 +445,9 @@ const layerBase: Layer.Layer<
                   event.payload.id === moveTurnItemToEnd,
                 )
                 .pipe(Effect.map((payload) => ({ ...event, payload })))
-            : Effect.succeed(event),
+            : event.type === "runtime-request.updated" && event.payload.escalation === undefined
+              ? keepEscalation(event)
+              : Effect.succeed(event),
         { concurrency: 1 },
       );
     };

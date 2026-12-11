@@ -385,3 +385,46 @@ it.effect("waits for the approval item when the request is projected first", () 
     assert.include(wakes[0]!.text, "Reflow the source files (risk: low)");
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("keeps an escalation when the provider updates or resolves the request", () =>
+  Effect.gen(function* () {
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { orchestrator, projections, parentThreadId, childThreadId, requestId, request } =
+      yield* setup("escalate-kept");
+    yield* ChildApprovals.answerChildApproval(orchestrator, {
+      commandId: CommandId.make("escalate-kept-1"),
+      callerThreadId: parentThreadId,
+      childThreadId,
+      requestId,
+      action: { type: "escalate", recommendation: "approve", why: "It only reflows files." },
+    });
+    const escalation = {
+      byThreadId: parentThreadId,
+      recommendation: "approve",
+      why: "It only reflows files.",
+    };
+    // Adapters re-send the request from their own copy, which never had the escalation.
+    yield* eventSink.write({
+      events: [{ ...request, id: EventId.make("event:escalate-kept-resend") }],
+    });
+    const snapshot = yield* projections.getThreadProjection(childThreadId);
+    assert.deepEqual(
+      snapshot.runtimeRequests.find((candidate) => candidate.id === requestId)?.escalation,
+      escalation,
+    );
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          ...request,
+          id: EventId.make("event:escalate-kept-resolved"),
+          payload: { ...request.payload, status: "resolved", resolvedAt: now, decision: "accept" },
+        },
+      ],
+    });
+    const resolved = (yield* projections.getThreadRecords(childThreadId, ["runtimeRequests"]))
+      .runtimeRequests[0]!;
+    assert.equal(resolved.status, "resolved");
+    assert.deepEqual(resolved.escalation, escalation);
+  }).pipe(Effect.provide(layerTest)),
+);
