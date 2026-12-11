@@ -52,6 +52,7 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
 const environmentQuery = vi.hoisted(() => ({
@@ -1329,6 +1330,46 @@ describe("MessagesTimeline citations", () => {
     expect(String(getSelection()).length).toBeGreaterThan(0);
 
     await expect.element(screen.getByRole("button", { name: "Scroll to end" })).toBeVisible();
+  });
+
+  it("shows a response quoted in a question answer as a card with its comment", async () => {
+    const quote = serializeAssistantCitation({
+      version: 1,
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("message-1"),
+      text: "Missing ffmpeg looks like nothing wrong",
+      start: 0,
+      end: 39,
+      prefix: "",
+      suffix: "",
+      comment: "fix please",
+    });
+    await using screen = await renderTimeline([
+      work("question", {
+        label: "AskUser",
+        tone: "info",
+        itemType: "user_input_request",
+        questionAnswer: {
+          requestId: "request-1",
+          questionTextById: { q1: "Which suggestions should I apply?" },
+          answers: { q1: `${quote}  and the rest too` },
+          attachmentsByQuestionId: {},
+        },
+      }),
+    ]);
+    await click(screen.button(/^Which suggestions should I apply\?/));
+
+    await expect
+      .element(
+        page.getByRole("link", {
+          name: "Go to quoted response: Missing ffmpeg looks like nothing wrong",
+        }),
+      )
+      .toBeVisible();
+    expect(screen.text()).toContain("fix please");
+    expect(screen.text()).toContain("and the rest too");
+    expect(screen.text()).not.toContain("t3-citation:");
   });
 });
 
