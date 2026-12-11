@@ -1,4 +1,4 @@
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
@@ -101,7 +101,7 @@ const indexLineBackticks = (text: string, start: number, limit: number) => {
 };
 
 const decodeSearchText = (text: string) => {
-  const base = assistantCitationsToPlainText(text);
+  const base = citationsToPlainText(text);
   if (!base.includes("[")) return { plain: base, stored: base !== text ? base : null };
 
   // Resolve inline links and images on raw Markdown with a delimiter stack before decoding

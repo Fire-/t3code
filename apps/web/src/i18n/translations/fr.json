@@ -16005,7 +16005,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",
@@ -23449,5 +23458,32 @@
   "5d17cc8341b19ee1": "Lien du fil",
   "1d0c0c1419decff5": "Épingler",
   "aefb74928bd5de6a": "Clore",
-  "4412f47232ce48f8": "Transférer"
+  "4412f47232ce48f8": "Transférer",
+  "2c5552e59ccca5a9": "Try citing the task after the connection or pending input is resolved.",
+  "db24dc289b937f4f": [["name"], ". Edit comment"],
+  "7cb1cc98bbf0017c": "Edit file comment",
+  "88d897a0d393c337": "Add file comment",
+  "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
+  "4e42eb6ed81425f0": "Yes",
+  "c8a4ba4fa122261a": "No",
+  "50cea9ac79fd2768": "Rec",
+  "88b4f0eb68216181": "Go with your recommendation",
+  "c1094e0f4c51d091": "Rec: go with your recommendation",
+  "41460e97488fa801": "Later",
+  "da4e7199489c134f": "Quick replies",
+  "e3a12b1c915955c7": "Cite selection",
+  "712cf86e58be5b11": "Task is no longer in the current list",
+  "02e41ea10f5480d1": "Task changed since it was cited",
+  "c22691b3e4af01a9": ["Task: ", ["label"]],
+  "eb781b5c1d78c705": ["#", ["index"], " of ", ["total"]],
+  "e5ce49160a08a3ac": "Done",
+  "cabace0271f7e6d1": "In progress",
+  "1e22e813c4615705": "Not started",
+  "aa07fcb5e722141b": "Edit task cite comment",
+  "f4dfa403d30ac8d8": "Add comment to task cite",
+  "7e11d11a27ffa14f": "Comment on the cited task",
+  "0566dabaccae369c": ["Cited task: ", ["label"]],
+  "c40e563d59e402b4": ["Waiting (", ["count"], ")"],
+  "88eeee5d4dc8ff5d": "Cite items",
+  "c57bb65ff5137a0e": "Tap a paragraph or list item to cite it"
 }
