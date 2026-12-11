@@ -110,6 +110,18 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+export function SidebarPinTierDivider(props: { marker: "pin-tier-divider" }) {
+  return (
+    <SortableSidebarMarker
+      marker={props.marker}
+      data-testid="sidebar-pin-tier-divider"
+      className="pointer-events-none relative mx-0.5 my-1"
+    >
+      <div aria-hidden className="mx-2 h-px bg-sidebar-foreground/20" />
+    </SortableSidebarMarker>
+  );
+}
+
 export function SidebarSectionHeader(props: {
   marker: "working-header" | "snoozed-header" | "settled-header";
   label: string;
