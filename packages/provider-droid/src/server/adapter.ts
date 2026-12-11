@@ -295,7 +295,10 @@ interface ActiveDroidTurn {
   mapper: DroidMapperState;
   /** The latest `error` notification's text: Droid sends the reason before the failing completion. */
   errorMessage: string | undefined;
-  /** Droid's usage-limit notice, sent before a `model_usage_exhausted` completion. */
+  /**
+   * Droid's usage-limit notice, sent before a `model_usage_exhausted` completion, or the relayed
+   * 429 it sends before a custom model's `model_rate_limited`.
+   */
   usageLimit: DroidUsageLimitNotice | undefined;
   /**
    * The native turn whose completion this turn waits for: the one its message started, or the wake
@@ -437,6 +440,16 @@ function terminalFailure(
         retryable: false,
       });
     case "model_rate_limited":
+      // A custom model's limit that names its reset is a usage limit: the turn can go on then.
+      if (usageLimit?.resetAt !== undefined) {
+        return makeProviderFailure({
+          message: usageLimit.message,
+          class: "usage_limit",
+          code: reason,
+          retryable: false,
+          resetAt: usageLimit.resetAt,
+        });
+      }
       return makeProviderFailure({
         message: errorMessage ?? "Droid hit a model rate limit. Try again in a moment.",
         class: "provider_error",

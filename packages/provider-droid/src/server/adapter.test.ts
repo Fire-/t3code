@@ -25,6 +25,7 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { AgentScope, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { threadErrorSummary } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import { DROID_PROVIDER, DroidAdapterV2Driver, makeDroidAdapterV2 } from "./adapter.ts";
 import {
@@ -49,6 +50,7 @@ import {
   runTurn,
   selection,
   SESSION_ID,
+  sessionLastErrors,
   sessionStatuses,
   startTurn,
   terminals,
@@ -1283,6 +1285,90 @@ describe("DroidAdapterV2", () => {
         }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
+    const hubRateLimitNotice = (inner: string) => ({
+      type: "create_message",
+      message: {
+        id: "notice-rate-limit",
+        role: "system",
+        systemNotice: true,
+        visibility: "user_only",
+        content: [
+          {
+            type: "text",
+            text: `BYOK Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":${JSON.stringify(inner)}}}\n\nIf this persists, verify your custom model configuration in settings.`,
+          },
+        ],
+      },
+    });
+
+    it.effect(
+      "[VAL-TURN-013] a model rate limit whose notice names its reset fails as usage_limit, reset by the notice",
+      () =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakeDroid();
+          const opened = yield* openRuntime(fake);
+          const thread = yield* ensure(opened);
+          yield* startTurn(opened.runtime, thread);
+          const process = fake.current();
+          const inner =
+            "This request would exceed your account's rate limit. Please try again later. (reset after 3h7m16s)";
+          yield* process.emit({ type: "error", message: `BYOK Error: 429 ${inner}` });
+          yield* process.emit(hubRateLimitNotice(inner));
+          yield* process.emit(completed(1, "model_rate_limited"));
+          const terminal = yield* opened.takeEvent(isTerminal);
+
+          assert.isTrue(terminal.type === "turn.terminal");
+          if (terminal.type !== "turn.terminal") return;
+          assert.deepStrictEqual(terminal.failure, {
+            class: "usage_limit",
+            code: "model_rate_limited",
+            message: inner,
+            retryable: false,
+            resetAt: "1970-01-01T03:08:16.000Z",
+          });
+          assert.strictEqual(terminal.threadDisposition, "reusable");
+          const summary = threadErrorSummary(
+            terminal.failure,
+            sessionLastErrors(opened.all).at(-1) ?? null,
+          );
+          assert.strictEqual(summary.lastErrorClass, "usage_limit");
+          assert.strictEqual(summary.usageLimitResetAt, "1970-01-01T03:08:16.000Z");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect(
+      "[VAL-TURN-013] a model rate limit without a reset stays a retryable provider error",
+      () =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakeDroid();
+          const opened = yield* openRuntime(fake);
+          const thread = yield* ensure(opened);
+          yield* startTurn(opened.runtime, thread);
+          const process = fake.current();
+          yield* process.emit({ type: "error", message: "BYOK Error: 429 Too many requests." });
+          yield* process.emit(hubRateLimitNotice("Too many requests."));
+          yield* process.emit(completed(1, "model_rate_limited"));
+          const terminal = yield* opened.takeEvent(isTerminal);
+
+          assert.deepStrictEqual(terminal.type === "turn.terminal" ? terminal.failure : null, {
+            class: "provider_error",
+            code: "model_rate_limited",
+            message: "BYOK Error: 429 Too many requests.",
+            retryable: true,
+          });
+
+          const bare = yield* runTurn(opened, fake, thread, {
+            runOrdinal: 2,
+            reason: "model_rate_limited",
+          });
+          assert.deepStrictEqual(bare.type === "turn.terminal" ? bare.failure : null, {
+            class: "provider_error",
+            code: "model_rate_limited",
+            message: "Droid hit a model rate limit. Try again in a moment.",
+            retryable: true,
+          });
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
     it.effect("[VAL-TURN-013] a duplicate or late completion does not emit a second terminal", () =>
       Effect.gen(function* () {
         const fake = yield* makeFakeDroid();

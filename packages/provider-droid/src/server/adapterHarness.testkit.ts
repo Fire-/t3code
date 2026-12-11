@@ -531,6 +531,12 @@ export const sessionStatuses = (events: ReadonlyArray<ProviderAdapter.ProviderAd
 
 export type Events = ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
 
+/** The session's `lastError` after each update, which the thread's error summary is read beside. */
+export const sessionLastErrors = (events: Events) =>
+  events.flatMap((event) =>
+    event.type === "provider_session.updated" ? [event.providerSession.lastError] : [],
+  );
+
 /** The latest published state of each provider turn, oldest first. */
 export const providerTurnsOf = (events: Events): ReadonlyArray<OrchestrationV2ProviderTurn> => {
   const latest = new Map<string, OrchestrationV2ProviderTurn>();

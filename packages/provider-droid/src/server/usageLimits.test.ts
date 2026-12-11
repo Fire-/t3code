@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import {
+  droidUsageLimitNotice,
   droidUsageLimitResetDelayMs,
   droidUsageResponsesToLimits,
   readDroidUsageLimits,
@@ -178,9 +180,65 @@ describe("Droid usage limits", () => {
   });
 
   it.each([
+    ["hours, minutes and seconds", "Please try again later. (reset after 3h7m16s)", 11_236_000],
+    ["minutes and seconds", "Please try again later. (reset after 7m16s)", 436_000],
+    ["seconds only", "Please try again later. (reset after 30s)", 30_000],
+    ["hours only", "Please try again later. (reset after 2h)", 7_200_000],
+    ["hours and seconds", "Please try again later. (reset after 1h5s)", 3_605_000],
+    [
+      "a hub notice Droid relays",
+      'BYOK Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later. (reset after 3h7m16s)"}}',
+      11_236_000,
+    ],
+  ])("reads the reset delay of a %s rate-limit notice", (_name, notice, millis) => {
+    expect(droidUsageLimitResetDelayMs(notice)).toBe(millis);
+  });
+
+  it.each([
     "You've reached your monthly standard usage limit and your balance is empty.",
     "Droid resets in a moment.",
+    "Please try again later. (reset after a while)",
   ])("finds no reset delay in %j", (notice) => {
     expect(droidUsageLimitResetDelayMs(notice)).toBeUndefined();
+  });
+
+  const receivedAt = DateTime.makeUnsafe("2026-12-11T00:43:00.000Z");
+
+  it("reads a relayed hub 429 as a notice with the hub's own message and a reset a minute late", () => {
+    expect(
+      droidUsageLimitNotice(
+        'BYOK Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later. (reset after 3h7m16s)"}}\n\nIf this persists, verify your custom model configuration in settings.',
+        receivedAt,
+      ),
+    ).toEqual({
+      message:
+        "This request would exceed your account's rate limit. Please try again later. (reset after 3h7m16s)",
+      resetAt: "2026-12-11T03:51:16.000Z",
+    });
+  });
+
+  it("reads a relayed usage-limit 429 by its inner message", () => {
+    expect(
+      droidUsageLimitNotice(
+        'BYOK Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage limit (resets in 2h 26min)"}}\n\nIf this persists, verify your custom model configuration in settings.',
+        receivedAt,
+      ),
+    ).toEqual({ message: "usage limit (resets in 2h 26min)", resetAt: "2026-12-11T03:10:00.000Z" });
+  });
+
+  it("keeps a relayed 429 without a reset as a notice with no reset", () => {
+    expect(
+      droidUsageLimitNotice(
+        'BYOK Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Too many requests."}}',
+        receivedAt,
+      ),
+    ).toEqual({ message: "Too many requests.", resetAt: undefined });
+  });
+
+  it.each([
+    'BYOK Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal error (reset after 3h)"}}',
+    'Custom model "Hub" does not map to a built-in model, so it does not inherit model-specific prompts.',
+  ])("takes %j for no limit notice", (notice) => {
+    expect(droidUsageLimitNotice(notice, receivedAt)).toBeUndefined();
   });
 });
