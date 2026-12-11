@@ -7,9 +7,9 @@ import {
   type UsageLimitSourceSnapshot,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
 
 const environmentId = EnvironmentId.make("usage-bar-environment");
@@ -18,6 +18,7 @@ const claude = ProviderDriverKind.make("claudeAgent");
 const droidId = ProviderInstanceId.make("droid");
 const checkedAt = "2026-12-10T12:00:00.000Z";
 const resetsAt = "2026-12-10T14:00:00.000Z";
+const weeklyResetsAt = "2026-12-13T12:00:00.000Z";
 
 function limits(label: string, usedPercent: number): ServerProviderUsageLimits {
   return {
@@ -30,6 +31,35 @@ function limits(label: string, usedPercent: number): ServerProviderUsageLimits {
         usedPercent,
         windowDurationMins: 300,
         resetsAt,
+      },
+    ],
+  };
+}
+
+// Same window ids, kinds, labels and durations as the hub's Claude reader:
+// five_hour is the session, seven_day is the week.
+function hubLimits(
+  sessionUsedPercent: number,
+  weeklyUsedPercent: number,
+): ServerProviderUsageLimits {
+  return {
+    checkedAt,
+    windows: [
+      {
+        id: "five_hour",
+        kind: "session",
+        label: "Session",
+        usedPercent: sessionUsedPercent,
+        windowDurationMins: 300,
+        resetsAt,
+      },
+      {
+        id: "seven_day",
+        kind: "weekly",
+        label: "Weekly",
+        usedPercent: weeklyUsedPercent,
+        windowDurationMins: 10080,
+        resetsAt: weeklyResetsAt,
       },
     ],
   };
@@ -96,7 +126,7 @@ const hub: UsageLimitSourceSnapshot = {
       id: "claude-a.json",
       driver: claude,
       models: ["claude-opus-5-5"],
-      usageLimits: limits("Session", 10),
+      usageLimits: hubLimits(10, 80),
     },
   ],
 };
@@ -106,6 +136,23 @@ const hubDown: UsageLimitSourceSnapshot = {
   accounts: [],
   error: "hub unreachable",
 };
+
+// The pace tick on each bar: its left edge is clamp(0.5px, <time left>%, ...).
+function paceMarkers(container: HTMLElement): string[] {
+  return [...container.querySelectorAll<HTMLElement>("span[aria-hidden]")].flatMap((marker) => {
+    const percent = marker.style.left.match(/^clamp\(0\.5px, (\d+)%/)?.[1];
+    return percent === undefined ? [] : [percent];
+  });
+}
+
+// A row's pace text sits in a hidden description that the locators skip, so read it from the DOM.
+function rowText(container: HTMLElement, label: string): string {
+  const row = [...container.querySelectorAll<HTMLElement>("[aria-describedby]")].find((element) =>
+    element.getAttribute("aria-label")?.startsWith(`${label}:`),
+  );
+  const description = row?.getAttribute("aria-describedby");
+  return description ? (document.getElementById(description)?.textContent ?? "") : "";
+}
 
 function usage(model: string, providers: ServerProvider[], sources: UsageLimitSourceSnapshot[]) {
   return (
@@ -128,12 +175,19 @@ it("shows the Factory limits for a model Droid serves itself, not the hub's", as
   await expect.element(screen.getByText("Session")).not.toBeInTheDocument();
 });
 
-it("shows the pooled limits of the hub a custom model's endpoint names", async () => {
+it("shows the Session and Weekly rows of the hub a custom model's endpoint names, each with its pace", async () => {
+  using _timers = fakeTimers();
+  vi.setSystemTime(Date.parse(checkedAt));
   await using screen = await render(
     usage(hubModel.slug, [droidProvider([hubModel, factoryModel])], [hub]),
   );
   await expect.element(screen.getByText("Session")).toBeInTheDocument();
   await expect.element(screen.getByText("90%")).toBeInTheDocument();
+  await expect.element(screen.getByText("Weekly")).toBeInTheDocument();
+  await expect.element(screen.getByText("20%")).toBeInTheDocument();
+  await expect.poll(() => rowText(screen.container, "Session")).toContain("Under pace");
+  await expect.poll(() => rowText(screen.container, "Weekly")).toContain("Ahead of pace");
+  await expect.poll(() => paceMarkers(screen.container)).toEqual(["40", "43"]);
   await expect.element(screen.getByText("Standard")).not.toBeInTheDocument();
 });
 
