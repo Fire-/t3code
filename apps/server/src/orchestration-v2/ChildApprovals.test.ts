@@ -1,0 +1,338 @@
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  type OrchestrationV2DomainEvent,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import * as ChildApprovals from "./ChildApprovals.ts";
+import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+
+const instanceId = ProviderInstanceId.make("codex");
+const modelSelection = { instanceId, model: "gpt-5.1-codex" };
+const adapter = {
+  instanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("No provider process needed"),
+} as ProviderAdapter.ProviderAdapterV2["Service"];
+const layerDatabase = SqlitePersistence.layerMemory;
+const layerTest = DelegatedTaskQuestionReactor.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      layerDatabase,
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provide(layerDatabase),
+      ),
+      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+      ProviderReplayHarness.layerWithRegistry(
+        { name: "child-approvals" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+        { databaseLayer: layerDatabase, runEffectWorker: false },
+      ),
+    ),
+  ),
+);
+
+const setup = Effect.fn("setup")(function* (name: string) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const parentThreadId = ThreadId.make(`thread:${name}-parent`);
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make(`create-${name}-parent`),
+    threadId: parentThreadId,
+    projectId: ProjectId.make(`project:${name}`),
+    title: "Parent",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make(`start-${name}-parent`),
+    threadId: parentThreadId,
+    messageId: MessageId.make(`message:${name}-parent`),
+    text: "Delegate the cleanup",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make(`delegate-${name}`),
+    parentThreadId,
+    parentRunId: parentRun.id,
+    parentNodeId: parentRun.rootNodeId!,
+    task: "Tidy the repository",
+    completionWake: "settled_only",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  const task = (yield* projections.getThreadProjection(parentThreadId)).subagents[0]!;
+  const childThreadId = task.childThreadId!;
+  const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+  const now = yield* DateTime.now;
+  const requestId = RuntimeRequestId.make(`request:${name}`);
+  const item = {
+    id: EventId.make(`event:${name}-item`),
+    type: "turn-item.updated",
+    threadId: childThreadId,
+    runId: childRun.id,
+    nodeId: childRun.rootNodeId!,
+    occurredAt: now,
+    payload: {
+      id: TurnItemId.make(`item:${name}`),
+      threadId: childThreadId,
+      runId: childRun.id,
+      nodeId: childRun.rootNodeId!,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 50,
+      status: "waiting",
+      title: "Execute",
+      startedAt: now,
+      completedAt: null,
+      updatedAt: now,
+      type: "approval_request",
+      requestId,
+      requestKind: "command",
+      prompt: "pnpm run fmt",
+      reason: "Reflow the source files (risk: low)",
+    },
+  } satisfies OrchestrationV2DomainEvent;
+  const request = {
+    id: EventId.make(`event:${name}-request`),
+    type: "runtime-request.updated",
+    threadId: childThreadId,
+    runId: childRun.id,
+    occurredAt: now,
+    payload: {
+      id: requestId,
+      nodeId: childRun.rootNodeId!,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "command",
+      status: "pending",
+      responseCapability: { type: "message" },
+      createdAt: now,
+      resolvedAt: null,
+    },
+  } satisfies OrchestrationV2DomainEvent;
+  yield* eventSink.write({ events: [item, request] });
+  return {
+    orchestrator,
+    projections,
+    parentThreadId,
+    parentRun,
+    childThreadId,
+    requestId,
+    request,
+  };
+});
+
+const wakesOf = (projections: ProjectionStore.ProjectionStoreV2["Service"], threadId: ThreadId) =>
+  projections
+    .getThreadProjection(threadId)
+    .pipe(
+      Effect.map(({ messages }) =>
+        messages.filter((message) => message.notification !== undefined),
+      ),
+    );
+
+it.effect("wakes the parent with everything it needs to answer a child's approval", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const { projections, parentThreadId, requestId, request } = yield* setup("wake");
+    yield* reactor.handle(request);
+    yield* reactor.handle(request);
+    const wakes = yield* wakesOf(projections, parentThreadId);
+    assert.equal(wakes.length, 1);
+    const text = wakes[0]!.text;
+    for (const expected of [
+      "Tidy the repository",
+      `requestId ${requestId}`,
+      "command",
+      "pnpm run fmt",
+      "Reflow the source files (risk: low)",
+      `"action":"deny"`,
+      `"action":"escalate"`,
+      "Only the user can approve",
+    ]) {
+      assert.include(text, expected);
+    }
+    assert.equal(
+      wakes[0]!.notification?.summary,
+      'Delegated task "Tidy the repository" needs approval',
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("wakes a settled parent about a child's approval", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { orchestrator, projections, parentThreadId, parentRun, request } =
+      yield* setup("settled");
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("event:settled-parent-completed"),
+          type: "run.updated",
+          threadId: parentThreadId,
+          runId: parentRun.id,
+          occurredAt: now,
+          payload: { ...parentRun, status: "completed", completedAt: now },
+        },
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make("settle-parent"),
+      threadId: parentThreadId,
+    });
+    yield* reactor.handle(request);
+    assert.equal((yield* wakesOf(projections, parentThreadId)).length, 1);
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("lets only the direct parent deny, never approve, and the first answer wins", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, parentThreadId, childThreadId, requestId } =
+      yield* setup("deny");
+    const answer = (
+      callerThreadId: ThreadId | undefined,
+      action: ChildApprovals.ChildApprovalAction,
+      id: string,
+    ) =>
+      ChildApprovals.answerChildApproval(orchestrator, {
+        commandId: CommandId.make(id),
+        callerThreadId,
+        childThreadId,
+        requestId,
+        action,
+      }).pipe(
+        Effect.flip,
+        Effect.map((error) => error.message),
+      );
+
+    assert.include(
+      yield* answer(ThreadId.make("thread:stranger"), { type: "deny", note: "no" }, "a"),
+      "Only the thread that delegated",
+    );
+    assert.include(
+      yield* answer(undefined, { type: "deny", note: "no" }, "b"),
+      "Only the thread that delegated",
+    );
+    assert.include(yield* answer(parentThreadId, { type: "deny", note: "  " }, "c"), "note");
+    // An approve decision has no shape here; a forged one is refused too.
+    assert.include(
+      yield* answer(parentThreadId, { type: "approve" } as never, "d"),
+      "Only the user can approve",
+    );
+
+    const denied = yield* ChildApprovals.answerChildApproval(orchestrator, {
+      commandId: CommandId.make("deny-1"),
+      callerThreadId: parentThreadId,
+      childThreadId,
+      requestId,
+      action: { type: "deny", note: "Use the repo's lint script instead." },
+    });
+    assert.equal(denied.status, "denied");
+    const child = yield* projections.getThreadRecords(childThreadId, [
+      "runtimeRequests",
+      "messages",
+    ]);
+    const resolved = child.runtimeRequests.find((request) => request.id === requestId)!;
+    assert.equal(resolved.status, "resolved");
+    assert.equal(resolved.decision, "decline");
+    assert.isTrue(
+      child.messages.some((message) =>
+        message.text.includes("Use the repo's lint script instead."),
+      ),
+    );
+    assert.include(
+      yield* answer(parentThreadId, { type: "deny", note: "again" }, "e"),
+      "already answered",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("escalation keeps the request pending for the user, who answers first", () =>
+  Effect.gen(function* () {
+    const { orchestrator, projections, parentThreadId, childThreadId, requestId } =
+      yield* setup("escalate");
+    const escalated = yield* ChildApprovals.answerChildApproval(orchestrator, {
+      commandId: CommandId.make("escalate-1"),
+      callerThreadId: parentThreadId,
+      childThreadId,
+      requestId,
+      action: { type: "escalate", recommendation: "approve", why: "It only reflows files." },
+    });
+    assert.equal(escalated.status, "escalated");
+    const pending = (yield* projections.getThreadRecords(childThreadId, ["runtimeRequests"]))
+      .runtimeRequests[0]!;
+    assert.equal(pending.status, "pending");
+    assert.deepInclude(pending.escalation, {
+      byThreadId: parentThreadId,
+      recommendation: "approve",
+      why: "It only reflows files.",
+    });
+
+    yield* orchestrator.dispatch({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("user-answers"),
+      threadId: childThreadId,
+      requestId,
+      decision: "decline",
+    });
+    const late = yield* ChildApprovals.answerChildApproval(orchestrator, {
+      commandId: CommandId.make("deny-late"),
+      callerThreadId: parentThreadId,
+      childThreadId,
+      requestId,
+      action: { type: "deny", note: "too late" },
+    }).pipe(Effect.flip);
+    assert.include(late.message, "already answered");
+    const after = (yield* projections.getThreadRecords(childThreadId, ["runtimeRequests"]))
+      .runtimeRequests[0]!;
+    assert.equal(after.decision, "decline");
+    assert.equal(after.status, "resolved");
+    assert.equal(after.escalation?.recommendation, "approve");
+  }).pipe(Effect.provide(layerTest)),
+);

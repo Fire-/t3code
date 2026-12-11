@@ -1522,6 +1522,14 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
+/** A delegating thread's advice on its child's approval; only the user can act on it. */
+export const OrchestrationV2ApprovalEscalation = Schema.Struct({
+  byThreadId: ThreadId,
+  recommendation: Schema.Literals(["approve", "deny"]),
+  why: Schema.String,
+});
+export type OrchestrationV2ApprovalEscalation = typeof OrchestrationV2ApprovalEscalation.Type;
+
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
@@ -1546,6 +1554,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  escalation: Schema.optional(OrchestrationV2ApprovalEscalation),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -4153,6 +4162,13 @@ export const OrchestrationV2Command = Schema.Union([
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("runtime-request.escalate"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    escalation: OrchestrationV2ApprovalEscalation,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),

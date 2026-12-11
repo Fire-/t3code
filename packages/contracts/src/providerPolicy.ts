@@ -54,6 +54,8 @@ export const ProviderRequestKind = Schema.Literals([
   "permission",
 ]);
 export type ProviderRequestKind = typeof ProviderRequestKind.Type;
+/** Every provider request kind is an approval; questions and tool calls use other kinds. */
+export const isApprovalRequestKind = Schema.is(ProviderRequestKind);
 
 export const ProviderApprovalDecision = Schema.Literals([
   "accept",

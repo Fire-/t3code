@@ -6,6 +6,7 @@ import {
   type RunId,
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
+  isApprovalRequestKind,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
@@ -24,6 +25,7 @@ import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedT
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ChildApprovals from "../../../orchestration-v2/ChildApprovals.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -107,6 +109,34 @@ const required = <A>(value: A | undefined, name: string) =>
         }),
       )
     : Effect.succeed(value);
+const readApproval = Effect.fn("mcp.readApproval")(function* (input: {
+  threadId?: ThreadId | undefined;
+  requestId: RuntimeRequestId;
+}) {
+  const { projection } = yield* readThread(input.threadId, ["runtimeRequests", "turnItems"], {
+    turnItemTypes: ["approval_request"],
+  });
+  const request = projection.runtimeRequests.find((request) => request.id === input.requestId);
+  if (request === undefined || !isApprovalRequestKind(request.kind)) return undefined;
+  if (request.status !== "pending")
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `The approval request is no longer pending (${request.status}).`,
+    });
+  const item = projection.turnItems.find(
+    (item) => item.type === "approval_request" && item.requestId === input.requestId,
+  );
+  const detail = item?.type === "approval_request" ? (item.prompt ?? item.title) : undefined;
+  const reason = item?.type === "approval_request" ? item.reason : undefined;
+  return {
+    requestId: request.id,
+    kind: request.kind,
+    ...(detail == null ? {} : { detail }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(request.escalation === undefined ? {} : { escalation: request.escalation }),
+  };
+});
+
 const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
@@ -278,24 +308,53 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_pending_request: McpToolAccess.either(
-    (input) => input.action !== "respond",
+    (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
           const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
           return {
             requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+              .filter(
+                (request) =>
+                  (request.kind === "user_input" || isApprovalRequestKind(request.kind)) &&
+                  request.status === "pending",
+              )
               .map((request) => request.id),
           };
         }
         const requestId = yield* required(input.requestId, "requestId");
+        const approval = yield* readApproval({ threadId: input.threadId, requestId });
+        if (approval !== undefined) return approval;
         const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
         return { requestId, questions: item.questions };
       }),
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        if (input.action === "deny" || input.action === "escalate") {
+          const requestId = yield* required(input.requestId, "requestId");
+          const { threads, scope, projection } = yield* readThread(input.threadId);
+          return yield* ChildApprovals.answerChildApproval(threads, {
+            commandId: yield* newCommandId(),
+            callerThreadId: scope.thread?.threadId,
+            childThreadId: projection.thread.id,
+            requestId,
+            action:
+              input.action === "deny"
+                ? { type: "deny", note: yield* required(input.note, "note") }
+                : {
+                    type: "escalate",
+                    recommendation: yield* required(input.recommendation, "recommendation"),
+                    why: yield* required(input.why, "why"),
+                  },
+          }).pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+            ),
+          );
+        }
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const { threads, projection } = yield* readQuestion({
