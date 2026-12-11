@@ -13,6 +13,7 @@ import { useGT } from "gt-react";
 import { FolderIcon } from "lucide-react";
 
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
+import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
 import { shouldOpenMarkdownFileLinkInEditor } from "../../markdown-links";
@@ -31,7 +32,6 @@ import {
 import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 import { focusedClipboard } from "../../threadPopoutStore";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 
 interface MarkdownFileLinkProps {
   environmentId: EnvironmentId | null;
@@ -224,16 +224,18 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       title === "Relative path" ? gt`Failed to copy relative path` : gt`Failed to copy full path`;
     const value = resolveValue().then((text) => formatFilePathForClipboard(text, targetPath));
     // Start the write before workspace lookup finishes so Safari retains the user gesture.
-    const write = !focusedClipboard()?.writeText
-      ? // Plain http has no async clipboard; the helper falls back to a copy command.
-        value.then((text) => writeTextToClipboard(text))
-      : typeof focusedClipboard().write === "function" && typeof ClipboardItem !== "undefined"
+    // Plain-HTTP remote origins have no async Clipboard API; writeTextToClipboard
+    // falls back to execCommand there.
+    const write =
+      typeof focusedClipboard()?.write === "function" && typeof ClipboardItem !== "undefined"
         ? focusedClipboard().write([
             new ClipboardItem({
               "text/plain": value.then((text) => new Blob([text], { type: "text/plain" })),
             }),
           ])
-        : value.then((text) => focusedClipboard().writeText(text));
+        : value.then((text) =>
+            writeTextToClipboard(text, namedClipboardTarget(title.toLowerCase())),
+          );
     void Promise.all([write, value]).catch((error) => {
       reportMarkdownActionFailure(
         { operation: "copy-file-path", target: targetPath, copyTarget: title },
