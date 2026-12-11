@@ -15,6 +15,7 @@ import {
   ProviderTurnId,
   RuntimeRequestId,
   type ProviderInstanceId,
+  type RuntimeMode,
   type ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -984,6 +985,72 @@ export const ProviderEvents = {
           ingested: (event) =>
             event.type === "provider-thread.updated" && event.payload.id === turn.providerThreadId,
         };
+      }),
+    ),
+
+  /**
+   * The provider dropped a steer it had accepted. Without `messageId`, the thread's latest steer;
+   * with one, waits for nothing, since the server ignores a message it never stored.
+   */
+  steerDiscarded: (threadId: ThreadId, input: { readonly messageId?: MessageId } = {}) =>
+    builder(
+      threadId,
+      `steer discarded${input.messageId === undefined ? "" : ` (${input.messageId})`}`,
+      Effect.fn("Story.Provider.steerDiscarded")(function* (turn, ctx) {
+        if (input.messageId !== undefined) {
+          return {
+            events: [
+              {
+                type: "steer.discarded",
+                driver: turn.driver,
+                threadId: turn.threadId,
+                messageId: input.messageId,
+              },
+            ],
+          };
+        }
+        const { turnItems } = yield* projectionOf(ctx.orchestrator, turn.threadId);
+        const steer = turnItems.findLast(
+          (item) => item.type === "user_message" && item.inputIntent === "steer",
+        );
+        if (steer?.type !== "user_message") {
+          return yield* new StepFailed({
+            message: `Provider.steerDiscarded: ${turn.threadId} has no steer`,
+          });
+        }
+        return {
+          events: [
+            {
+              type: "steer.discarded",
+              driver: turn.driver,
+              threadId: turn.threadId,
+              messageId: steer.messageId,
+            },
+          ],
+          ingested: (event) =>
+            event.type === "turn-item.updated" &&
+            event.payload.id === steer.id &&
+            event.payload.status === "cancelled",
+        };
+      }),
+    ),
+
+  /** The provider reports the thread now runs in a wider runtime mode. */
+  runtimeModeRaised: (threadId: ThreadId, runtimeMode: RuntimeMode) =>
+    builder(threadId, `runtime mode raised to ${runtimeMode}`, (turn) =>
+      Effect.succeed({
+        events: [
+          {
+            type: "runtime_mode.raised",
+            driver: turn.driver,
+            threadId: turn.threadId,
+            runtimeMode,
+          },
+        ],
+        ingested: (event) =>
+          event.type === "thread.runtime-mode-updated" &&
+          event.threadId === turn.threadId &&
+          event.payload.runtimeMode === runtimeMode,
       }),
     ),
 

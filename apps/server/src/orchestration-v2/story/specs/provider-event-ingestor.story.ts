@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import {
+  MessageId,
+  type OrchestrationV2DomainEvent,
+  ProviderInstanceId,
+  type RuntimeMode,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { Provider, Story, Thread } from "../Story.ts";
@@ -167,4 +172,57 @@ describe("Spec: Provider Event Ingestion", () => {
       );
     },
   );
+
+  it.effect("cancels a steer its provider dropped, once", () => {
+    const t1 = Thread.ref("steer-discarded");
+    let eventCount = 0;
+    const countEvents = (events: ReadonlyArray<unknown>) => {
+      eventCount = events.length;
+    };
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.steer(t1, "use the other branch")),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "use the other branch" }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerDiscarded(t1)),
+      Story.projection(t1, (p) => {
+        const steer = p.turnItems.find(
+          (item) => item.type === "user_message" && item.inputIntent === "steer",
+        );
+        assert.equal(steer?.status, "cancelled");
+        assert.equal(steer?.type === "user_message" ? steer.text : null, "use the other branch");
+      }),
+      Story.events(t1, countEvents),
+      // A repeat discard, or one for a message the server never stored, stores nothing.
+      Story.emit(Provider.noWait(Provider.steerDiscarded(t1))),
+      Story.emit(Provider.steerDiscarded(t1, { messageId: MessageId.make("message:never-sent") })),
+      Story.events(t1, (events) => assert.lengthOf(events, eventCount)),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
+
+  it.effect("raises the thread's runtime mode when its provider widens it, never lowers it", () => {
+    const t1 = Thread.ref("runtime-mode-raised");
+    const modeUpdates = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+      events.flatMap((event) =>
+        event.type === "thread.runtime-mode-updated" ? [event.payload.runtimeMode] : [],
+      );
+    const threadMode = (mode: RuntimeMode) =>
+      Story.projection(t1, (p) => assert.equal(p.thread.runtimeMode, mode));
+    return story(
+      Story.when(Thread.create(t1, { runtimeMode: "auto-accept-edits" })),
+      Story.when(Thread.send(t1, "go")),
+      Story.turnStarts(t1, "go"),
+      Story.emit(Provider.noWait(Provider.runtimeModeRaised(t1, "approval-required"))),
+      threadMode("auto-accept-edits"),
+      Story.emit(Provider.noWait(Provider.runtimeModeRaised(t1, "auto-accept-edits"))),
+      threadMode("auto-accept-edits"),
+      Story.emit(Provider.runtimeModeRaised(t1, "full-access")),
+      threadMode("full-access"),
+      Story.emit(Provider.noWait(Provider.runtimeModeRaised(t1, "auto"))),
+      threadMode("full-access"),
+      Story.events(t1, (events) => assert.deepEqual(modeUpdates(events), ["full-access"])),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
 });
