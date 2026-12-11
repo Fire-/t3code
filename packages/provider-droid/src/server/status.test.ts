@@ -352,6 +352,66 @@ describe("buildInitialDroidProviderSnapshot", () => {
 });
 
 describe("buildDroidModelsFromListModels", () => {
+  it("gives a custom model the endpoint and upstream model of its settings entry", () => {
+    const models = buildDroidModelsFromListModels(
+      {
+        models: [
+          listedModel({
+            id: "custom:claude-opus-5-5-hub",
+            isCustom: true,
+            upstreamModelId: "claude-opus-5-5",
+            displayName: "Opus 5.5 (hub)",
+          }),
+          listedModel({ id: "claude-opus-5-5" }),
+        ],
+      },
+      [{ model: "claude-opus-5-5", provider: "anthropic", endpoint: "http://127.0.0.1:8317" }],
+    );
+    assert.deepEqual(
+      models.map((model) => [model.slug, model.endpoint, model.routeModelId]),
+      [
+        ["custom:claude-opus-5-5-hub", "http://127.0.0.1:8317", "claude-opus-5-5"],
+        ["claude-opus-5-5", undefined, undefined],
+      ],
+    );
+  });
+
+  it("leaves a custom model without an endpoint when two settings entries match it", () => {
+    const models = buildDroidModelsFromListModels(
+      { models: [listedModel({ id: "custom:x", isCustom: true, upstreamModelId: "m" })] },
+      [
+        { model: "m", provider: "anthropic", endpoint: "http://127.0.0.1:8317" },
+        { model: "m", provider: "anthropic", endpoint: "http://127.0.0.1:9000" },
+      ],
+    );
+    assert.strictEqual(models[0]?.endpoint, undefined);
+    assert.strictEqual(models[0]?.byok, true);
+  });
+
+  it("marks a custom model as BYOK with or without a settings route, and a Droid-served model as not", () => {
+    const models = buildDroidModelsFromListModels(
+      {
+        models: [
+          listedModel({
+            id: "custom:unrouted",
+            isCustom: true,
+            upstreamModelId: "m",
+            modelProvider: "anthropic",
+          }),
+          listedModel({ id: "claude-opus-5-5" }),
+        ],
+      },
+      [],
+    );
+    assert.deepEqual(
+      models.map((model) => [model.slug, model.byok]),
+      [
+        ["custom:unrouted", true],
+        ["claude-opus-5-5", undefined],
+      ],
+    );
+  });
+
   it("[VAL-STATUS-002] groups models by the subProvider derived from modelProvider", () => {
     const models = buildDroidModelsFromListModels(
       listed(
@@ -1180,58 +1240,75 @@ describe("Droid auth hint in the probe", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("[VAL-STATUS-006] lists ~/.factory without opening anything in it", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-droid-home-" });
-      yield* fs.makeDirectory(path.join(home, ".factory"));
-      yield* fs.writeFileString(path.join(home, ".factory", "auth.json"), NOT_A_CREDENTIAL);
-      const factoryDir = path.join(home, ".factory");
+  it.effect(
+    "[VAL-STATUS-006] lists ~/.factory and opens only its settings.json, never an auth file",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-droid-home-" });
+        yield* fs.makeDirectory(path.join(home, ".factory"));
+        yield* fs.writeFileString(path.join(home, ".factory", "auth.json"), NOT_A_CREDENTIAL);
+        const factoryDir = path.join(home, ".factory");
+        const settingsFile = path.join(factoryDir, "settings.json");
+        yield* fs.writeFileString(
+          settingsFile,
+          JSON.stringify({
+            customModels: [
+              {
+                model: "m",
+                provider: "anthropic",
+                baseUrl: "http://127.0.0.1:8317/v1",
+                apiKey: NOT_A_CREDENTIAL,
+              },
+            ],
+          }),
+        );
 
-      const touched: Array<string> = [];
-      const listings: Array<string> = [];
-      const underFactory = (target: string) => target.startsWith(factoryDir);
-      const watching = FileSystem.makeNoop({
-        ...fs,
-        readDirectory: (target, options) => {
-          listings.push(target);
-          return fs.readDirectory(target, options);
-        },
-        readFile: (target) => {
-          if (underFactory(target)) touched.push(`readFile ${target}`);
-          return fs.readFile(target);
-        },
-        readFileString: (target, encoding) => {
-          if (underFactory(target)) touched.push(`readFileString ${target}`);
-          return fs.readFileString(target, encoding);
-        },
-        open: (target, options) => {
-          if (underFactory(target)) touched.push(`open ${target}`);
-          return fs.open(target, options);
-        },
-        stream: (target, options) => {
-          if (underFactory(target)) touched.push(`stream ${target}`);
-          return fs.stream(target, options);
-        },
-        copy: (from, to, options) => {
-          if (underFactory(from)) touched.push(`copy ${from}`);
-          return fs.copy(from, to, options);
-        },
-        copyFile: (from, to) => {
-          if (underFactory(from)) touched.push(`copyFile ${from}`);
-          return fs.copyFile(from, to);
-        },
-      });
-      const droid = yield* makeScriptedDroid({ kind: "result", result: listed(listedModel()) });
-      const snapshot = yield* checkDroidProviderStatus(settings(), { HOME: home }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, droid.spawner),
-        Effect.provideService(FileSystem.FileSystem, watching),
-      );
-      assert.include(snapshot.message ?? "", "Droid credentials found under ~/.factory.");
-      assert.deepEqual(touched, []);
-      assert.include(listings, factoryDir);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        const touched: Array<string> = [];
+        const listings: Array<string> = [];
+        const underFactory = (target: string) => target.startsWith(factoryDir);
+        const watching = FileSystem.makeNoop({
+          ...fs,
+          readDirectory: (target, options) => {
+            listings.push(target);
+            return fs.readDirectory(target, options);
+          },
+          readFile: (target) => {
+            if (underFactory(target)) touched.push(`readFile ${target}`);
+            return fs.readFile(target);
+          },
+          readFileString: (target, encoding) => {
+            if (underFactory(target)) touched.push(`readFileString ${target}`);
+            return fs.readFileString(target, encoding);
+          },
+          open: (target, options) => {
+            if (underFactory(target)) touched.push(`open ${target}`);
+            return fs.open(target, options);
+          },
+          stream: (target, options) => {
+            if (underFactory(target)) touched.push(`stream ${target}`);
+            return fs.stream(target, options);
+          },
+          copy: (from, to, options) => {
+            if (underFactory(from)) touched.push(`copy ${from}`);
+            return fs.copy(from, to, options);
+          },
+          copyFile: (from, to) => {
+            if (underFactory(from)) touched.push(`copyFile ${from}`);
+            return fs.copyFile(from, to);
+          },
+        });
+        const droid = yield* makeScriptedDroid({ kind: "result", result: listed(listedModel()) });
+        const snapshot = yield* checkDroidProviderStatus(settings(), { HOME: home }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, droid.spawner),
+          Effect.provideService(FileSystem.FileSystem, watching),
+        );
+        assert.include(snapshot.message ?? "", "Droid credentials found under ~/.factory.");
+        assert.deepEqual(touched, ["readFileString " + settingsFile]);
+        assert.notInclude(JSON.stringify(snapshot), NOT_A_CREDENTIAL);
+        assert.include(listings, factoryDir);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
 

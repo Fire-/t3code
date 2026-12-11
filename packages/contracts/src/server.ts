@@ -100,6 +100,12 @@ export const ServerProviderModel = Schema.Struct({
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   capabilities: Schema.NullOr(ModelCapabilities),
+  /** Origin of the hub this model is sent to. Absent when the model reaches no named hub. */
+  endpoint: Schema.optional(TrimmedNonEmptyString),
+  /** The upstream model id the hub at `endpoint` routes this model by. */
+  routeModelId: Schema.optional(TrimmedNonEmptyString),
+  /** True for a Droid custom model (BYOK): it runs on the user's own key, never on Factory's quota. */
+  byok: Schema.optional(Schema.Boolean),
 });
 export type ServerProviderModel = typeof ServerProviderModel.Type;
 

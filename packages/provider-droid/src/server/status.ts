@@ -36,6 +36,7 @@ import {
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 
+import { type DroidCustomModelRoute, readDroidCustomModelRoutes } from "./factorySettings.ts";
 import { makeDroidRpcRuntime } from "./rpc.ts";
 import { droidReasoningEfforts } from "./sessionSettings.ts";
 
@@ -69,6 +70,27 @@ const MODEL_PROVIDER_LABELS = new Map([
 type ListedModel = { readonly [key: string]: unknown };
 
 const capitalize = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+/**
+ * The hub a custom model is sent to. Droid lists a custom model under the upstream id and provider
+ * its settings entry names, so that entry supplies the hub only when exactly one hub origin matches.
+ */
+function customModelRoute(
+  entry: ListedModel,
+  routes: ReadonlyArray<DroidCustomModelRoute>,
+): DroidCustomModelRoute | undefined {
+  if (
+    entry.isCustom !== true ||
+    !Predicate.isString(entry.upstreamModelId) ||
+    !Predicate.isString(entry.modelProvider)
+  ) {
+    return undefined;
+  }
+  const matches = routes.filter(
+    (route) => route.model === entry.upstreamModelId && route.provider === entry.modelProvider,
+  );
+  return new Set(matches.map((route) => route.endpoint)).size === 1 ? matches[0] : undefined;
+}
 
 function modelGroup(entry: ListedModel): string | undefined {
   // The router spans every provider, so it belongs to no group.
@@ -126,6 +148,7 @@ function reasoningCapabilities(entry: ListedModel): ModelCapabilities {
  */
 export function buildDroidModelsFromListModels(
   result: unknown,
+  routes: ReadonlyArray<DroidCustomModelRoute> = [],
 ): ReadonlyArray<ServerProviderModel> {
   const entries: ReadonlyArray<unknown> =
     Predicate.isObject(result) && Array.isArray(result.models) ? result.models : [];
@@ -139,6 +162,7 @@ export function buildDroidModelsFromListModels(
     const displayName = (Predicate.isString(entry.displayName) && entry.displayName.trim()) || slug;
     const pricing = pricingLabel(entry);
     const subProvider = modelGroup(entry);
+    const route = customModelRoute(entry, routes);
     return [
       {
         slug,
@@ -147,6 +171,8 @@ export function buildDroidModelsFromListModels(
         isCustom: false,
         ...(slug === DROID_DEFAULT_MODEL_SLUG ? { isDefault: true } : {}),
         capabilities: reasoningCapabilities(entry),
+        ...(route ? { endpoint: route.endpoint, routeModelId: route.model } : {}),
+        ...(entry.isCustom === true ? { byok: true } : {}),
       },
     ];
   });
@@ -187,7 +213,8 @@ const discoverDroidModels = Effect.fn("DroidProviderStatus.discoverDroidModels")
       {},
       { timeout: DROID_DISCOVERY_TIMEOUT_MS },
     );
-    return buildDroidModelsFromListModels(listed);
+    const routes = yield* readDroidCustomModelRoutes(environment);
+    return buildDroidModelsFromListModels(listed, routes);
   },
   Effect.scoped,
   Effect.timeoutOption(DROID_DISCOVERY_TIMEOUT_MS),
