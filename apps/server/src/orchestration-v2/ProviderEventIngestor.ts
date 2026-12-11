@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type ModelSelection,
   OrchestrationV2ProviderTurn,
+  RuntimeMode,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -765,6 +766,23 @@ export const layer: Layer.Layer<
             }
             case "background_work.updated":
               return [];
+            case "runtime_mode.raised": {
+              const thread = yield* projections.getThread(input.event.threadId);
+              if (
+                RuntimeMode.literals.indexOf(input.event.runtimeMode) <=
+                RuntimeMode.literals.indexOf(thread.runtimeMode)
+              )
+                return [];
+              const now = yield* DateTime.now;
+              return [
+                yield* makeDomainEvent(input, {
+                  type: "thread.runtime-mode-updated",
+                  threadId: thread.id,
+                  payload: { ...thread, runtimeMode: input.event.runtimeMode, updatedAt: now },
+                  occurredAt: now,
+                }),
+              ];
+            }
             case "background_work.lost":
             case "command_output.delta":
             case "prompt_suggestion.updated":
