@@ -19,6 +19,14 @@ export const DROID_CANCEL_OPTION = "cancel";
 export const DROID_EXIT_SPEC_MODE = "exit_spec_mode";
 
 const MAX_PROMPT_CHARS = 4_000;
+const MAX_SCRIPT_CHARS = 2_000;
+
+/** A Script call's program, which names the commands it will run. */
+function scriptOf(input: unknown): string | undefined {
+  const script = asTrimmed(field(input, "script"));
+  if (script === undefined || script.length <= MAX_SCRIPT_CHARS) return script;
+  return `${script.slice(0, MAX_SCRIPT_CHARS)}…`;
+}
 
 /**
  * An option Droid offers only appears when it has a decision here. `proceed_new_session*` (moves
@@ -83,7 +91,8 @@ function promptOf(entry: unknown, confirmationType: string | undefined): string 
         return (
           asTrimmed(field(details, "fullCommand")) ??
           asTrimmed(field(details, "command")) ??
-          asTrimmed(field(input, "command"))
+          asTrimmed(field(input, "command")) ??
+          scriptOf(input)
         );
       case "create":
       case "edit":
@@ -100,7 +109,7 @@ function promptOf(entry: unknown, confirmationType: string | undefined): string 
         return tool === undefined ? undefined : server === undefined ? tool : `${server}: ${tool}`;
       }
       default:
-        return undefined;
+        return asTrimmed(field(input, "command")) ?? scriptOf(input);
     }
   })();
   return text?.slice(0, MAX_PROMPT_CHARS);

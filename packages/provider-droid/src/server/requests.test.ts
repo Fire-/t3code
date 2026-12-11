@@ -60,6 +60,26 @@ describe("droidApprovalRequest", () => {
     assert.isUndefined(withRisk({ file_path: "/tmp/a.txt", content: "x" }, "create"));
   });
 
+  it("a Script permission's prompt is the program's code, trimmed", () => {
+    const promptFor = (script: string, confirmationType: string) =>
+      droidApprovalRequest({
+        toolUses: [
+          {
+            toolUse: { type: "tool_use", id: "tool-s", name: "Script", input: { script } },
+            confirmationType,
+            details: { type: confirmationType },
+          },
+        ],
+        options: EXEC_PARAMS.options,
+      }).prompt;
+    const code = 'await tools.Execute({ command: "git status" });';
+    assert.strictEqual(promptFor(code, "exec"), code);
+    assert.strictEqual(promptFor(code, "script"), code);
+    const long = promptFor("x".repeat(5_000), "exec");
+    assert.strictEqual(long?.length, 2_001);
+    assert.isTrue(long?.endsWith("…"));
+  });
+
   it("[VAL-REQ-005] create, edit, and apply_patch permissions are file-change requests", () => {
     for (const confirmationType of ["create", "edit", "apply_patch"]) {
       const request = droidApprovalRequest({
