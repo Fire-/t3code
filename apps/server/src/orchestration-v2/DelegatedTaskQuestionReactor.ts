@@ -25,6 +25,9 @@ import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
+const APPROVAL_ITEM_POLLS = 20;
+const APPROVAL_ITEM_POLL_INTERVAL = "100 millis";
+
 const wakesParent = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
   kind === "user_input" || isApprovalRequestKind(kind);
 
@@ -46,13 +49,23 @@ const make = Effect.gen(function* () {
     childThreadId: ThreadId,
     request: OrchestrationV2RuntimeRequest,
   ) {
-    const child = yield* projections.getThreadRecords(childThreadId, ["turnItems"], {
-      turnItemTypes: ["approval_request"],
-    });
-    const item = child.turnItems.find(
-      (candidate) => candidate.type === "approval_request" && candidate.requestId === request.id,
-    );
-    const approval = item?.type === "approval_request" ? item : undefined;
+    const readChild = projections
+      .getThreadRecords(childThreadId, ["turnItems"], { turnItemTypes: ["approval_request"] })
+      .pipe(
+        Effect.map((child) => {
+          const item = child.turnItems.find(
+            (candidate) =>
+              candidate.type === "approval_request" && candidate.requestId === request.id,
+          );
+          return { child, approval: item?.type === "approval_request" ? item : undefined };
+        }),
+      );
+    // Adapters can project the request before its approval item, and the wake needs the item's text.
+    let { child, approval } = yield* readChild;
+    for (let attempt = 0; approval === undefined && attempt < APPROVAL_ITEM_POLLS; attempt++) {
+      yield* Effect.sleep(APPROVAL_ITEM_POLL_INTERVAL);
+      ({ child, approval } = yield* readChild);
+    }
     const title = child.thread.title?.trim() || task.title?.trim() || task.prompt;
     const environmentId = Option.isSome(environment)
       ? yield* environment.value.getEnvironmentId.pipe(Effect.option)

@@ -14,7 +14,9 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -56,7 +58,10 @@ const layerTest = DelegatedTaskQuestionReactor.layer.pipe(
   ),
 );
 
-const setup = Effect.fn("setup")(function* (name: string) {
+const setup = Effect.fn("setup")(function* (
+  name: string,
+  options: { readonly withItem?: boolean } = {},
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
@@ -153,7 +158,7 @@ const setup = Effect.fn("setup")(function* (name: string) {
       resolvedAt: null,
     },
   } satisfies OrchestrationV2DomainEvent;
-  yield* eventSink.write({ events: [item, request] });
+  yield* eventSink.write({ events: options.withItem === false ? [request] : [item, request] });
   return {
     orchestrator,
     projections,
@@ -162,6 +167,7 @@ const setup = Effect.fn("setup")(function* (name: string) {
     childThreadId,
     requestId,
     request,
+    item,
   };
 });
 
@@ -358,5 +364,24 @@ it.effect("queues a deny note to start a new turn once the declined run ends", (
       queued.map((run) => run.userMessageId),
       [note!.id],
     );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("waits for the approval item when the request is projected first", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const { projections, parentThreadId, request, item } = yield* setup("race", {
+      withItem: false,
+    });
+    const wake = yield* Effect.forkChild(reactor.handle(request));
+    yield* TestClock.adjust("100 millis");
+    yield* eventSink.write({ events: [item] });
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(wake);
+    const wakes = yield* wakesOf(projections, parentThreadId);
+    assert.equal(wakes.length, 1);
+    assert.include(wakes[0]!.text, "pnpm run fmt");
+    assert.include(wakes[0]!.text, "Reflow the source files (risk: low)");
   }).pipe(Effect.provide(layerTest)),
 );
