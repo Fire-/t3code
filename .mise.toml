@@ -75,7 +75,7 @@ fi
 '''
 
 [tasks.rebuild-local]
-description = "Reset local to origin/main and re-merge all overlay/* branches (ends on local)"
+description = "Reset local to origin/main, re-merge all overlay/* branches, and regenerate i18n catalogs (ends on local)"
 run = """
 set -eu
 if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -92,6 +92,11 @@ for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   # A genuinely new conflict leaves unmerged paths and commit fails, aborting.
   git merge "$b" --no-edit || git commit --no-edit
 done
+# rerere replays catalog resolutions recorded at other points in the merge
+# order, so a stale key can survive the merges. Only regenerating from the
+# fully merged source gives the right catalogs. The commit lands before the
+# build, so the recorded build head includes it.
+bash scripts/regenerate-catalogs.sh
 echo "local rebuilt: origin/main + all overlay/* branches (alphabetical order)"
 """
 

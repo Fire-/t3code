@@ -71,6 +71,8 @@ Before you block on a judgment call, try the option you would recommend: apply i
 
 Overlays are merged into `local` one at a time (alphabetically), so two overlays that change the same lines can conflict there even after each merged cleanly with upstream. `rebuild` then stops with the main checkout mid-merge on `local`. Resolve the files there by the same rules, keeping both overlays' behavior, `git add` them, and `git commit --no-edit`. rerere records the resolution. Then run `rebuild` again: it rebuilds `local` from scratch and rerere replays your resolution. Record it with `note local "<files and what you kept>"`. If `pnpm install --frozen-lockfile` fails because the merged lockfile is out of date, block: `local` takes merge commits only.
 
+`rebuild` ends by regenerating the i18n catalogs from the merged source. When they changed, it commits `chore(i18n): regenerate catalogs after overlay merges` on `local`, and that commit is expected.
+
 ## Toolchain
 
 When `plan` reports a changed `engines` or `packageManager` in `package.json`, update the pins in `.mise.toml` to match: `fix overlay/dev-infra`, edit, commit `chore(infra): track upstream's node <version>`, `fixed overlay/dev-infra --note "..."`, then `mise install` in the main checkout before `rebuild`. `deploy` regenerates the runtime shim when the node path moves. A version mise cannot install is a reason to block.
