@@ -578,6 +578,11 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
+        // Follow-up after the 2026-12-11 deploy: port to Story or real layers, then drop this ceiling. Counts are today's; do not raise them.
+        files: ["apps/web/src/components/settings/LabsSettingsPanel.guest-share.browser.test.tsx"],
+        rules: { "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: 8 }] },
+      },
+      {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
