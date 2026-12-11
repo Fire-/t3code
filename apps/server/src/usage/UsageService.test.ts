@@ -3317,4 +3317,84 @@ describe("Droid usage", () => {
         );
       }),
   );
+
+  it.effect("prices Droid's open models at the first host with a public price", () =>
+    Effect.gen(function* () {
+      const { home } = yield* setup;
+      const cache = NodePath.join(home, ".factory", "cache");
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(cache, { recursive: true });
+        await NodeFSP.writeFile(
+          NodePath.join(cache, "feature-flags.json"),
+          encodeUnknownJsonString({
+            configs: {
+              provider_routing: { models: { "glm-5.3": ["fireworks", "databricks", "baseten"] } },
+            },
+          }),
+        );
+      });
+      yield* Effect.gen(function* () {
+        const usage = { usageStatus: "complete", inputTokens: 10, outputTokens: 0 };
+        const completedAt = "2026-08-01T10:00:00.000Z";
+        yield* seedDroidTurn({ id: "glm", model: "glm-5.3", completedAt, usage });
+        yield* seedDroidTurn({ id: "kimi", model: "kimi-k3.1-pro", completedAt, usage });
+        yield* seedDroidTurn({ id: "deepseek", model: "deepseek-v4.1-flash", completedAt, usage });
+        yield* seedDroidTurn({ id: "opus", model: "claude-opus-5-5", completedAt, usage });
+
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(WINDOW);
+        const droid = summary.buckets
+          .filter((bucket) => bucket.provider === "droid")
+          .toSorted((left, right) => left.model.localeCompare(right.model));
+        assert.deepStrictEqual(
+          droid.map((bucket) => [bucket.model, bucket.costUsd]),
+          [
+            ["claude-opus-5-5", 30],
+            ["deepseek-v4.1-flash", 0],
+            ["glm-5.3", 10],
+            ["kimi-k3.1-pro", 20],
+          ],
+        );
+      }).pipe(
+        Effect.provide(
+          layerService({
+            prefix: "usage-droid-hosts",
+            home,
+            settings: {
+              providerInstances: {
+                [ProviderInstanceId.make("droid")]: { driver: ProviderDriverKind.make("droid") },
+              },
+            },
+            ratesDocument: {
+              "claude-opus-5-5": { input_cost_per_token: 3, output_cost_per_token: 3 },
+              "databricks/databricks-claude-opus-5-5": {
+                input_cost_per_token: 50,
+                output_cost_per_token: 50,
+              },
+              "databricks/databricks-glm-5-3": {
+                input_cost_per_token: 1,
+                output_cost_per_token: 1,
+              },
+              "baseten/zai-org/GLM-5.3": { input_cost_per_token: 9, output_cost_per_token: 9 },
+              // Hosts that disagree leave the bare model name unpriced, as in the public table.
+              "together_ai/zai-org/GLM-5.3": { input_cost_per_token: 8, output_cost_per_token: 8 },
+              "together_ai/moonshotai/Kimi-K3.1-Pro": {
+                input_cost_per_token: 6,
+                output_cost_per_token: 6,
+              },
+              "baseten/moonshotai/Kimi-K3.1-Pro": {
+                input_cost_per_token: 2,
+                output_cost_per_token: 2,
+              },
+              "fireworks_ai/kimi-k3p1-pro": { input_cost_per_token: 7, output_cost_per_token: 7 },
+              "fireworks_ai/deepseek-v4p1-flash-fast": {
+                input_cost_per_token: 5,
+                output_cost_per_token: 5,
+              },
+            },
+          }),
+        ),
+      );
+    }),
+  );
 });

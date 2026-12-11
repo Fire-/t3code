@@ -2,6 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   droidChildTotals,
+  droidHostRateModels,
+  droidModelHosts,
+  droidProviderRouting,
   droidRateModel,
   droidTurnTotals,
   droidUsageRecords,
@@ -129,6 +132,64 @@ describe("droidRateModel", () => {
   });
 });
 
+describe("droidHostRateModels", () => {
+  it("names a model's rate keys on each host, in host order, skipping unknown hosts", () => {
+    expect(droidHostRateModels("deepseek-v4.1-flash", ["fireworks", "nowhere", "baseten"])).toEqual(
+      [
+        "fireworks_ai/deepseek-v4p1-flash",
+        "fireworks_ai/accounts/fireworks/models/deepseek-v4p1-flash",
+        "baseten/deepseek-ai/deepseek-v4.1-flash",
+      ],
+    );
+    expect(droidHostRateModels("glm-5.3-flash", ["databricks"])).toEqual([
+      "databricks/databricks-glm-5-3-flash",
+    ]);
+    expect(droidHostRateModels("kimi-k3.1-pro", ["baseten"])).toEqual([
+      "baseten/moonshotai/kimi-k3.1-pro",
+    ]);
+  });
+
+  it("names no host keys for first-party and custom models", () => {
+    expect(droidHostRateModels("claude-opus-5-5", ["databricks"])).toEqual([]);
+    expect(droidHostRateModels("gpt-6", ["databricks"])).toEqual([]);
+    expect(droidHostRateModels("custom:glm-5.3-hub", ["databricks"])).toEqual([]);
+  });
+});
+
+describe("droidModelHosts", () => {
+  const routing = new Map([["glm-5.3", ["databricks", "baseten"]]]);
+  it("uses Droid's routing list, else baseten, fireworks, databricks", () => {
+    expect(droidModelHosts(routing, "glm-5.3")).toEqual(["databricks", "baseten"]);
+    expect(droidModelHosts(routing, "kimi-k3.1-pro")).toEqual([
+      "baseten",
+      "fireworks",
+      "databricks",
+    ]);
+  });
+});
+
+describe("droidProviderRouting", () => {
+  it("reads configs.provider_routing.models and ignores anything malformed", () => {
+    const flags = JSON.stringify({
+      configs: {
+        provider_routing: {
+          models: {
+            "glm-5.3": ["databricks", "baseten"],
+            bad: "databricks",
+            mixed: ["baseten", 3],
+          },
+        },
+      },
+    });
+    expect([...droidProviderRouting(flags)]).toEqual([
+      ["glm-5.3", ["databricks", "baseten"]],
+      ["mixed", ["baseten"]],
+    ]);
+    expect(droidProviderRouting("not json").size).toBe(0);
+    expect(droidProviderRouting(JSON.stringify({ configs: {} })).size).toBe(0);
+  });
+});
+
 describe("droidUsageRecords", () => {
   it("makes one record per provider turn, at completion time, with a stable dedupe key", () => {
     const records = droidUsageRecords({
@@ -158,6 +219,22 @@ describe("droidUsageRecords", () => {
       dedupeKey: "droid:turn:provider-turn:2",
     });
     expect(records[1]).not.toHaveProperty("rateModel");
+  });
+
+  it("gives an open model host rate keys to fall back on", () => {
+    const records = droidUsageRecords({
+      turns: [turn({ model: "glm-5.3" }), turn({ providerTurnId: "provider-turn:2" })],
+      subagents: [],
+      children: new Map(),
+      routes: () => routes,
+      hosts: (instanceId, model) =>
+        instanceId === "droid" && model === "glm-5.3" ? ["databricks", "baseten"] : [],
+    });
+    expect(records[0]).toMatchObject({
+      model: "glm-5.3",
+      rateModelFallbacks: ["databricks/databricks-glm-5-3", "baseten/zai-org/glm-5.3"],
+    });
+    expect(records[1]).not.toHaveProperty("rateModelFallbacks");
   });
 
   it("records a Droid sub-agent under its own model, or the parent's when unknown", () => {

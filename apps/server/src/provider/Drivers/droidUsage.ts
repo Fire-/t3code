@@ -100,13 +100,76 @@ const recordTime = (completedAt: string | null, startedAt: string | null): numbe
 const withRateModel = (model: string, rateModel: string) =>
   rateModel === model ? {} : { rateModel };
 
+/** Hosts Droid serves an open model from when its routing list names none. */
+const DEFAULT_OPEN_MODEL_HOSTS = ["baseten", "fireworks", "databricks"] as const;
+
+// Baseten names open models under their publisher's organization.
+const BASETEN_ORGS: ReadonlyArray<readonly [prefix: string, org: string]> = [
+  ["deepseek-", "deepseek-ai"],
+  ["glm-", "zai-org"],
+  ["kimi-", "moonshotai"],
+];
+
+/**
+ * The public rate-table keys for a Droid open model on each host, in host order. Exact keys
+ * only, so a host's variant such as `-fast` never prices the standard model.
+ */
+export function droidHostRateModels(model: string, hosts: ReadonlyArray<string>): string[] {
+  const id = model.trim().toLowerCase();
+  const org = BASETEN_ORGS.find(([prefix]) => id.startsWith(prefix))?.[1];
+  if (org === undefined) return [];
+  return hosts.flatMap((host) => {
+    switch (host) {
+      case "fireworks": {
+        const name = id.replaceAll(".", "p");
+        return [`fireworks_ai/${name}`, `fireworks_ai/accounts/fireworks/models/${name}`];
+      }
+      case "baseten":
+        return [`baseten/${org}/${id}`];
+      case "databricks":
+        return [`databricks/databricks-${id.replaceAll(".", "-")}`];
+      default:
+        return [];
+    }
+  });
+}
+
+export function droidModelHosts(
+  routing: ReadonlyMap<string, ReadonlyArray<string>>,
+  model: string,
+): ReadonlyArray<string> {
+  return routing.get(model) ?? DEFAULT_OPEN_MODEL_HOSTS;
+}
+
+/** Droid's per-model host list from its cached feature flags (`configs.provider_routing.models`). */
+export function droidProviderRouting(flagsJson: string): Map<string, ReadonlyArray<string>> {
+  const routing = new Map<string, ReadonlyArray<string>>();
+  const parsed = decodeJson(flagsJson);
+  if (parsed._tag === "None" || !Predicate.isObject(parsed.value)) return routing;
+  const configs = parsed.value.configs;
+  const providerRouting = Predicate.isObject(configs) ? configs.provider_routing : undefined;
+  const models = Predicate.isObject(providerRouting) ? providerRouting.models : undefined;
+  if (!Predicate.isObject(models)) return routing;
+  for (const [model, hosts] of Object.entries(models)) {
+    if (!Array.isArray(hosts)) continue;
+    routing.set(model, hosts.filter(Predicate.isString));
+  }
+  return routing;
+}
+
+const withHostRates = (rateModels: ReadonlyArray<string>) =>
+  rateModels.length === 0 ? {} : { rateModelFallbacks: rateModels };
+
 export function droidUsageRecords(input: {
   readonly turns: readonly DroidTurnRow[];
   readonly subagents: readonly DroidSubagentRow[];
   readonly children: ReadonlyMap<string, DroidChildSession>;
   readonly routes: (instanceId: string) => ReadonlyArray<DroidCustomModelRoute>;
+  readonly hosts?: (instanceId: string, model: string) => ReadonlyArray<string>;
 }): UsageRecord[] {
   const records: UsageRecord[] = [];
+  const hostRates = (instanceId: string, model: string) =>
+    withHostRates(droidHostRateModels(model, input.hosts?.(instanceId, model) ?? []));
   for (const turn of input.turns) {
     const totals = droidTurnTotals(turn.usageJson);
     const timestampMs = recordTime(turn.completedAt, turn.startedAt);
@@ -117,6 +180,7 @@ export function droidUsageRecords(input: {
       timestampMs,
       model,
       ...withRateModel(model, droidRateModel(model, input.routes(turn.instanceId))),
+      ...hostRates(turn.instanceId, model),
       sessionId: turn.sessionId,
       totals,
       reportedCostUsd: null,
@@ -137,6 +201,7 @@ export function droidUsageRecords(input: {
       timestampMs,
       model,
       ...withRateModel(model, droidRateModel(model, input.routes(subagent.instanceId))),
+      ...hostRates(subagent.instanceId, model),
       sessionId: subagent.childSessionId,
       totals,
       reportedCostUsd: null,
@@ -172,7 +237,9 @@ export const droidUsageReader: ProviderUsageReader<
       return [{ dir: stateDir, status: "failed", message: read.failure.message, files: null }];
     }
     const { turns, subagents } = read.success;
+    const fileSystem = yield* FileSystem.FileSystem;
     const routesByInstance = new Map<string, ReadonlyArray<DroidCustomModelRoute>>();
+    const routingByInstance = new Map<string, ReadonlyMap<string, ReadonlyArray<string>>>();
     const children = new Map<string, DroidChildSession>();
     for (const instance of instances) {
       routesByInstance.set(
@@ -181,6 +248,15 @@ export const droidUsageReader: ProviderUsageReader<
       );
       const home =
         instance.environment["HOME"]?.trim() || instance.environment["USERPROFILE"]?.trim();
+      if (home) {
+        // Without Droid's routing flags, open models fall back to the default host order.
+        const flags = yield* fileSystem
+          .readFileString(path.join(home, ".factory", "cache", "feature-flags.json"))
+          .pipe(Effect.option);
+        if (flags._tag === "Some") {
+          routingByInstance.set(instance.instanceId, droidProviderRouting(flags.value));
+        }
+      }
       const requests = subagents.flatMap((subagent) =>
         subagent.instanceId === instance.instanceId && subagent.childSessionId !== null
           ? [{ id: subagent.childSessionId, completed: subagent.completedAt !== null }]
@@ -196,6 +272,8 @@ export const droidUsageReader: ProviderUsageReader<
       subagents,
       children,
       routes: (instanceId) => routesByInstance.get(instanceId) ?? [],
+      hosts: (instanceId, model) =>
+        droidModelHosts(routingByInstance.get(instanceId) ?? new Map(), model),
     });
     return [{ dir: stateDir, files: [{ path: dbPath, records }] }];
   }),

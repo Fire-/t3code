@@ -212,7 +212,7 @@ export function preAggregateFileRecords(
     const aliasedModel = options.modelAliases?.get(input.model);
     let record = input;
     if (aliasedModel !== undefined) {
-      const { rateModel: _rateModel, ...rest } = input;
+      const { rateModel: _rateModel, rateModelFallbacks: _fallbacks, ...rest } = input;
       const rateModel =
         lookupRate(options.rates, aliasedModel) === null
           ? options.rateModel?.(input.provider, aliasedModel)
@@ -543,7 +543,7 @@ export class UsageAggregator {
   #mapModel(record: UsageRecord): UsageRecord {
     const model = this.#options.modelAliases?.get(record.model);
     if (model === undefined) return record;
-    const { rateModel: _rateModel, ...rest } = record;
+    const { rateModel: _rateModel, rateModelFallbacks: _fallbacks, ...rest } = record;
     const rateModel =
       lookupRate(this.#options.rates, model) === null
         ? this.#options.rateModel?.(record.provider, model)
