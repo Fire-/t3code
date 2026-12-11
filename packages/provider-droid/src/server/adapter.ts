@@ -149,6 +149,7 @@ import {
   type DroidSubagentOutcome,
   type DroidSubagentUpdate,
 } from "./subagents.ts";
+import { droidLogPath, droidLongRateLimitWait, readDroidLogTail } from "./retryWaits.ts";
 import { droidUsageLimitNotice, type DroidUsageLimitNotice } from "./usageLimits.ts";
 
 export const DROID_PROVIDER = ProviderDriverKind.make("droid");
@@ -265,6 +266,15 @@ export interface DroidAdapterV2Options {
 /** A turn that hears nothing from Droid for this long is over: Droid is hung or has lost its way. */
 const INACTIVITY_LIMIT_MILLIS = 10 * 60 * 1000;
 
+/**
+ * Silence this long makes the watchdog look in Droid's log for a 429 wait it is sitting out
+ * without a word, so a rate-limited thread does not look stuck for the whole limit.
+ */
+const RATE_LIMIT_CHECK_AFTER_MILLIS = 2 * 60 * 1000;
+
+/** A 429 wait with less than this left is Droid's to sit out; a longer one ends the turn. */
+const LONG_RATE_LIMIT_WAIT_MILLIS = 5 * 60 * 1000;
+
 /** How long the interrupt that precedes a watchdog kill may take. */
 const WATCHDOG_INTERRUPT_TIMEOUT = "2 seconds";
 
@@ -309,6 +319,10 @@ interface ActiveDroidTurn {
   nativeSettled: boolean;
   /** When Droid last sent anything during this turn, or t3 last answered it. */
   lastActivityMs: number;
+  /** When the turn began: a retry wait Droid scheduled before it belongs to another turn. */
+  readonly startedAtMs: number;
+  /** The quiet window, by its `lastActivityMs`, whose rate-limit check already ran. */
+  rateLimitCheckedAt: number | undefined;
   /** Completes when the turn ends, so the watchdog stops waiting on it. */
   readonly finished: Deferred.Deferred<void>;
   /**
@@ -2344,9 +2358,63 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       /**
+       * Ends a turn Droid is silently sitting out a long 429 wait on (read from its log) as a usage
+       * limit, so limit recovery resumes it. Killed, not kept: the terminal goes first, and a Droid
+       * whose interrupt failed would retry the turn at the reset beside the recovery's. Returns
+       * false when the turn is not due once the permit is won.
+       */
+      const expireRateLimitedTurn = Effect.fnUntraced(function* (
+        state: DroidThreadState,
+        turn: ActiveDroidTurn,
+        quietSince: number,
+      ) {
+        const sessionId = boundNativeId();
+        if (sessionId == null) return false;
+        // Read off the permit: the tail is megabytes, and Droid's events must not wait on it.
+        const logText = yield* readDroidLogTail(fileSystem, droidLogPath(pathService, droidHome));
+        if (logText === undefined) return false;
+        return yield* permit.withPermits(1)(
+          Effect.gen(function* () {
+            if (state.activeTurn !== turn || ended || closing) return true;
+            if (turn.lastActivityMs !== quietSince || awaitsQuietWork(state, turn)) return false;
+            const wait = droidLongRateLimitWait(logText, sessionId, {
+              nowMs: yield* Clock.currentTimeMillis,
+              notBeforeMs: turn.startedAtMs,
+              minRemainingMs: LONG_RATE_LIMIT_WAIT_MILLIS,
+            });
+            if (wait === undefined) return false;
+            const resetAt = DateTime.formatIso(DateTime.makeUnsafe(wait.retryAtMs));
+            const message = `The model's rate limit was hit, and Droid was waiting until ${resetAt} to try again. T3 will continue the turn then.`;
+            yield* logWarning(
+              `${message} Droid scheduled a ${Math.round(wait.delayMs / 60_000)}-minute wait for session ${sessionId}.`,
+            );
+            stopRequested = true;
+            stopReason = message;
+            yield* settleTurn(state, turn, {
+              kind: "failed",
+              failure: makeProviderFailure({
+                message,
+                class: "usage_limit",
+                code: "model_rate_limited",
+                retryable: false,
+                resetAt,
+              }),
+              disposition: "broken",
+            });
+            yield* rpc
+              .request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT })
+              .pipe(Effect.ignore);
+            yield* Effect.uninterruptible(rpc.kill);
+            return true;
+          }),
+        );
+      });
+
+      /**
        * One timer per turn, set for the moment the turn would have been silent for the whole
-       * limit. Droid's events and t3's answers only move that moment, so the timer re-arms to the
-       * new one when it wakes early and never runs more than once per quiet window.
+       * limit, or for the rate-limit check before it. Droid's events and t3's answers only move
+       * those moments, so the timer re-arms to the new one when it wakes early and each check runs
+       * at most once per quiet window.
        */
       const watchTurn = Effect.fnUntraced(function* (
         state: DroidThreadState,
@@ -2354,18 +2422,34 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       ) {
         while (state.activeTurn === turn) {
           const now = yield* Clock.currentTimeMillis;
-          const wait = awaitsQuietWork(state, turn)
+          const quiet = awaitsQuietWork(state, turn);
+          const quietSince = turn.lastActivityMs;
+          const checkWait =
+            quiet || turn.compaction !== undefined || turn.rateLimitCheckedAt === quietSince
+              ? Number.POSITIVE_INFINITY
+              : quietSince + RATE_LIMIT_CHECK_AFTER_MILLIS - now;
+          const limitWait = quiet
             ? INACTIVITY_LIMIT_MILLIS
-            : turn.lastActivityMs + INACTIVITY_LIMIT_MILLIS - now;
+            : quietSince + INACTIVITY_LIMIT_MILLIS - now;
+          if (checkWait <= 0 && limitWait > 0) {
+            turn.rateLimitCheckedAt = quietSince;
+            if (yield* expireRateLimitedTurn(state, turn, quietSince)) return;
+            continue;
+          }
+          const wait = Math.min(checkWait, limitWait);
           if (wait > 0) {
             const finished = yield* Deferred.await(turn.finished).pipe(Effect.timeoutOption(wait));
             if (Option.isSome(finished)) return;
-          } else if (yield* expireTurn(state, turn)) {
+          } else if (
+            // A wait scheduled after the early check still ends the turn as a usage limit.
+            (turn.compaction === undefined &&
+              (yield* expireRateLimitedTurn(state, turn, quietSince))) ||
+            (yield* expireTurn(state, turn))
+          ) {
             return;
           }
         }
       });
-
       const startTurn = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
       ) {
@@ -2432,6 +2516,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             ? (wake?.nativeTurnId ?? `continuation:${messageId}`)
             : messageId;
           const startedAt = yield* DateTime.now;
+          const startedAtMs = yield* Clock.currentTimeMillis;
           state.providerThread = {
             ...turnInput.providerThread,
             pendingBackgroundTasks: rosterOf(state),
@@ -2470,7 +2555,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             usageLimit: undefined,
             nativeTurnId,
             nativeSettled: false,
-            lastActivityMs: yield* Clock.currentTimeMillis,
+            lastActivityMs: startedAtMs,
+            startedAtMs,
+            rateLimitCheckedAt: undefined,
             finished: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
             awaitingNative: new Set(),
@@ -2970,6 +3057,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             return yield* protocolError("Droid turn ownership changed before it could start");
           }
           const startedAt = yield* DateTime.now;
+          const startedAtMs = yield* Clock.currentTimeMillis;
           state.providerThread = {
             ...turnInput.providerThread,
             pendingBackgroundTasks: rosterOf(state),
@@ -3003,7 +3091,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             // No native turn runs, so none owes a completion.
             nativeTurnId: undefined,
             nativeSettled: true,
-            lastActivityMs: yield* Clock.currentTimeMillis,
+            lastActivityMs: startedAtMs,
+            startedAtMs,
+            rateLimitCheckedAt: undefined,
             finished: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
             awaitingNative: new Set(),

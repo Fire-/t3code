@@ -1,9 +1,13 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
+import { threadErrorSummary } from "@t3tools/shared/orchestrationV2ThreadError";
 
 import {
   assistantSays,
@@ -21,6 +25,7 @@ import {
   providerThreadUpdates,
   resume,
   runTurn,
+  sessionLastErrors,
   sessionStatuses,
   terminals,
   type Events,
@@ -558,5 +563,176 @@ describe("DroidAdapterV2 inactivity watchdog", () => {
         assert.deepStrictEqual(process.signals(), []);
         assert.isFalse(Deferred.isDoneUnsafe(opened.streamEnded));
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+});
+
+describe("DroidAdapterV2 long rate-limit waits", () => {
+  const TWO_MINUTES = Duration.minutes(2);
+  // Droid's own retry time from the incident: 3 h 10 min after the wait was scheduled.
+  const INCIDENT_DELAY_MS = 11_400_331;
+
+  const waitLine = (
+    sessionId: string,
+    options: { readonly at?: string; readonly delay?: number; readonly statusCode?: number } = {},
+  ) =>
+    `[${options.at ?? "1970-01-01T00:00:01.000Z"}] INFO: [LLM] Retry wait scheduled | Context: ${JSON.stringify(
+      {
+        attempt: 1,
+        modelId: "custom",
+        assistantMessageId: "oneshot-assistant-1",
+        delay: options.delay ?? INCIDENT_DELAY_MS,
+        failureReason: "throttling",
+        statusCode: options.statusCode ?? 429,
+        tags: { clientType: "cli", sessionId, inputFormat: "stream-jsonrpc" },
+      },
+    )}`;
+
+  /** A turn on a Droid whose home holds a log with the lines `lines` gives for its session. */
+  const turnWithLog = Effect.fnUntraced(function* (
+    lines: (sessionId: string) => ReadonlyArray<string>,
+  ) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-droid-home-" });
+    const fake = yield* makeFakeDroid();
+    yield* fake.deliverGroupSignals;
+    const begun = yield* beginTurn(fake, { runtimeMode: "auto", homeDirectory: home });
+    const logPath = path.join(home, ".factory", "logs", "droid-log-single.log");
+    yield* fileSystem.makeDirectory(path.dirname(logPath), { recursive: true });
+    const sessionId = begun.process.sessionId();
+    if (sessionId === undefined) return assert.fail("the fake Droid has no session");
+    const writeLog = (next: (sessionId: string) => ReadonlyArray<string>) =>
+      fileSystem.writeFileString(logPath, [...next(sessionId), ""].join("\n"));
+    yield* writeLog(lines);
+    return { ...begun, writeLog };
+  });
+
+  it.effect(
+    "two silent minutes on a long 429 wait end the turn as a usage limit reset at Droid's retry time, then stop Droid",
+    () =>
+      Effect.gen(function* () {
+        const { opened, process } = yield* turnWithLog((sessionId) => [
+          waitLine(sessionId),
+          waitLine("another-session", { delay: 60 * 60_000 }),
+        ]);
+
+        yield* TestClock.adjust(Duration.millis(2 * 60_000 - 1));
+        assert.strictEqual(terminals(opened.all).length, 0, "not before two silent minutes");
+        yield* TestClock.adjust(ONE_MILLI);
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.isTrue(terminal.type === "turn.terminal");
+        if (terminal.type !== "turn.terminal") return;
+        const resetAt = DateTime.formatIso(DateTime.makeUnsafe(1_000 + INCIDENT_DELAY_MS));
+        assert.strictEqual(terminal.status, "failed");
+        assert.strictEqual(terminal.threadDisposition, "broken");
+        assert.strictEqual(terminal.failure?.class, "usage_limit");
+        assert.strictEqual(terminal.failure?.code, "model_rate_limited");
+        assert.strictEqual(terminal.failure?.retryable, false);
+        assert.strictEqual(terminal.failure?.resetAt, resetAt);
+        assert.include(terminal.failure?.message ?? "", "rate limit");
+        assert.include(terminal.failure?.message ?? "", resetAt);
+        assert.isTrue("failureItemOrdinal" in terminal, "an error item goes with it");
+
+        yield* assertTornDown(opened, process);
+        // What the thread's projection reads: the failure beside the session's last error.
+        const summary = threadErrorSummary(
+          terminal.failure,
+          sessionLastErrors(opened.all).at(-1) ?? null,
+        );
+        assert.strictEqual(summary.lastErrorClass, "usage_limit");
+        assert.strictEqual(summary.usageLimitResetAt, resetAt);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "an event after a check that found nothing starts a new quiet window, checked again two minutes on",
+    () =>
+      Effect.gen(function* () {
+        const { opened, process, writeLog } = yield* turnWithLog(() => []);
+        yield* TestClock.adjust(TWO_MINUTES);
+        yield* says(opened, process, "reply-1", "Still here.");
+        yield* writeLog((sessionId) => [waitLine(sessionId, { at: "1970-01-01T00:02:00.000Z" })]);
+
+        yield* TestClock.adjust(Duration.millis(2 * 60_000 - 1));
+        assert.strictEqual(terminals(opened.all).length, 0);
+        yield* TestClock.adjust(ONE_MILLI);
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.strictEqual(
+          terminal.type === "turn.terminal" ? terminal.failure?.resetAt : null,
+          DateTime.formatIso(DateTime.makeUnsafe(120_000 + INCIDENT_DELAY_MS)),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "a long wait that shows up in the log only after the two-minute check ends the turn as a usage limit at ten minutes",
+    () =>
+      Effect.gen(function* () {
+        const { opened, writeLog } = yield* turnWithLog(() => []);
+        yield* TestClock.adjust(TWO_MINUTES);
+        assert.strictEqual(terminals(opened.all).length, 0);
+        yield* writeLog((sessionId) => [waitLine(sessionId, { at: "1970-01-01T00:03:00.000Z" })]);
+
+        yield* TestClock.adjust(Duration.minutes(8));
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.strictEqual(
+          terminal.type === "turn.terminal" ? terminal.failure?.class : null,
+          "usage_limit",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  const NO_LONG_WAIT = [
+    { name: "no retry wait at all", lines: (_id: string) => [] },
+    { name: "only another session's wait", lines: (_id: string) => [waitLine("another-session")] },
+    {
+      name: "a wait for another status",
+      lines: (id: string) => [waitLine(id, { statusCode: 529 })],
+    },
+    { name: "a short wait", lines: (id: string) => [waitLine(id, { delay: 4 * 60_000 })] },
+    {
+      name: "a wait from before the turn",
+      lines: (id: string) => [waitLine(id, { at: "1969-12-31T23:59:00.000Z" })],
+    },
+    {
+      name: "a wait line that does not parse",
+      lines: (id: string) => [
+        `[1970-01-01T00:00:01.000Z] INFO: [LLM] Retry wait scheduled | Context: {"delay":${INCIDENT_DELAY_MS},"statusCode":429,"tags":{"sessionId":"${id}"`,
+      ],
+    },
+  ];
+
+  it.effect.each(NO_LONG_WAIT)(
+    "with $name in the log, the silence still ends as Droid stopping responding at ten minutes",
+    ({ lines }) =>
+      Effect.gen(function* () {
+        const { opened, process } = yield* turnWithLog(lines);
+
+        yield* TestClock.adjust(TWO_MINUTES);
+        assert.strictEqual(terminals(opened.all).length, 0);
+        yield* TestClock.adjust(Duration.millis(8 * 60_000 - 1));
+        assert.strictEqual(terminals(opened.all).length, 0);
+        yield* TestClock.adjust(ONE_MILLI);
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assertWatchdogTerminal(opened, terminal);
+        yield* assertTornDown(opened, process);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("a running tool is not silence, so a long wait in the log ends nothing", () =>
+    Effect.gen(function* () {
+      const { opened, process } = yield* turnWithLog((id) => [waitLine(id)]);
+      yield* process.emit(EXEC_CALL);
+      yield* observe(opened, isCommandItem("running"));
+
+      yield* TestClock.adjust(Duration.minutes(25));
+
+      assert.strictEqual(terminals(opened.all).length, 0);
+      assert.deepStrictEqual(process.signals(), []);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });
