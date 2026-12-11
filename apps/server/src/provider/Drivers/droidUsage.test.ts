@@ -2,11 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   droidChildTotals,
+  droidDisplayModel,
   droidHostRateModels,
   droidModelHosts,
   droidProviderRouting,
   droidRateModel,
   droidTurnTotals,
+  droidUsageReader,
   droidUsageRecords,
   type DroidSubagentRow,
   type DroidTurnRow,
@@ -132,6 +134,24 @@ describe("droidRateModel", () => {
   });
 });
 
+describe("droidDisplayModel", () => {
+  it("names a custom model by the upstream model it prices as, marked hub or custom", () => {
+    expect(droidDisplayModel("custom:claude-opus-5-5-hub", routes)).toBe("claude-opus-5-5 (hub)");
+    expect(droidDisplayModel("custom:claude-haiku-5-5-hub")).toBe("claude-haiku-5-5 (hub)");
+    expect(droidDisplayModel("custom:Inkling-2-Mini-(local)-0", routes)).toBe(
+      "inkling-2-mini (custom)",
+    );
+    expect(droidDisplayModel("claude-opus-5-5", routes)).toBe("claude-opus-5-5");
+  });
+
+  it("prices a displayed name, so an alias to it keeps its rate", () => {
+    expect(droidUsageReader.rateModel?.("claude-opus-5-5 (hub)")).toBe("claude-opus-5-5");
+    expect(droidUsageReader.rateModel?.("inkling-2-mini (custom)")).toBe("inkling-2-mini");
+    expect(droidUsageReader.rateModel?.("custom:claude-opus-5-5-hub")).toBe("claude-opus-5-5");
+    expect(droidUsageReader.rateModel?.("glm-5.3")).toBe("glm-5.3");
+  });
+});
+
 describe("droidHostRateModels", () => {
   it("names a model's rate keys on each host, in host order, skipping unknown hosts", () => {
     expect(droidHostRateModels("deepseek-v4.1-flash", ["fireworks", "nowhere", "baseten"])).toEqual(
@@ -205,7 +225,7 @@ describe("droidUsageRecords", () => {
     expect(records).toHaveLength(2);
     expect(records[0]).toMatchObject({
       provider: "droid",
-      model: "custom:claude-opus-5-5-hub",
+      model: "claude-opus-5-5 (hub)",
       rateModel: "claude-opus-5-5",
       sessionId: "session-1",
       timestampMs: Date.parse("2026-12-10T10:05:00.000Z"),
@@ -273,7 +293,7 @@ describe("droidUsageRecords", () => {
     });
     // Without the child's model it prices as the parent's.
     expect(records[1]).toMatchObject({
-      model: "custom:claude-opus-5-5-hub",
+      model: "claude-opus-5-5 (hub)",
       rateModel: "claude-opus-5-5",
       sessionId: "child-2",
       dedupeKey: "droid:subagent:node:subagent:2",

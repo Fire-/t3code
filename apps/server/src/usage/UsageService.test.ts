@@ -3276,7 +3276,7 @@ describe("Droid usage", () => {
             droid.map((bucket) => [bucket.model, bucket.totals, bucket.costUsd, bucket.records]),
             [
               [
-                "custom:claude-opus-5-5-hub",
+                "claude-opus-5-5 (hub)",
                 {
                   uncachedInputTokens: 105,
                   cachedInputTokens: 20,

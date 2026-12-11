@@ -88,6 +88,20 @@ export function droidRateModel(
   return model.slice("custom:".length).replace(/-hub$/, "");
 }
 
+/**
+ * The row name for a Droid model id: a custom model shows the upstream model it prices as,
+ * marked `(hub)` for a hub route and `(custom)` otherwise.
+ */
+export function droidDisplayModel(
+  model: string,
+  routes: ReadonlyArray<DroidCustomModelRoute> = [],
+): string {
+  if (!model.startsWith("custom:")) return model;
+  return `${droidRateModel(model, routes)} (${model.endsWith("-hub") ? "hub" : "custom"})`;
+}
+
+const DISPLAY_MARK = / \((?:hub|custom)\)$/;
+
 const recordTime = (completedAt: string | null, startedAt: string | null): number | null => {
   for (const value of [completedAt, startedAt]) {
     if (value === null) continue;
@@ -97,8 +111,11 @@ const recordTime = (completedAt: string | null, startedAt: string | null): numbe
   return null;
 };
 
-const withRateModel = (model: string, rateModel: string) =>
-  rateModel === model ? {} : { rateModel };
+const recordModel = (model: string, routes: ReadonlyArray<DroidCustomModelRoute>) => {
+  const display = droidDisplayModel(model, routes);
+  const rateModel = droidRateModel(model, routes);
+  return rateModel === display ? { model: display } : { model: display, rateModel };
+};
 
 /** Hosts Droid serves an open model from when its routing list names none. */
 const DEFAULT_OPEN_MODEL_HOSTS = ["baseten", "fireworks", "databricks"] as const;
@@ -178,8 +195,7 @@ export function droidUsageRecords(input: {
     records.push({
       provider: "droid",
       timestampMs,
-      model,
-      ...withRateModel(model, droidRateModel(model, input.routes(turn.instanceId))),
+      ...recordModel(model, input.routes(turn.instanceId)),
       ...hostRates(turn.instanceId, model),
       sessionId: turn.sessionId,
       totals,
@@ -199,8 +215,7 @@ export function droidUsageRecords(input: {
     records.push({
       provider: "droid",
       timestampMs,
-      model,
-      ...withRateModel(model, droidRateModel(model, input.routes(subagent.instanceId))),
+      ...recordModel(model, input.routes(subagent.instanceId)),
       ...hostRates(subagent.instanceId, model),
       sessionId: subagent.childSessionId,
       totals,
@@ -221,7 +236,7 @@ export const droidUsageReader: ProviderUsageReader<
 > = {
   kind: "scan",
   provider: "droid",
-  rateModel: (model) => droidRateModel(model),
+  rateModel: (model) => droidRateModel(model.replace(DISPLAY_MARK, "")),
   scan: Effect.fn("droidUsageReader.scan")(function* ({ instances, windowStartMs, stateDir }) {
     if (stateDir === undefined || instances.length === 0) return [];
     const history = yield* DroidUsageHistory.DroidUsageHistory;
