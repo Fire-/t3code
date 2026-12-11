@@ -7,7 +7,6 @@ import {
 import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
@@ -82,9 +81,8 @@ export const withInitialIdentity = <A, E, R, E2, R2>(
       yield* setInitialIdentity(threadId, identity);
       const { stateDir } = yield* ServerConfig.ServerConfig;
       return yield* launch.pipe(
-        Effect.onExit((exit) => {
-          if (Exit.isSuccess(exit)) return Effect.void;
-          return alreadyLaunched.pipe(
+        Effect.onError(() =>
+          alreadyLaunched.pipe(
             Effect.orElseSucceed(() => true),
             Effect.flatMap((launched) =>
               launched
@@ -98,8 +96,8 @@ export const withInitialIdentity = <A, E, R, E2, R2>(
                     ),
                   ),
             ),
-          );
-        }),
+          ),
+        ),
       );
     }),
   );
