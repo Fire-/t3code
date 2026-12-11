@@ -43,6 +43,7 @@ export interface DroidApprovalRequest {
   readonly confirmationType: string | undefined;
   readonly title: string;
   readonly prompt: string | undefined;
+  readonly reason: string | undefined;
   readonly options: ReadonlyArray<ProviderApprovalOption>;
   /** The Droid option id offered for each affirmative decision in this request. */
   readonly optionIds: ReadonlyMap<ProviderApprovalDecision, string>;
@@ -105,6 +106,25 @@ function promptOf(entry: unknown, confirmationType: string | undefined): string 
   return text?.slice(0, MAX_PROMPT_CHARS);
 }
 
+/**
+ * Why the agent wants this: the tool's own `summary` and `riskLevel` inputs (Execute sends both).
+ * Edit and Create carry neither, so their requests have no reason.
+ */
+function reasonOf(entry: unknown): string | undefined {
+  const input = field(field(entry, "toolUse"), "input");
+  const summary = asTrimmed(field(input, "summary"));
+  const risk = asTrimmed(field(input, "riskLevel"));
+  const text =
+    summary === undefined
+      ? risk === undefined
+        ? undefined
+        : `risk: ${risk}`
+      : risk === undefined
+        ? summary
+        : `${summary} (risk: ${risk})`;
+  return text?.slice(0, MAX_PROMPT_CHARS);
+}
+
 export function droidApprovalRequest(params: unknown): DroidApprovalRequest {
   const toolUses = field(params, "toolUses");
   const entries: ReadonlyArray<unknown> = Array.isArray(toolUses) ? toolUses : [];
@@ -138,6 +158,7 @@ export function droidApprovalRequest(params: unknown): DroidApprovalRequest {
     confirmationType,
     title: asTrimmed(field(field(first, "toolUse"), "name")) ?? "Droid permission request",
     prompt: promptOf(first, confirmationType),
+    reason: reasonOf(first),
     options,
     optionIds,
     cancelOptionId,

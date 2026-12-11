@@ -28,7 +28,7 @@ const EXEC_PERMISSION = {
         type: "tool_use",
         id: "tool-1",
         name: "Execute",
-        input: { command: "rm -rf build" },
+        input: { command: "rm -rf build", summary: "Clean the build folder", riskLevel: "medium" },
       },
       confirmationType: "exec",
       details: { type: "exec", fullCommand: "rm -rf build", command: "rm" },
@@ -201,6 +201,7 @@ describe("DroidAdapterV2 permission requests", () => {
         assert.strictEqual(item.requestKind, "command");
         assert.strictEqual(item.status, "waiting");
         assert.strictEqual(item.prompt, "rm -rf build");
+        assert.strictEqual(item.reason, "Clean the build folder (risk: medium)");
         assert.deepStrictEqual(item.options, [
           { decision: "accept", label: "Yes, allow" },
           { decision: "acceptForSession", label: "Yes, and always allow (Medium)" },

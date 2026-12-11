@@ -38,6 +38,28 @@ describe("droidApprovalRequest", () => {
     ]);
   });
 
+  it("an exec permission's reason is the tool's summary and risk level", () => {
+    const withRisk = (input: Record<string, unknown>, confirmationType = "exec") =>
+      droidApprovalRequest({
+        toolUses: [
+          {
+            toolUse: { type: "tool_use", id: "tool-9", name: "Execute", input },
+            confirmationType,
+            details: { type: confirmationType },
+          },
+        ],
+        options: EXEC_PARAMS.options,
+      }).reason;
+    assert.strictEqual(
+      withRisk({ command: "ls", summary: "List the files", riskLevel: "low" }),
+      "List the files (risk: low)",
+    );
+    assert.strictEqual(withRisk({ command: "ls", summary: "List the files" }), "List the files");
+    assert.strictEqual(withRisk({ command: "ls", riskLevel: "high" }), "risk: high");
+    assert.isUndefined(withRisk({ command: "ls" }));
+    assert.isUndefined(withRisk({ file_path: "/tmp/a.txt", content: "x" }, "create"));
+  });
+
   it("[VAL-REQ-005] create, edit, and apply_patch permissions are file-change requests", () => {
     for (const confirmationType of ["create", "edit", "apply_patch"]) {
       const request = droidApprovalRequest({
