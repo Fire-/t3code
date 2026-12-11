@@ -126,7 +126,7 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
       }
 
       yield* connection.request({ type: "prompt", message: prompt });
-      const outcome = yield* Effect.gen(function* () {
+      const awaitOutcome = Effect.gen(function* () {
         while (true) {
           const event = yield* Queue.take(connection.events);
           if (event["type"] === "agent_end") return outcomeFromAgentEnd(event);
@@ -142,6 +142,7 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
           }
         }
       });
+      const outcome = yield* awaitOutcome;
       if (outcome._tag === "error") {
         return yield* new TextGenerationError({ operation, detail: outcome.detail });
       }

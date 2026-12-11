@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Prime extensions run outside Effect; these tests exercise their native filesystem boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Prime extensions run outside Effect; these tests exercise their native filesystem boundary.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
