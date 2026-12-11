@@ -18,7 +18,8 @@ const SYNC = (() => {
   return MISE.slice(body, close + 1);
 })();
 
-const REAL_GIT_OVERLAY = NodePath.join(NodeOS.homedir(), "code/git-overlay/git-overlay");
+// The runbook runs tests under a temp HOME, so read the real home from the passwd entry.
+const REAL_GIT_OVERLAY = NodePath.join(NodeOS.userInfo().homedir, "code/git-overlay/git-overlay");
 const STAGING = "overlay/aaa-overlayed-on-top-of-origin/main";
 const STALE = "overlay/zzz-overlayed-on-top-of-origin/main";
 const env = { ...process.env };
