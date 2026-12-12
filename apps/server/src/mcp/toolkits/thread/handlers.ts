@@ -13,7 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
-import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { topOfStandardPinTierOrderKey } from "@t3tools/shared/pinOrderKey";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -78,17 +78,17 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
 });
 
 /**
- * Places an agent pin at the top of the Pinned section, as a client pin is placed.
- * Without a key the sidebar sorts the pin below every keyed pin. Ordering is
- * best effort: if the index cannot be read, the pin still lands, keyless.
+ * Places an agent pin at the top of the standard pin tier, directly below
+ * every top-tier (home) pin, as a client pin is placed. Ordering is best
+ * effort: if the index cannot be read, the pin still lands, keyless.
  */
-const topOfPinnedRunKey = Effect.fn("mcp.topOfPinnedRunKey")(function* (
+const newPinOrderKey = Effect.fn("mcp.newPinOrderKey")(function* (
   threads: Pick<ThreadManagement.ThreadManagementService["Service"], "listActiveShellIndex">,
 ) {
   const index = yield* threads.listActiveShellIndex().pipe(Effect.orElseSucceed(() => null));
   if (index === null) return undefined;
   const pinnedKeys = index.flatMap((entry) => (entry.pinnedAt == null ? [] : [entry.pinOrderKey]));
-  return topOfPinnedRunOrderKey(pinnedKeys) ?? undefined;
+  return topOfStandardPinTierOrderKey(pinnedKeys) ?? undefined;
 });
 
 const decodeQuotedQuestionId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
@@ -589,7 +589,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           // Always send a key, as the client does: the reducer ignores it for a
           // thread that is already pinned, and a projection read before this
           // command can be stale if an unpin commits in between.
-          const orderKey = yield* topOfPinnedRunKey(threads);
+          const orderKey = yield* newPinOrderKey(threads);
           command = { ...common, type: "thread.pin", ...(orderKey ? { orderKey } : {}) };
           break;
         }

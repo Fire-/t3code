@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { type CollisionDetection } from "@dnd-kit/core";
+import { closestCenter, type CollisionDetection } from "@dnd-kit/core";
 import type { SortingStrategy } from "@dnd-kit/sortable";
 import {
   createSidebarCollisionDetection,
@@ -252,6 +252,68 @@ describe("sidebar collision detection", () => {
       expect(at(317)).toBe("pinned");
     },
   );
+
+  it("never lets the pin tier hairline take a drop", () => {
+    const rect = (top: number, height: number) => ({
+      top,
+      height,
+      bottom: top + height,
+      left: 0,
+      right: 260,
+      width: 260,
+    });
+    // Measured geometry from a one-Home-pin sidebar: the dragged card cannot
+    // rise above the Pinned label, so its center sits closer to the hairline
+    // than to the Home row it must land on.
+    const items = [
+      pinnedHeader,
+      thread("home", "pinned"),
+      marker("pin-tier-divider"),
+      thread("waiting", "pinned"),
+      divider,
+      thread("a", "active"),
+      settledHeader,
+      marker("settled-placeholder"),
+    ];
+    const rectsById = new Map<string, ReturnType<typeof rect>>([
+      [sidebarMarkerId("pinned-header"), rect(58, 0)],
+      ["home", rect(100, 82)],
+      [sidebarMarkerId("pin-tier-divider"), rect(186, 2)],
+      ["waiting", rect(190, 82)],
+      [sidebarMarkerId("pinned-divider"), rect(274, 0)],
+      ["a", rect(276, 82)],
+      [sidebarMarkerId("settled-header"), rect(360, 32)],
+      [sidebarMarkerId("settled-placeholder"), rect(393, 0)],
+    ]);
+    const collisionRect = rect(124, 82);
+    const args = {
+      active: {
+        id: "waiting",
+        data: { current: {} },
+        rect: { current: { initial: rectsById.get("waiting")!, translated: collisionRect } },
+      },
+      collisionRect,
+      droppableRects: rectsById,
+      droppableContainers: items.map((item) => {
+        const id = sidebarListItemId(item);
+        return {
+          id,
+          key: id,
+          disabled: false,
+          data: { current: {} },
+          node: { current: null },
+          rect: { current: rectsById.get(id) },
+        };
+      }),
+      pointerCoordinates: null,
+    } as unknown as Parameters<CollisionDetection>[0];
+    // The hairline really is the closest droppable without the fix.
+    expect(closestCenter(args)[0]?.id).toBe(sidebarMarkerId("pin-tier-divider"));
+    const detector = createSidebarCollisionDetection(() => true, { items });
+    const collisions = detector(args).map((collision) => String(collision.id));
+    expect(collisions[0]).toBe("home");
+    expect(collisions).not.toContain(sidebarMarkerId("pin-tier-divider"));
+  });
 });
 
 describe("sidebar drag projection", () => {
