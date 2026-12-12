@@ -177,7 +177,7 @@ describe("back on a phone", () => {
       });
       await expect.element(page.getByText("Thread page")).toBeVisible();
     }
-    const unregisterPicker = "picker" in testCase ? registerModelPickerContent() : () => {};
+    const unregisterPicker = "picker" in testCase ? registerModelPickerContent(document) : () => {};
     using _picker = { [Symbol.dispose]: unregisterPicker };
     if ("dialog" in testCase) {
       await expect.element(page.getByRole("dialog", { name: "Rename thread" })).toBeVisible();
