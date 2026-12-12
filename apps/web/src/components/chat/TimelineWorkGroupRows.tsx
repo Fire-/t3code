@@ -128,6 +128,7 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
 const groupedWorkEntryHeight = 28;
 const workGroupOverflowAllowance = 2 * groupedWorkEntryHeight;
 const workGroupOverflowAllowanceVar = "--work-group-overflow-allowance";
+const workGroupListContentStyle = { paddingBottom: 1 };
 
 // The thumbnail strip below the group is its own virtualized row, so the gallery an expanded
 // entry opens is built from the same entries rather than from the strip's mounted images.
@@ -315,6 +316,10 @@ function ExpandedWorkGroupEntries({
           keyExtractor={workEntryKey}
           renderItem={renderEntry}
           estimatedItemSize={groupedWorkEntryHeight}
+          // LegendList rounds measured rows to whole pixels, so at non-default font
+          // sizes the last row overhangs by up to half a pixel and Chrome shows a
+          // scrollbar for a list that fits.
+          contentContainerStyle={workGroupListContentStyle}
           drawDistance={240}
           recycleItems
           {...(initialScrollIndex ? { initialScrollIndex } : {})}
@@ -816,7 +821,20 @@ function WorkGroupHeader(props: {
           muted
         />
       }
-      label={<span className="block truncate">{props.label}</span>}
+      label={
+        // A chevron beside the label sets group headers apart from tool rows,
+        // whose disclosure chevron sits at the trailing edge.
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate">{props.label}</span>
+          <ChevronRightIcon
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0 text-icon-muted transition-transform duration-200",
+              props.expanded && "rotate-90",
+            )}
+          />
+        </span>
+      }
       trailing={
         <TimelineRowTimestamp createdAt={props.createdAt} timestampFormat={props.timestampFormat} />
       }
