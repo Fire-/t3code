@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
+  CheckpointId,
+  CheckpointScopeId,
   EnvironmentId,
+  NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadProjection,
@@ -123,28 +128,87 @@ describe("cooperative thread cache encoding", () => {
     }),
   );
 
-  it.effect("writes versions that clients without deferred-turn folds discard", () =>
+  it.effect("discards caches written before omitted-body markers were kept", () =>
     Effect.gen(function* () {
-      // Clients before deferred-turn folds read only 5 (full) and 6 (compact). They would open
-      // a `deferredTurn` anchor as a work-only fold and hide its replies.
-      const preDeferredTurnVersions = [5, 6];
+      // 5-8 dropped `textOmitted`, `filesOmitted`, `promptOmitted`, and `resultOmitted`. Resuming
+      // replays only newer events, so their items would never fetch full detail again.
+      const staleVersions = [5, 6, 7, 8];
       const projection = projectionWith(8);
       for (const format of ["full", "compact"] as const) {
         const payload = Option.getOrThrow(
           yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection)),
         );
         const record = JSON.parse(payload) as { schemaVersion: number };
-        expect(preDeferredTurnVersions).not.toContain(record.schemaVersion);
-        // Their records hold no deferred-turn folds, so this client still reads them.
-        const legacy = JSON.stringify({
-          ...record,
-          schemaVersion: format === "full" ? 5 : 6,
-        });
-        expect((yield* decodeStoredThreadSnapshot(legacy)).snapshot.projection).toEqual(projection);
+        expect(staleVersions).not.toContain(record.schemaVersion);
+        for (const schemaVersion of staleVersions) {
+          const stale = JSON.stringify({ ...record, schemaVersion });
+          expect(yield* Effect.flip(decodeStoredThreadSnapshot(stale))).toBeDefined();
+        }
       }
     }),
   );
 
+  it.effect("keeps the markers for bodies the server left out", () =>
+    Effect.gen(function* () {
+      const base = notice(0);
+      const { message: _message, type: _type, ...fields } = base;
+      const reasoning = {
+        ...fields,
+        id: TurnItemId.make("reasoning-1"),
+        ordinal: 1,
+        type: "reasoning" as const,
+        text: "Short preview",
+        textOmitted: true as const,
+        streaming: false,
+      };
+      const checkpoint = {
+        ...fields,
+        id: TurnItemId.make("checkpoint-1"),
+        ordinal: 2,
+        type: "checkpoint" as const,
+        checkpointId: CheckpointId.make("checkpoint-1"),
+        scopeId: CheckpointScopeId.make("scope-1"),
+        files: [],
+        filesTotal: { count: 12, additions: 40, deletions: 3 },
+        filesOmitted: true as const,
+      };
+      const subagent = {
+        ...fields,
+        id: TurnItemId.make("subagent-1"),
+        ordinal: 3,
+        type: "subagent" as const,
+        subagentId: NodeId.make("node-1"),
+        origin: "provider_native" as const,
+        driver: ProviderDriverKind.make("droid"),
+        providerInstanceId: ProviderInstanceId.make("droid"),
+        childThreadId: null,
+        prompt: "",
+        result: "Shortened report",
+        promptOmitted: true as const,
+        resultOmitted: true as const,
+      };
+      const turnItems = [reasoning, checkpoint, subagent];
+      const projection: OrchestrationV2ThreadProjection = {
+        ...v2Projection,
+        turnItems,
+        visibleTurnItems: turnItems.map((item, position) => ({
+          position,
+          visibility: "local" as const,
+          sourceThreadId: v2ThreadId,
+          sourceItemId: item.id,
+          item,
+        })),
+      };
+      for (const format of ["full", "compact"] as const) {
+        const payload = Option.getOrThrow(
+          yield* makeStoredThreadSnapshotEncoder({ format })(stored(projection)),
+        );
+        const decoded = (yield* decodeStoredThreadSnapshot(payload)).snapshot.projection;
+        expect(decoded.turnItems).toEqual(turnItems);
+        expect(decoded.visibleTurnItems.map((row) => row.item)).toEqual(turnItems);
+      }
+    }),
+  );
   it.effect("encodes nothing once the rows exceed the budget, warm or cold", () =>
     Effect.gen(function* () {
       const small = stored(projectionWith(4));
