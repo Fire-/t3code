@@ -13841,13 +13841,13 @@
     },
     "-Verlauf…"
   ],
-  "987ff891b1715764": [
-    "Aus deinem ",
+  "9341bce7a02061bc": [
+    "From the last 30 days of your ",
     {
       "i": 1,
       "v": "v"
     },
-    "-Verlauf"
+    " history"
   ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
@@ -13871,6 +13871,7 @@
     "in diesem Terminal aus."
   ],
   "9d9b9624c7bd95df": "Andere Ordner",
+  "fcbd0f5e40a83cbd": "No recent conversations",
   "cf0f6af764c149e2": [
     "Zu ",
     {
