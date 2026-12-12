@@ -3,6 +3,7 @@ import type {
   ScopedThreadRef,
   ThreadId,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ApprovalEscalation,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2UserInputQuestion,
   ProviderApprovalFullAccessOverride,
@@ -57,6 +58,8 @@ export interface ThreadPendingApproval {
   readonly requestKind: ProviderRequestKind;
   readonly createdAt: string;
   readonly detail?: string;
+  /** The tool or request name, for an approval whose detail is empty. */
+  readonly title?: string;
   readonly reason?: string;
   readonly fullAccessOverride?: ProviderApprovalFullAccessOverride;
   readonly appName?: string;
@@ -65,6 +68,8 @@ export interface ThreadPendingApproval {
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
   readonly responseCapability: "live" | "not_resumable";
   readonly supportsFeedback?: boolean;
+  /** The delegating thread's advice when it handed this approval to the user. */
+  readonly escalation?: OrchestrationV2ApprovalEscalation;
 }
 
 export interface ApprovalTextPart {
@@ -531,6 +536,9 @@ export function derivePendingThreadRequests(
       requestKind: request.kind,
       createdAt: DateTime.formatIso(request.createdAt),
       ...(item?.type === "approval_request" && item.prompt ? { detail: item.prompt } : {}),
+      ...(item?.type === "approval_request" && item.title?.trim()
+        ? { title: item.title.trim() }
+        : {}),
       ...(item?.type === "approval_request" && item.reason ? { reason: item.reason } : {}),
       ...(item?.type === "approval_request" && item.fullAccessOverride
         ? { fullAccessOverride: item.fullAccessOverride }
@@ -544,6 +552,7 @@ export function derivePendingThreadRequests(
       ...(request.responseCapability.type === "live" && request.responseCapability.supportsFeedback
         ? { supportsFeedback: true }
         : {}),
+      ...(request.escalation === undefined ? {} : { escalation: request.escalation }),
     });
   }
 
