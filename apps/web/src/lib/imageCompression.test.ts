@@ -363,6 +363,8 @@ describe("attachment max edge", () => {
 
     // The picked File is never uploaded as-is (Android Chrome), so the attachment is a copy with the same bytes.
     expect(result.ok && result.file).not.toBe(original);
+    expect(result.ok && result.file.name).toBe(original.name);
+    expect(result.ok && result.file.type).toBe(original.type);
     expect(result.ok && new Uint8Array(await result.file.arrayBuffer())).toEqual(
       new Uint8Array(await original.arrayBuffer()),
     );
