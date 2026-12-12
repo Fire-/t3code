@@ -701,6 +701,7 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     variant,
     snoozed: false,
     pinned,
+    pinTierDivider: false,
     wokeAt: null,
     isLast: false,
   });
