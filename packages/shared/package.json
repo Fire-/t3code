@@ -755,6 +755,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./turnTimeLine": {
+      "types": "./src/turnTimeLine.ts",
+      "import": "./src/turnTimeLine.ts"
     }
   },
   "scripts": {
