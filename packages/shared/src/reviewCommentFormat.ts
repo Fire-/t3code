@@ -94,8 +94,14 @@ export function isFileReviewSectionId(sectionId: string): boolean {
 export function isFileQuoteReviewComment(comment: {
   readonly sectionId: string;
   readonly text: string;
+  readonly quote?: unknown;
 }): boolean {
-  return isFileReviewSectionId(comment.sectionId) && comment.text.trim().length === 0;
+  // A file cite with a quote is a comment on quoted text, not an excerpt of selected lines.
+  return (
+    isFileReviewSectionId(comment.sectionId) &&
+    comment.text.trim().length === 0 &&
+    comment.quote === undefined
+  );
 }
 
 export function resolveReviewCommentSectionTitle(comment: {

@@ -2,11 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { ComposerContextId, GuestMessageId } from "@t3tools/contracts";
 
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import {
   resolveSteerMarker,
   resolveUserMessageFileCards,
   resolveUserMessageGrouping,
   resolveUserMessagePresentation,
+  splitUserMessageFileQuotes,
 } from "./userMessage.ts";
 
 describe("resolveUserMessageFileCards", () => {
@@ -121,6 +123,41 @@ describe("resolveSteerMarker", () => {
     expect(resolveUserMessageGrouping(dropped, waiting, undefined).continuesSteer).toBe(false);
     expect(resolveUserMessageGrouping(dropped, dropped, undefined).continuesSteer).toBe(true);
     expect(resolveUserMessageGrouping(waiting, waiting, undefined).continuesSteer).toBe(true);
+  });
+});
+
+describe("splitUserMessageFileQuotes", () => {
+  const cite = {
+    version: 1 as const,
+    kind: "review-comment" as const,
+    contextId: ComposerContextId.make("review-comment_quoted_cite"),
+    label: "notes.md L1",
+    sectionId: "file:notes.md",
+    sectionTitle: "File comment",
+    filePath: "notes.md",
+    startIndex: 0,
+    endIndex: 0,
+    rangeLabel: "L1",
+    text: "",
+    diff: "Alpha line",
+    fenceLanguage: "markdown",
+    quote: { exact: "Alpha", prefix: "", suffix: " line" },
+  };
+  const { quote: _quote, ...excerptFields } = cite;
+  const excerpt = { ...excerptFields, contextId: ComposerContextId.make("review-comment_excerpt") };
+
+  it("leaves a sent file cite with a quote in the text", () => {
+    const source = `Please check ${formatComposerContextReference(cite)}`;
+    const result = splitUserMessageFileQuotes(source, [cite]);
+    expect(result.quotes).toEqual([]);
+    expect(result.text).toBe(source);
+  });
+
+  it("still takes a file excerpt with no quote out of the text", () => {
+    const source = `Please check ${formatComposerContextReference(excerpt)}`;
+    const result = splitUserMessageFileQuotes(source, [excerpt]);
+    expect(result.quotes).toHaveLength(1);
+    expect(result.text.trim()).toBe("Please check");
   });
 });
 

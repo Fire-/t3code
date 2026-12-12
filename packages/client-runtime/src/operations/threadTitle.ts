@@ -1,7 +1,7 @@
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { ChatAttachment } from "@t3tools/contracts";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { truncate } from "@t3tools/shared/String";
@@ -16,7 +16,7 @@ export interface ThreadTitleSeedInput {
 
 function normalizeTitleSeed(value: string): string {
   // Mentioned macOS paths can be NFD; titles show them composed.
-  return assistantCitationsToPlainText(value).trim().replace(/\s+/gu, " ").normalize("NFC");
+  return citationsToPlainText(value).trim().replace(/\s+/gu, " ").normalize("NFC");
 }
 
 function modelMentionsAsSlugs(value: string): string {

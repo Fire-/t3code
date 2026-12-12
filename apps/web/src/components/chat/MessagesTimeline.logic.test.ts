@@ -3505,7 +3505,7 @@ describe("failed turn transcript", () => {
         "work",
         "assistant-meta",
       ]);
-      expect(compactRows[1]).toMatchObject({ showAssistantMeta: false });
+      expect(compactRows[1]).toMatchObject({ showAssistantMeta: false, assistantMetaBelow: true });
       expect(compactRows.at(-1)).toMatchObject({
         kind: "assistant-meta",
         showAssistantCopyButton: true,
