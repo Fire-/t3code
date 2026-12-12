@@ -385,6 +385,7 @@ export const ProviderEvents = {
             readonly text: string;
             readonly status: "pending" | "running" | "completed";
           }>;
+          readonly status?: "active" | "completed";
         },
   ) =>
     builder(threadId, `plan ${input.id} (${input.kind})`, (turn) => {
@@ -394,7 +395,7 @@ export const ProviderEvents = {
         threadId: turn.threadId,
         runId: turn.runId,
         nodeId: turn.rootNodeId,
-        status: "active" as const,
+        status: input.kind === "todo_list" ? (input.status ?? "active") : ("active" as const),
       };
       return Effect.succeed({
         events: [

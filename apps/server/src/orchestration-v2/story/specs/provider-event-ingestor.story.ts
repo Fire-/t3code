@@ -225,4 +225,44 @@ describe("Spec: Provider Event Ingestion", () => {
       Story.emit(Provider.turnCompleted(t1)),
     );
   });
+
+  it.effect("a new todo list supersedes the thread's lists from earlier runs", () => {
+    const t1 = Thread.ref("todo-supersede");
+    const todoList = (id: string, status?: "completed") =>
+      Provider.plan(t1, {
+        id,
+        kind: "todo_list",
+        steps: [{ id: "todo-0", text: `Step of ${id}`, status: "pending" }],
+        ...(status === undefined ? {} : { status }),
+      });
+    const turn = (text: string, id: string) => [
+      Story.when(Thread.send(t1, text)),
+      Story.turnStarts(t1, text),
+      Story.emit(todoList(id)),
+    ];
+    let planUpdates = 0;
+    const countPlanUpdates = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =>
+      events.filter((event) => event.type === "plan.updated").length;
+    return story(
+      Story.when(Thread.create(t1)),
+      ...turn("first", "plan:first"),
+      Story.emit(Provider.turnCompleted(t1)),
+      ...turn("second", "plan:second"),
+      Story.emit(Provider.turnCompleted(t1)),
+      ...turn("third", "plan:third"),
+      Story.events(t1, (events) => {
+        planUpdates = countPlanUpdates(events);
+      }),
+      // Finishing the current list retires no list a second time.
+      Story.emit(todoList("plan:third", "completed")),
+      Story.events(t1, (events) => assert.equal(countPlanUpdates(events), planUpdates + 1)),
+      Story.projection(t1, (p) => {
+        const status = new Map<string, string>(p.plans.map((plan) => [plan.id, plan.status]));
+        assert.equal(status.get("plan:first"), "superseded");
+        assert.equal(status.get("plan:second"), "superseded");
+        assert.equal(status.get("plan:third"), "completed");
+      }),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
 });
