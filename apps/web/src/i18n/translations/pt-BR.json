@@ -17859,14 +17859,18 @@
   "6601877529f4e924": "Linhas de pasta em duas linhas",
   "4d8fc9313e363b2d": "Abra uma thread em sua própria janela pelo menu do título ou pelo menu do botão direito.",
   "d5955ff43dc976f4": "Janelas destacadas de thread",
-  "53d1365efb943e75": "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Entre no T3 Connect para usar links de convidado.",
+  "6791251420b3e571": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect, or set a public link address, to use guest links.",
   "8d64869059ad6f90": "Links de convidado",
+  "80d3662466189bd3": "Public link address",
+  "59d5030da089b2f1": "Your own HTTPS address for this machine, such as https://t3.example.com, from a tunnel or reverse proxy you run. Links point at it instead of T3 Connect; changing or clearing it stops current links.",
+  "52bd700547025b1c": "public link address",
+  "bb45f1f3e73b1a88": "Misto",
+  "50c1d6ee06258f63": "Enter an HTTPS address with no path, such as https://t3.example.com.",
   "612cd1682e2c6ea7": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta T3 deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
   "b43641ed4dc3539a": "Workflows",
   "1740c3938dd7faa9": "Quantas execuções ignoradas cada workflow mantém no histórico. Execuções ignoradas mais antigas são excluídas; execuções que fizeram algo são sempre mantidas.",
   "a8db80235fa5f820": "Redefinir execuções ignoradas mantidas para o padrão",
   "b02798098387a77e": "Execuções ignoradas mantidas",
-  "bb45f1f3e73b1a88": "Misto",
   "bfe8496c33b2169d": "Compactação em segundo plano",
   "4674823505f89562": "Os agentes acessam servidores MCP HTTP pelo T3 Code, que faz o login neles e mantém o login fora da configuração do agente. Servidores conectados em outro lugar fazem login de novo aqui. Threads abertas mudam quando o agente reinicia.",
   "889c35cc22f62748": "Gateway MCP",
@@ -17875,15 +17879,15 @@
   "eaa192350a5a77de": "Checkout rápido de worktree",
   "c883c4e2a030429c": "As máquinas selecionadas usam modos diferentes de feedback dos agentes.",
   "81db114dcfa23e26": "Feedback dos agentes",
-  "ec7623deed751c05": [
-    "Compartilhe uma thread com um convidado que a acompanha ao vivo no navegador e envia mensagens que você aprova. Requer T3 Connect: entre e vincule esta máquina em",
+  "cd24900f08eb1ffc": [
+    "Share a thread with a guest who watches it live and sends messages you approve. Needs T3 Connect (link this machine in",
     " ",
     {
       "t": "Link",
       "i": 1,
-      "c": "Compartilhamento"
+      "c": "Sharing & access"
     },
-    ". Desativar encerra todos os links de convidado."
+    ") or the address below. Turning it off stops every guest link."
   ],
   "ce6a3933a976ac7e": [
     "Permite que o painel Dispositivo reserve simuladores e emuladores do seu próprio pool",
@@ -21641,7 +21645,8 @@
   "87826b0c9c56666e": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
   "c5fe746ec731243f": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "6a6e92b79568d715": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador título da janela título da aba alt tab barra de tarefas status da thread ordem trabalhando aprovação",
-  "88a0f175a2ee5030": "beta compartilhar convidado convite link colega acompanhar t3 connect túnel",
+  "f75092194fde0af5": "beta share guest invite link teammate watch t3 connect tunnel public address https proxy",
+  "eff0819d4ff9dbd9": "guest links public address url https origin tunnel reverse proxy cloudflare without t3 connect",
   "250a9fc4b7e8bbda": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "ad9c3407cab83d7a": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
