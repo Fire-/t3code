@@ -23457,6 +23457,21 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "4e36ecfa529e06a6": "Zatwierdzenie",
+  "853f8ef3cf7eddc8": "Wejście",
+  "9842880493c5d4b3": "Czeka",
+  "9440a93941cd8f94": "Konfigurowanie",
+  "a64bf8a49e0b84ca": "Pracuje",
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "18600b36873c0a35": "Strona główna T3 Code",
@@ -23621,12 +23636,7 @@
   ],
   "5b43574dce682f85": "Wystąpił błąd",
   "f923e3ed6cf7fd31": "Uśpij wątek",
-  "9440a93941cd8f94": "Konfigurowanie",
   "9d97a7f9e1151ede": "Cel",
-  "a64bf8a49e0b84ca": "Pracuje",
-  "9842880493c5d4b3": "Czeka",
-  "4e36ecfa529e06a6": "Zatwierdzenie",
-  "853f8ef3cf7eddc8": "Wejście",
   "6a2627f2d443b9d1": "Żądanie",
   "4e2cda7e59c8b279": "Ograniczone",
   "f2c2d92538d121a6": "Niepowodzenie",

@@ -21841,6 +21841,21 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "4e36ecfa529e06a6": "Godkännande",
+  "853f8ef3cf7eddc8": "Indata",
+  "9842880493c5d4b3": "Väntar",
+  "9440a93941cd8f94": "Konfigurerar",
+  "a64bf8a49e0b84ca": "Arbetar",
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "18600b36873c0a35": "T3 Code start",
@@ -21954,12 +21969,7 @@
   ],
   "5b43574dce682f85": "Ett fel uppstod",
   "f923e3ed6cf7fd31": "Snooza tråd",
-  "9440a93941cd8f94": "Konfigurerar",
   "9d97a7f9e1151ede": "Mål",
-  "a64bf8a49e0b84ca": "Arbetar",
-  "9842880493c5d4b3": "Väntar",
-  "4e36ecfa529e06a6": "Godkännande",
-  "853f8ef3cf7eddc8": "Indata",
   "6a2627f2d443b9d1": "Förfrågan",
   "4e2cda7e59c8b279": "Begränsad",
   "f2c2d92538d121a6": "Misslyckades",

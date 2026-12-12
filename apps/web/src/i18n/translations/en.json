@@ -21691,6 +21691,21 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "4e36ecfa529e06a6": "Approval",
+  "853f8ef3cf7eddc8": "Input",
+  "9842880493c5d4b3": "Waiting",
+  "9440a93941cd8f94": "Setting up",
+  "a64bf8a49e0b84ca": "Working",
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
@@ -21804,12 +21819,7 @@
   ],
   "5b43574dce682f85": "Error occurred",
   "f923e3ed6cf7fd31": "Snooze thread",
-  "9440a93941cd8f94": "Setting up",
   "9d97a7f9e1151ede": "Goal",
-  "a64bf8a49e0b84ca": "Working",
-  "9842880493c5d4b3": "Waiting",
-  "4e36ecfa529e06a6": "Approval",
-  "853f8ef3cf7eddc8": "Input",
   "6a2627f2d443b9d1": "Request",
   "4e2cda7e59c8b279": "Limited",
   "f2c2d92538d121a6": "Failed",
