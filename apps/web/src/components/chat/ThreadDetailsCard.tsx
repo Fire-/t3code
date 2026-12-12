@@ -69,10 +69,8 @@ export function ThreadDetailsCard({
   // opened as a popover before it measured can turn out to fit beside a preview.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- moves the open flag in the right panel store from popover to inline when the derived mode turns inline
   useLayoutEffect(() => {
-    if (mode !== "inline" || !popoverOpen) return;
-    const panels = useRightPanelStore.getState();
-    panels.setThreadPanelOpen(threadRef, "popover", false);
-    panels.setThreadPanelOpen(threadRef, "inline", true);
+    if (mode === "inline" && popoverOpen)
+      useRightPanelStore.getState().promoteThreadPanelPopover(threadRef);
   }, [mode, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
