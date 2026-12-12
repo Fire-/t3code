@@ -1,4 +1,5 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   ProviderReplayEntry,
@@ -608,4 +609,7 @@ const record = Effect.gen(function* () {
   );
 });
 
-record.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+record.pipe(
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  NodeRuntime.runMain,
+);
