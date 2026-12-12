@@ -97,7 +97,7 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
 it("answering a pending question on a phone keeps the mic beside Submit", async () => {
   await page.viewport(390, 844);
   const asking = threadWithQuestion("thread-mobile-answer-mic", "Which file should change?", true);
-  using _environment = installFakeEnvironment([asking]);
+  using _environment = installFakeEnvironment([asking], { voiceTranscription: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
