@@ -12,6 +12,8 @@ import {
   displayLimitWindows,
   hubRoutes,
   instanceHubs,
+  isUnroutedCustomModel,
+  modelRoute,
   sortUsageWindows,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
@@ -33,6 +35,12 @@ export function resolveThreadDetailsLimits(
 ): ThreadDetailsLimits | null {
   const provider = providers.find((entry) => entry.instanceId === providerInstanceId);
   if (!provider) return null;
+  // A model sent to a hub endpoint reads that hub's accounts only, never the instance's own limits.
+  const route = modelRoute(provider, model);
+  if (route)
+    return endpointLimits(provider, route.routeModelId, providers, sources, route.endpoint, now);
+  // A custom model with no route runs on the user's own key, so it shows no bar rather than Factory's.
+  if (isUnroutedCustomModel(provider, model)) return null;
   const report = collectProviderUsageLimits(provider.instanceId, providers, sources, now, model);
   // Only this instance's data: the report keeps one instance per login, and any other entry may be
   // a different login or workspace, so fall back to the instance's own snapshot.
@@ -77,6 +85,36 @@ export function nextPoolReset(window: LimitPoolWindow, now: number) {
   return (
     window.resets.find((reset) => reset.at > now && (!pooled || reset.restoresPercent > 0)) ?? null
   );
+}
+
+function endpointLimits(
+  provider: ServerProvider,
+  routeModelId: string,
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+  endpoint: string,
+  now: number,
+): ThreadDetailsLimits | null {
+  const hubs = sources.filter((source) => source.origin === endpoint);
+  // No hub at the endpoint means no hub to read, so no bar.
+  const [hub] = hubs;
+  if (!hub) return null;
+  // Two hubs at one origin cannot say which one serves the model.
+  if (hubs.length > 1) return unavailableLimits(hub.checkedAt);
+  if (hub.error !== undefined) return unavailableLimits(hub.checkedAt, hub.error);
+  const pool = hubPool(provider.driver, routeModelId, providers, [hub], now);
+  return pool ?? unavailableLimits(hub.checkedAt);
+}
+
+function unavailableLimits(checkedAt: string, message?: string): ThreadDetailsLimits {
+  return {
+    kind: "instance",
+    limits: {
+      checkedAt,
+      windows: [],
+      unavailable: { reason: "probeFailed", ...(message === undefined ? {} : { message }) },
+    },
+  };
 }
 
 function hubPool(
