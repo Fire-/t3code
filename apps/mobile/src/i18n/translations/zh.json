@@ -5106,6 +5106,46 @@
       }
     ]
   ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
+      }
+    ]
+  ],
   "6e50bccd02e38b4f": [
     [
       "count",
@@ -9255,6 +9295,62 @@
       }
     ]
   ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -9835,6 +9931,10 @@
   "5f92fd5ae0997594": "读取会话传输",
   "51dba0dc3fafe4af": "整理会话",
   "aabc7679b1936396": "更新 T3 会话元数据",
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity",
   "bfe15d7f26aa7012": "列出工作区分支",
   "509b376752a0aaac": "列出预览标签页",
   "289a225a6b746ff3": "关闭预览标签页",

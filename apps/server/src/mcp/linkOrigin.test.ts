@@ -404,6 +404,11 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       // Not the user's own thread, nor another link's.
       assert.equal(failureCode(yield* rename(laptop, users)), "capability_denied");
       assert.equal(failureCode(yield* rename(desk, ownLaunch)), "capability_denied");
+      const identity = (scope: McpInvocationContext.McpInvocationScope, threadId: ThreadId) =>
+        call(scope, "t3_thread_identity", { threadId, action: "set", name: "Lark" });
+      assert.equal((yield* identity(laptop, ownLaunch)).isError, false);
+      assert.equal(failureCode(yield* identity(laptop, users)), "capability_denied");
+      assert.equal(failureCode(yield* identity(desk, ownLaunch)), "capability_denied");
       assert.equal((yield* projections.getThreadShell(users))?.title, "The user's own");
       // An ordinary outside agent is not fenced.
       assert.equal((yield* rename(claudeCode, users)).isError, false);
@@ -668,6 +673,179 @@ it.layer(Layer.provideMerge(layerTools, layerOrchestration))("work a link starts
       assert.isFalse("group" in (yield* listed(agent(false))));
       assert.deepEqual(yield* groupOf(parent), shared);
     }),
+  );
+
+  it.effect("sets, gets, and clears identities over MCP, defaulting to the caller's thread", () =>
+    Effect.gen(function* () {
+      const threadId = yield* usersOwnThread;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("identity:active-run"),
+        threadId,
+        messageId: MessageId.make("identity:first-message"),
+        createdBy: "user",
+        creationSource: "web",
+        text: "Choose your name.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const scope: McpInvocationContext.McpInvocationScope = {
+        ...claudeCode,
+        client: undefined,
+        thread: { threadId, providerInstanceId: instanceId, providerSessionId: "identity" },
+      };
+      const child = yield* launch(scope, "Child with its own identity", {
+        identity: { name: "Wren" },
+      });
+      const invoke = (args: Record<string, unknown>) => call(scope, "t3_thread_identity", args);
+      const unset = { threadId, identity: null };
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, unset);
+      const identity = { name: "Lark", note: "Named together." };
+      assert.deepEqual(
+        (yield* invoke({ action: "set", name: "  Lark  ", note: identity.note })).structuredContent,
+        { threadId, identity },
+      );
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, {
+        threadId,
+        identity,
+      });
+      for (const args of [
+        { action: "set" },
+        { action: "set", name: "Lark\nWren" },
+        { action: "set", name: "Lark", note: "x".repeat(501) },
+        { action: "get", name: "Wren" },
+      ]) {
+        assert.instanceOf(yield* Effect.flip(invoke(args)), McpSchema.InvalidParams);
+      }
+      assert.deepEqual((yield* invoke({ action: "clear" })).structuredContent, unset);
+      assert.deepEqual((yield* invoke({ action: "get" })).structuredContent, unset);
+      assert.deepEqual((yield* invoke({ action: "get", threadId: child })).structuredContent, {
+        threadId: child,
+        identity: { name: "Wren" },
+      });
+    }),
+  );
+
+  it.effect(
+    "lets read-only clients and lower-mode threads read an identity without allowing writes",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const higherThreadId = ThreadId.make("thread:identity-higher");
+        const lowerThreadId = ThreadId.make("thread:identity-lower");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:identity-higher"),
+          threadId: higherThreadId,
+          projectId,
+          title: "Higher mode thread",
+          modelSelection: { instanceId, model: "gpt-5" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create:identity-lower"),
+          threadId: lowerThreadId,
+          projectId,
+          title: "Lower mode thread",
+          modelSelection: { instanceId, model: "gpt-5" },
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          branch: null,
+          worktreePath: null,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("dispatch:identity-lower"),
+          threadId: lowerThreadId,
+          messageId: MessageId.make("msg:identity-lower"),
+          createdBy: "user",
+          creationSource: "web",
+          text: "Inspect the other thread's identity.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+
+        const identity = { name: "Lark", note: "Keep this." };
+        const seeded = yield* call(claudeCode, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "set",
+          ...identity,
+        });
+        assert.equal(seeded.isError, false, JSON.stringify(seeded.content));
+
+        // Read-only MCP client may get, may not set or clear.
+        const reader = clientScope("reader", false, "read-only");
+        const readOnlyGet = yield* call(reader, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "get",
+        });
+        assert.equal(readOnlyGet.isError, false, JSON.stringify(readOnlyGet.content));
+        assert.deepEqual(readOnlyGet.structuredContent, { threadId: higherThreadId, identity });
+        assert.equal(
+          failureCode(
+            yield* call(reader, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "set",
+              name: "Wren",
+            }),
+          ),
+          "capability_denied",
+        );
+        assert.equal(
+          failureCode(
+            yield* call(reader, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "clear",
+            }),
+          ),
+          "capability_denied",
+        );
+
+        // Lower-mode thread may get a higher-mode thread's identity, may not set or clear it.
+        const lowerScope: McpInvocationContext.McpInvocationScope = {
+          ...claudeCode,
+          client: undefined,
+          thread: {
+            threadId: lowerThreadId,
+            providerInstanceId: instanceId,
+            providerSessionId: "identity-lower",
+          },
+        };
+        const lowerGet = yield* call(lowerScope, "t3_thread_identity", {
+          threadId: higherThreadId,
+          action: "get",
+        });
+        assert.equal(lowerGet.isError, false, JSON.stringify(lowerGet.content));
+        assert.deepEqual(lowerGet.structuredContent, { threadId: higherThreadId, identity });
+        assert.equal(
+          failureCode(
+            yield* call(lowerScope, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "set",
+              name: "Wren",
+            }),
+          ),
+          "runtime_mode_escalation_denied",
+        );
+        assert.equal(
+          failureCode(
+            yield* call(lowerScope, "t3_thread_identity", {
+              threadId: higherThreadId,
+              action: "clear",
+            }),
+          ),
+          "runtime_mode_escalation_denied",
+        );
+      }),
   );
 
   it.effect("is not fenced when the link has full access, but still says where it came from", () =>
