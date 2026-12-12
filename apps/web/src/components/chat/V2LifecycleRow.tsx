@@ -44,6 +44,7 @@ import {
   type EnvironmentId,
   type NodeId,
   type ScopedThreadRef,
+  type TurnItemId,
 } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
@@ -76,6 +77,11 @@ import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon"
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentInlineDetail, subagentResumedSince } from "./V2LifecycleRow.logic";
+import {
+  turnItemDetailRevision,
+  turnItemNeedsDetailFetch,
+} from "@t3tools/client-runtime/work-log/item-detail";
+import { useTurnItemDetail } from "../../state/queries";
 import { Button, InlineButton } from "../ui/button";
 import { T3Wordmark } from "../T3Wordmark";
 
@@ -85,6 +91,8 @@ export function V2LifecycleRow(props: {
   readonly item: OrchestrationV2TurnItem;
   /** The timeline row this item renders in, which keeps its place when the row expands. */
   readonly rowId: string;
+  /** Where the item lives, which differs from this thread for an inherited item. */
+  readonly source?: { readonly threadId: ThreadId; readonly itemId: TurnItemId } | undefined;
   readonly environmentId: EnvironmentId;
   readonly resourceSummary?: boolean | undefined;
   readonly runs: ReadonlyArray<HandoffTimelineRun>;
@@ -215,6 +223,16 @@ export function V2LifecycleRow(props: {
         remote={item.remoteChild}
         anchorRowId={props.rowId}
         onOpenThread={props.onOpenThread}
+        {...(props.source && turnItemNeedsDetailFetch(item)
+          ? {
+              detailTarget: {
+                environmentId: props.environmentId,
+                ...props.source,
+                revision: turnItemDetailRevision(item),
+              },
+              promptOmitted: item.promptOmitted === true,
+            }
+          : {})}
       />
     );
   }
@@ -474,6 +492,9 @@ function SubagentTimelineLink(props: {
   /** The thread in a linked environment that runs this task, when it runs there. */
   readonly remote?: OrchestrationV2RemoteTaskChild | undefined;
   readonly anchorRowId?: string;
+  /** The turn item to fetch when the row expands, when the server left its prompt or report out. */
+  readonly detailTarget?: Parameters<typeof useTurnItemDetail>[0];
+  readonly promptOmitted?: boolean;
   readonly onOpenThread: (
     threadId: ThreadId,
     environmentId?: EnvironmentId,
@@ -517,15 +538,24 @@ function SubagentTimelineLink(props: {
   const request = !props.event && threadId ? requests?.get(threadId) : undefined;
   const attention = request === "approval" ? gt`Needs approval` : request ? gt`Needs input` : null;
   const statusLabel = props.event?.label ?? attention ?? m(subagentStatusVisual(liveStatus).label);
-  const result = (agent?.result ?? props.result)?.trim();
+  const fetches = expanded && open === null && props.detailTarget != null;
+  const fetchedDetail = useTurnItemDetail(
+    fetches ? (props.detailTarget ?? null) : null,
+    ctx.turnItemSource?.detail,
+  );
+  const fetchedItem = fetches ? fetchedDetail.data?.item : undefined;
+  const fetched = fetchedItem?.type === "subagent" ? fetchedItem : null;
+  const promptPending = fetches && fetched === null && fetchedDetail.isPending;
+  const result = (fetched?.result || (agent?.result ?? props.result))?.trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
   const rawDetail = settled ? result || progress : progress || result;
   const detail = subagentCardDetail(rawDetail);
   const inlineDetail = subagentInlineDetail({
     hasThread: open !== null,
-    prompt: agent?.prompt ?? props.prompt,
+    prompt: fetched?.prompt || (agent?.prompt ?? props.prompt),
     report: rawDetail,
+    promptOmitted: props.promptOmitted,
   });
   const toggleDetail = () => {
     const next = !expanded;
@@ -686,14 +716,20 @@ function SubagentTimelineLink(props: {
       </Tooltip>
       {expanded && inlineDetail !== null ? (
         <div className="ms-8 me-2 mt-1 mb-2 space-y-2 text-xs">
-          {inlineDetail.prompt !== null ? (
+          {inlineDetail.prompt !== null || (inlineDetail.promptOmitted && promptPending) ? (
             <div>
               <p className="mb-1 text-3xs font-medium text-muted-foreground">
                 <T>Prompt</T>
               </p>
-              <p className="max-h-40 overflow-auto rounded-md border border-border/45 bg-muted/15 p-2 whitespace-pre-wrap break-words text-muted-foreground select-text">
-                {inlineDetail.prompt}
-              </p>
+              {inlineDetail.prompt !== null ? (
+                <p className="max-h-40 overflow-auto rounded-md border border-border/45 bg-muted/15 p-2 whitespace-pre-wrap break-words text-muted-foreground select-text">
+                  {inlineDetail.prompt}
+                </p>
+              ) : (
+                <p className="text-muted-foreground italic">
+                  <T>Loading prompt…</T>
+                </p>
+              )}
             </div>
           ) : null}
           {inlineDetail.report !== null ? (

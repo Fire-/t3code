@@ -39,7 +39,11 @@ describe("subagentInlineDetail", () => {
         prompt: "  Find where models are labelled.  ",
         report: "\nShort answer: no.\n",
       }),
-    ).toEqual({ prompt: "Find where models are labelled.", report: "Short answer: no." });
+    ).toEqual({
+      prompt: "Find where models are labelled.",
+      promptOmitted: false,
+      report: "Short answer: no.",
+    });
   });
 
   it("leaves a subagent with its own thread to that thread", () => {
@@ -55,7 +59,30 @@ describe("subagentInlineDetail", () => {
         prompt: "Prompt",
         report: "Child task ended with status completed",
       }),
-    ).toEqual({ prompt: "Prompt", report: null });
+    ).toEqual({ prompt: "Prompt", promptOmitted: false, report: null });
     expect(subagentInlineDetail({ hasThread: false, prompt: " ", report: null })).toBe(null);
+  });
+
+  it("expands for a prompt the server left out, even with only the generic end line", () => {
+    expect(
+      subagentInlineDetail({
+        hasThread: false,
+        prompt: "",
+        report: "Child task ended with status completed",
+        promptOmitted: true,
+      }),
+    ).toEqual({ prompt: null, promptOmitted: true, report: null });
+    expect(
+      subagentInlineDetail({ hasThread: false, prompt: "", report: "", promptOmitted: true }),
+    ).toEqual({ prompt: null, promptOmitted: true, report: null });
+  });
+
+  it("uses a loaded prompt over the omitted marker, and ignores the marker with a thread", () => {
+    expect(
+      subagentInlineDetail({ hasThread: false, prompt: "Full", report: null, promptOmitted: true }),
+    ).toEqual({ prompt: "Full", promptOmitted: false, report: null });
+    expect(
+      subagentInlineDetail({ hasThread: true, prompt: "", report: null, promptOmitted: true }),
+    ).toBe(null);
   });
 });
