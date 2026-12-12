@@ -510,6 +510,21 @@ const layerBase: Layer.Layer<
       };
     });
 
+    // Adapters re-send and resolve requests from their own copy, which lacks the parent's
+    // escalation, so the stored escalation would otherwise be overwritten.
+    const keepEscalation = (
+      event: Extract<OrchestrationV2DomainEvent, { readonly type: "runtime-request.updated" }>,
+    ) =>
+      projectionStore.getRuntimeRequest(event.threadId, event.payload.id).pipe(
+        // A thread the projection has not built yet holds no stored escalation to keep.
+        Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.undefined }),
+        Effect.map((current) =>
+          current?.escalation === undefined
+            ? event
+            : { ...event, payload: { ...event.payload, escalation: current.escalation } },
+        ),
+      );
+
     const normalizeEvents = (
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
@@ -530,6 +545,12 @@ const layerBase: Layer.Layer<
               yield* keepRecordedAnswer(input),
               keepStoredContextUsage,
             );
+            if (
+              event.type === "runtime-request.updated" &&
+              event.payload.escalation === undefined
+            ) {
+              return yield* keepEscalation(event);
+            }
             if (event.type !== "turn-item.updated") return event;
             const payload = yield* turnItemPositions.normalize(
               event.payload,
