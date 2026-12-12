@@ -30,6 +30,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
             key={child.id}
             environmentId={ctx.activeThreadEnvironmentId}
             item={child}
+            rowId={row.id}
             runs={ctx.runs}
             onOpenThread={ctx.onOpenThread}
           />
@@ -89,6 +90,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}
       item={item}
+      rowId={row.id}
       resourceSummary={row.resourceSummary}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}

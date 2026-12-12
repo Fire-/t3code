@@ -3,7 +3,7 @@ import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
-import { use, type ReactNode } from "react";
+import { use, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -17,7 +17,8 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import ChatMarkdown from "../ChatMarkdown";
 import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { useSyncLayout } from "@legendapp/list/react";
+import { TimelineRowCtx, WorkGroupViewCtx } from "./timelineRowContext";
 import { WorkLogButton, WorkLogRow } from "./WorkLog";
 import {
   resolveHandoffEndpoints,
@@ -52,6 +53,7 @@ import {
   CircleStopIcon,
   ArrowRightLeftIcon,
   ArrowRightIcon,
+  ChevronRightIcon,
   EraserIcon,
   GitForkIcon,
   MessageSquareIcon,
@@ -73,7 +75,7 @@ import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { subagentResumedSince } from "./V2LifecycleRow.logic";
+import { subagentInlineDetail, subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
 import { T3Wordmark } from "../T3Wordmark";
 
@@ -81,6 +83,8 @@ export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 
 export function V2LifecycleRow(props: {
   readonly item: OrchestrationV2TurnItem;
+  /** The timeline row this item renders in, which keeps its place when the row expands. */
+  readonly rowId: string;
   readonly environmentId: EnvironmentId;
   readonly resourceSummary?: boolean | undefined;
   readonly runs: ReadonlyArray<HandoffTimelineRun>;
@@ -202,12 +206,14 @@ export function V2LifecycleRow(props: {
         status={item.status}
         driver={item.driver}
         title={formatSubagentDisplayTitle(item.title ?? gt`Subagent`)}
+        prompt={item.prompt}
         result={item.result}
         progress={item.progress}
         startedAt={item.startedAt}
         completedAt={item.completedAt}
         threadId={item.childThreadId}
         remote={item.remoteChild}
+        anchorRowId={props.rowId}
         onOpenThread={props.onOpenThread}
       />
     );
@@ -429,6 +435,7 @@ export function SubagentNotificationLink(props: {
       status={agent.status}
       driver={agent.driver}
       title={formatSubagentDisplayTitle(agent.title ?? gt`Subagent`)}
+      prompt={agent.prompt}
       result={agent.result}
       progress={agent.progress}
       startedAt={agent.startedAt}
@@ -457,6 +464,7 @@ function SubagentTimelineLink(props: {
   readonly origin: OrchestrationV2Subagent["origin"];
   readonly driver: ProviderDriverKind;
   readonly title: string;
+  readonly prompt: string;
   readonly result: string | null;
   readonly progress: string | undefined;
   readonly status: OrchestrationV2TurnItem["status"];
@@ -465,6 +473,7 @@ function SubagentTimelineLink(props: {
   readonly threadId: ThreadId | null;
   /** The thread in a linked environment that runs this task, when it runs there. */
   readonly remote?: OrchestrationV2RemoteTaskChild | undefined;
+  readonly anchorRowId?: string;
   readonly onOpenThread: (
     threadId: ThreadId,
     environmentId?: EnvironmentId,
@@ -483,6 +492,13 @@ function SubagentTimelineLink(props: {
   const remote = props.remote ?? agent?.remoteChild;
   const gt = useGT();
   const m = useMessages();
+  const ctx = use(TimelineRowCtx);
+  const groupView = use(WorkGroupViewCtx);
+  const detailKey = `subagent-detail:${props.subagentId}`;
+  const expandedEntries =
+    groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
+  const [expanded, setExpanded] = useState(() => expandedEntries.has(detailKey));
+  const syncLayout = useSyncLayout();
   const threadId = props.threadId;
   // A task in a linked environment opens there, or read-only through this one.
   const remoteOpener = useLinkedThreadOpener(props.parentRef, remote, props.title);
@@ -506,6 +522,39 @@ function SubagentTimelineLink(props: {
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
   const rawDetail = settled ? result || progress : progress || result;
   const detail = subagentCardDetail(rawDetail);
+  const inlineDetail = subagentInlineDetail({
+    hasThread: open !== null,
+    prompt: agent?.prompt ?? props.prompt,
+    report: rawDetail,
+  });
+  const toggleDetail = () => {
+    const next = !expanded;
+    if (groupView) groupView.onToggleEntry();
+    else ctx.onToggleWorkEntry(props.anchorRowId ?? detailKey);
+    if (next) expandedEntries.add(detailKey);
+    else expandedEntries.delete(detailKey);
+    setExpanded(next);
+    syncLayout();
+  };
+  const detailToggle =
+    inlineDetail === null
+      ? undefined
+      : {
+          role: "button" as const,
+          tabIndex: 0 as const,
+          // The detail renders beside the row, not in WorkLogRow's details slot, so drop its aria-controls.
+          "aria-controls": undefined,
+          "aria-expanded": expanded,
+          onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+            if (
+              event.target === event.currentTarget &&
+              (event.key === "Enter" || event.key === " ")
+            ) {
+              event.preventDefault();
+              toggleDetail();
+            }
+          },
+        };
   const failed = status === "failed";
   const timing = {
     status: liveStatus,
@@ -578,38 +627,92 @@ function SubagentTimelineLink(props: {
             )}
           </>
         )}
+        {detailToggle === undefined ? null : (
+          <span
+            aria-hidden
+            className={cn(
+              "flex size-4 shrink-0 items-center justify-center",
+              !expanded &&
+                "opacity-0 transition-opacity group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:opacity-100 pointer-coarse:opacity-100",
+            )}
+          >
+            <ChevronRightIcon
+              className={cn(
+                "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+                expanded && "rotate-90",
+              )}
+            />
+          </span>
+        )}
       </span>
     ),
   };
   return (
-    <Tooltip>
-      <TooltipTrigger
-        delay={200}
-        render={
-          open === null ? (
-            <WorkLogRow {...row} tabIndex={0} />
-          ) : (
-            <WorkLogButton
-              {...row}
-              aria-label={gt`Open ${{ title: props.title }}`}
-              {...trigger(open, { panel })}
-            />
-          )
-        }
-      />
-      <ThreadHoverCardPopup>
-        <SubagentTimelineTooltip
-          {...props}
-          remote={remote}
-          elapsed={agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null}
-          model={agent?.model ?? null}
-          modelSelection={agent?.modelSelection}
-          status={liveStatus}
-          result={agent?.result ?? props.result}
-          progress={agent?.progress ?? props.progress}
+    <div>
+      <Tooltip>
+        <TooltipTrigger
+          delay={200}
+          render={
+            open === null ? (
+              <WorkLogRow
+                {...row}
+                tabIndex={detailToggle === undefined ? 0 : undefined}
+                onClick={detailToggle === undefined ? undefined : toggleDetail}
+                toggle={detailToggle}
+              />
+            ) : (
+              <WorkLogButton
+                {...row}
+                aria-label={gt`Open ${{ title: props.title }}`}
+                {...trigger(open, { panel })}
+              />
+            )
+          }
         />
-      </ThreadHoverCardPopup>
-    </Tooltip>
+        <ThreadHoverCardPopup>
+          <SubagentTimelineTooltip
+            {...props}
+            remote={remote}
+            elapsed={
+              agent ? <AgentElapsed agent={projectedSubagentsToRuntime([agent])[0]!} /> : null
+            }
+            model={agent?.model ?? null}
+            modelSelection={agent?.modelSelection}
+            status={liveStatus}
+            result={agent?.result ?? props.result}
+            progress={agent?.progress ?? props.progress}
+          />
+        </ThreadHoverCardPopup>
+      </Tooltip>
+      {expanded && inlineDetail !== null ? (
+        <div className="ms-8 me-2 mt-1 mb-2 space-y-2 text-xs">
+          {inlineDetail.prompt !== null ? (
+            <div>
+              <p className="mb-1 text-3xs font-medium text-muted-foreground">
+                <T>Prompt</T>
+              </p>
+              <p className="max-h-40 overflow-auto rounded-md border border-border/45 bg-muted/15 p-2 whitespace-pre-wrap break-words text-muted-foreground select-text">
+                {inlineDetail.prompt}
+              </p>
+            </div>
+          ) : null}
+          {inlineDetail.report !== null ? (
+            <div>
+              <p className="mb-1 text-3xs font-medium text-muted-foreground">
+                <T>Report</T>
+              </p>
+              <ChatMarkdown
+                text={inlineDetail.report}
+                cwd={ctx.markdownCwd}
+                threadRef={ctx.threadRef ?? undefined}
+                skills={ctx.skills}
+                lineBreaks
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

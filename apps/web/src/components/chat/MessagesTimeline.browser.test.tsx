@@ -578,6 +578,63 @@ describe("MessagesTimeline work rows", () => {
     await expect.element(work).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("expands a subagent with no thread of its own to its prompt and report", async () => {
+    setup();
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    const subagent = (id: string, childThreadId: string | null, result: string) =>
+      ({
+        id,
+        kind: "event",
+        createdAt: CREATED_AT,
+        projectedItem: v2Item("subagent", {
+          id,
+          status: "completed",
+          subagentId: id,
+          origin: "app_owned",
+          driver: "codex",
+          providerInstanceId: "codex",
+          childThreadId,
+          prompt: `Inspect ${id}`,
+          result,
+        }),
+      }) as Entry;
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        isWorking
+        runningRunId={RunId.make("run-1")}
+        timelineEntries={[
+          subagent("no-thread", null, "Found the parser bug."),
+          subagent("threaded", "threaded-child", "Threaded report."),
+        ]}
+      />,
+    );
+    const row = () => screen.button(/Found the parser bug/);
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.text()).not.toContain("Inspect no-thread");
+
+    await click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.text()).toContain("Prompt");
+    expect(screen.text()).toContain("Inspect no-thread");
+    expect(screen.text()).toContain("Report");
+
+    row().focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("false"));
+    expect(screen.text()).not.toContain("Inspect no-thread");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("true"));
+    await click(row());
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("false"));
+
+    const [threaded] = screen.buttons("Open Subagent");
+    expect(threaded).toBeDefined();
+    expect(threaded!.hasAttribute("aria-expanded")).toBe(false);
+  });
+
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
     setup();
     const path = "/repo/src/a/long/path/to/worker.ts";
