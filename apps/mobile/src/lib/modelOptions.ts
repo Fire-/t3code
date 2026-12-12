@@ -83,6 +83,8 @@ function providerDisplayLabel(provider: {
   if (provider.driver === "claudeAgent") return "Claude";
   if (provider.driver === "pi") return "Pi";
   if (provider.driver === "droid") return "Droid";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- A provider name, like Pi above it.
+  if (provider.driver === "prime-agent") return "Prime";
   return provider.instanceId;
 }
 
