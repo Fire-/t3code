@@ -25,16 +25,19 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     const Chevron = disclosure?.expanded ? ChevronUpIcon : ChevronDownIcon;
     return (
       <WorkLogBlock continues={row.continuesWorkLog}>
-        {(row.subagents ?? [row.projectedItem]).map(({ item: child }) => (
-          <V2LifecycleRow
-            key={child.id}
-            environmentId={ctx.activeThreadEnvironmentId}
-            item={child}
-            rowId={row.id}
-            runs={ctx.runs}
-            onOpenThread={ctx.onOpenThread}
-          />
-        ))}
+        {(row.subagents ?? [row.projectedItem]).map(
+          ({ item: child, sourceThreadId, sourceItemId }) => (
+            <V2LifecycleRow
+              key={child.id}
+              source={{ threadId: sourceThreadId, itemId: sourceItemId }}
+              environmentId={ctx.activeThreadEnvironmentId}
+              item={child}
+              rowId={row.id}
+              runs={ctx.runs}
+              onOpenThread={ctx.onOpenThread}
+            />
+          ),
+        )}
         {disclosure ? (
           <button
             type="button"
