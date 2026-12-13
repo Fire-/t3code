@@ -17,6 +17,11 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly providerMessage: OrchestrationV2ConversationMessage;
     readonly manualResume: boolean;
     readonly supportsReceipts: boolean;
+    // Stamps one prompt part with its send time; parts whose message is not found stay as written.
+    readonly stampPart?: (
+      message: OrchestrationV2ConversationMessage,
+      text: string,
+    ) => Effect.Effect<string>;
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -52,20 +57,34 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
     const promptMessages = [...carriedSteers, providerMessage];
-    const promptText = promptMessages
-      .map((part, index) => {
-        const text = withMessageSenderNote(
-          part,
-          projectComposerContextForProvider({
-            text: part.text,
-            records: part.context?.records ?? [],
-          }),
-        );
-        return part.createdBy === "user" && promptMessages[index - 1]?.createdBy === "agent"
-          ? `User message:\n${text}`
-          : text;
-      })
-      .join("\n\n");
+    const steerMessages =
+      carriedSteers.length === 0
+        ? undefined
+        : yield* store.getMessagesById(
+            providerMessage.threadId,
+            carriedSteers.map((steer) => steer.messageId),
+          );
+    const stampPart = input.stampPart ?? ((_message, text: string) => Effect.succeed(text));
+    const promptParts = yield* Effect.forEach(promptMessages, (part, index) => {
+      const text = withMessageSenderNote(
+        part,
+        projectComposerContextForProvider({
+          text: part.text,
+          records: part.context?.records ?? [],
+        }),
+      );
+      const steer = carriedSteers[index];
+      const message = steer === undefined ? providerMessage : steerMessages?.get(steer.messageId);
+      const stamped = message === undefined ? Effect.succeed(text) : stampPart(message, text);
+      return stamped.pipe(
+        Effect.map((stampedText) =>
+          part.createdBy === "user" && promptMessages[index - 1]?.createdBy === "agent"
+            ? `User message:\n${stampedText}`
+            : stampedText,
+        ),
+      );
+    });
+    const promptText = promptParts.join("\n\n");
     const promptAttachments = promptMessages.flatMap((part) => part.attachments);
     return {
       promptText,
