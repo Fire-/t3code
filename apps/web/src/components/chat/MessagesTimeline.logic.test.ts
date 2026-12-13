@@ -498,6 +498,81 @@ describe("deriveMessagesTimelineRows", () => {
     }
   });
 
+  it("keeps an earlier long structured reply visible when a settled turn keeps working", () => {
+    const runId = RunId.make("turn-1");
+    const timelineEntries = [
+      {
+        id: "decisions-entry",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:01Z",
+        message: {
+          id: "assistant-decisions" as never,
+          role: "assistant" as const,
+          text: [
+            "Decisions so far:",
+            "",
+            "1. The fold keeps the reply before an answered question visible so the question keeps its context after the collapse.",
+            "2. A steer keeps the reply it responded to visible whenever the path back to it crossed an interactive pause of any kind.",
+            "3. A thin short sign-off keeps the substantive answer it followed visible even after several housekeeping tools ran between them.",
+            "4. Structured replies stay visible because a numbered list is the turn's real output, not interim progress narration.",
+          ].join("\n"),
+          runId,
+          createdAt: "2026-01-01T00:00:01Z",
+          updatedAt: "2026-01-01T00:00:02Z",
+          streaming: false,
+        },
+      },
+      {
+        id: "work-entry-after-decisions",
+        kind: "work" as const,
+        createdAt: "2026-01-01T00:00:03Z",
+        entry: {
+          id: "work-after-decisions",
+          createdAt: "2026-01-01T00:00:03Z",
+          runId,
+          label: "Ran command",
+          tone: "tool" as const,
+          itemType: "command_execution" as const,
+          toolLifecycleStatus: "completed" as const,
+        },
+      },
+      {
+        id: "assistant-final-entry",
+        kind: "message" as const,
+        createdAt: "2026-01-01T00:00:05Z",
+        message: {
+          id: "assistant-final" as never,
+          role: "assistant" as const,
+          text: "All four decisions are now implemented and the full test suite passes locally, including the new fold retention cases; the web timeline and the mobile feed both pick the rule up through the shared selector, so no per-surface changes were needed, and I will open the pull request once the remaining checks settle.",
+          runId,
+          createdAt: "2026-01-01T00:00:05Z",
+          updatedAt: "2026-01-01T00:00:06Z",
+          streaming: false,
+        },
+      },
+    ];
+    const input = {
+      latestRun: {
+        runId,
+        status: "completed" as const,
+        startedAt: "2026-01-01T00:00:00Z",
+        completedAt: "2026-01-01T00:00:10Z",
+      },
+      isWorking: false,
+      activeTurnStartedAt: null,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    };
+
+    const rows = deriveMessagesTimelineRows({ ...input, timelineEntries });
+
+    const rowIds = rows.map((row) => row.id);
+    expect(rowIds).toContain("decisions-entry");
+    expect(rowIds).not.toContain("work-entry-after-decisions");
+    expect(rowIds).toContain("turn-fold:turn-1");
+    expect(rowIds).toContain("assistant-final-entry");
+  });
+
   it("splits a settled turn's work at each steer and keeps the total time on top", () => {
     const runId = RunId.make("steered-run");
     const time = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).toISOString();

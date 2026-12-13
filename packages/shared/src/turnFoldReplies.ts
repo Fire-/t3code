@@ -38,6 +38,12 @@ const HOUSEKEEPING_TOOL_RE =
   /(?:^|[._:/-])(?:watch_pull_request|unwatch_pull_request|link_pull_requests?|link_issue|t3_background_wait|taskstop|manage_task|t3_preview_close|preview_close|device_close|t3_thread_organize)$/i;
 const MAX_HOUSEKEEPING_TOOLS = 4;
 const MIN_ANSWER_LENGTH = 180;
+const MIN_STRUCTURED_REPLY_LENGTH = 400;
+
+/** A heading, code fence, or table row, or a real list of two or more items. */
+function hasRichStructure(text: string): boolean {
+  return RICH_STRUCTURE_RE.test(text) || (text.match(LIST_ITEM_RE)?.length ?? 0) >= 2;
+}
 // Trimmed replies longer than this fail isThinReply (<=260) and isShortInterimNarration (<320)
 // and exceed the max 1.5x thin-reply ratio (260 * 1.5 = 390).
 export const TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
@@ -54,11 +60,7 @@ function isShortInterimNarration(text: string): boolean {
 
 /** A short sign-off with no headings, code, tables, or real list. */
 function isThinReply(text: string): boolean {
-  return (
-    text.length <= 260 &&
-    !RICH_STRUCTURE_RE.test(text) &&
-    (text.match(LIST_ITEM_RE)?.length ?? 0) < 2
-  );
+  return text.length <= 260 && !hasRichStructure(text);
 }
 
 const INTERACTIVE_REQUEST_TYPES: ReadonlySet<OrchestrationV2TurnItem["type"]> = new Set([
@@ -149,7 +151,8 @@ function replyBefore(
 /**
  * Replies a collapsed turn keeps visible besides its last one: mid-turn async
  * notifications, the reply before an answered question, the reply a steer
- * responded to, and the answer a short sign-off followed.
+ * responded to, the answer a short sign-off followed, and earlier long
+ * structured replies more work followed.
  */
 export function selectRetainedTurnFoldAssistantIds(
   entries: ReadonlyArray<TurnFoldReplyEntry>,
@@ -190,6 +193,16 @@ export function selectRetainedTurnFoldAssistantIds(
   const terminalIndex = findTerminalTurnFoldAssistantIndex(entries);
   const terminal = entries[terminalIndex];
   if (terminal?.kind !== "assistant") return retained;
+  for (const [index, entry] of entries.entries()) {
+    if (entry.kind !== "assistant" || index === terminalIndex || entry.phase === "commentary") {
+      continue;
+    }
+    const text = entry.text.trim();
+    // A long structured reply is the turn's substance even when more work follows it.
+    if (text.length >= MIN_STRUCTURED_REPLY_LENGTH && hasRichStructure(text)) {
+      retained.add(entry.id);
+    }
+  }
   const terminalText = terminal.text.trim();
   if (!isThinReply(terminalText)) return retained;
   let housekeepingTools = 0;
