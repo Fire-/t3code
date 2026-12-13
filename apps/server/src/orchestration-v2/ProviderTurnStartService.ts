@@ -97,6 +97,7 @@ import {
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as TurnTimeLine from "./TurnTimeLine.ts";
 import {
   isRestartNoteContinuation,
   pendingRestartCancelledBackgroundWork,
@@ -480,6 +481,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const turnTimeZone = yield* TurnTimeLine.TurnTimeZone;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1741,7 +1743,26 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
+      const previousTimes = projectionStore
+        .getLatestUserMessageAt(input.threadId, providerMessage.createdAt)
+        .pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.map((latest) => [
+            latest,
+            ...projection.runs
+              .filter((source) => source.ordinal < run.ordinal)
+              .map((source) => source.completedAt),
+          ]),
+        );
+      const stampPrompt = (text: string) =>
+        TurnTimeLine.stampProviderText({
+          timeZone: turnTimeZone,
+          message: providerMessage,
+          text,
+          previousTimes,
+        });
       const slashCommand = isSlashCommandMessage(providerMessage);
+      // Native goal commands go verbatim; handoff history waits a turn.
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
@@ -1753,6 +1774,21 @@ export const layer: Layer.Layer<
         providerMessage,
         manualResume,
         supportsReceipts: session.supportsRestartSteerReceipts?.() === true,
+        // Each part gets its own send time: the current message keeps the start-path rules, carried steers use their own.
+        stampPart: (message, text) =>
+          message.id === providerMessage.id
+            ? stampPrompt(text)
+            : TurnTimeLine.stampProviderText({
+                timeZone: turnTimeZone,
+                message,
+                text,
+                previousTimes: projectionStore
+                  .getLatestUserMessageAt(input.threadId, message.createdAt)
+                  .pipe(
+                    Effect.map((latest) => [latest]),
+                    Effect.orElseSucceed(() => []),
+                  ),
+              }),
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
@@ -3043,7 +3079,9 @@ export const layer: Layer.Layer<
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
-            turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
+            turnInput.resume && prompted && userText === ""
+              ? yield* stampPrompt(RESUME_PROMPT)
+              : userText;
           const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
