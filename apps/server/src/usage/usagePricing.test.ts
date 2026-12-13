@@ -53,6 +53,31 @@ describe("usage pricing", () => {
     expect(cacheSavingsUsd(table, record("example-model"), overrides)).toBe(1.5);
   });
 
+  it("prices a record from its first priced fallback after its own model", () => {
+    const table = parseRateTable({
+      "hosta/glm-x": rate(1),
+      "hostb/glm-x": rate(2),
+      "priced-model": rate(3),
+    });
+    const withFallbacks = (model: string, rateModelFallbacks: readonly string[]) => ({
+      ...record(model),
+      rateModelFallbacks,
+    });
+    expect(
+      priceUsage(table, withFallbacks("glm-x", ["missing/glm-x", "hostb/glm-x", "hosta/glm-x"]))
+        .costUsd,
+    ).toBe(priceUsage(table, record("hostb/glm-x")).costUsd);
+    expect(priceUsage(table, withFallbacks("priced-model", ["hosta/glm-x"])).costUsd).toBe(
+      priceUsage(table, record("priced-model")).costUsd,
+    );
+    expect(priceUsage(table, withFallbacks("glm-x", ["missing/glm-x"])).costSource).toBe(
+      "unpriced",
+    );
+    expect(cacheSavingsUsd(table, withFallbacks("glm-x", ["hosta/glm-x"]))).toBe(
+      cacheSavingsUsd(table, record("hosta/glm-x")),
+    );
+  });
+
   it("splits cost by category and prices the speed premium", () => {
     const table = parseRateTable({
       "claude-opus-5-5": {
