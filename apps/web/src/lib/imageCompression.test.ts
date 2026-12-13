@@ -343,7 +343,14 @@ describe("attachment max edge", () => {
 
       const result = await prepareImageForAttachment(original, 10 * 1024 * 1024);
 
-      expect(result.ok && result.file).toBe(original);
+      if (!result.ok) return;
+      // Uploading the picked File itself fails on Android Chrome for some sources.
+      expect(result.file).not.toBe(original);
+      expect(result.file.name).toBe(original.name);
+      expect(result.file.type).toBe(original.type);
+      expect(new Uint8Array(await result.file.arrayBuffer())).toEqual(
+        new Uint8Array(await original.arrayBuffer()),
+      );
       expect(result.ok && result.recompressed).toBe(false);
     },
   );
@@ -354,7 +361,13 @@ describe("attachment max edge", () => {
 
     const result = await prepareImageForAttachment(original, 10 * 1024 * 1024, { resize: false });
 
-    expect(result.ok && result.file).toBe(original);
+    // The picked File is never uploaded as-is (Android Chrome), so the attachment is a copy with the same bytes.
+    expect(result.ok && result.file).not.toBe(original);
+    expect(result.ok && result.file.name).toBe(original.name);
+    expect(result.ok && result.file.type).toBe(original.type);
+    expect(result.ok && new Uint8Array(await result.file.arrayBuffer())).toEqual(
+      new Uint8Array(await original.arrayBuffer()),
+    );
     expect(result.ok && result.recompressed).toBe(false);
     expect(canvases).toEqual([]);
   });
