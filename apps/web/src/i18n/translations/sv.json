@@ -23277,5 +23277,10 @@
   "f706aecb14cff5d5": ["Indata: ", ["tokens"], ", ", ["cached"], " cachade"],
   "4dfea773d58f15a8": ["Indata: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Inget valt"
+  "eaf3beb8101eccd9": "Inget valt",
+  "8ea3045370b2935f": "Bara en mindre kopia bifogades",
+  "4fb3700092f71423": [
+    ["names"],
+    " är större än 50 MB, så originalet i full storlek sparades inte."
+  ]
 }

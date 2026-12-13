@@ -23444,5 +23444,10 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " em cache"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nenhuma opção selecionada"
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "8ea3045370b2935f": "Só uma cópia menor foi anexada",
+  "4fb3700092f71423": [
+    ["names"],
+    " tem mais de 50 MB, então o original em tamanho real não foi mantido."
+  ]
 }

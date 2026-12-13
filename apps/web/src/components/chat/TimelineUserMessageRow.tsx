@@ -6,6 +6,7 @@ import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
+  isImageOriginalAttachment,
   isThreadMoveMessage,
   type MessageId,
   type ScheduledTaskId,
@@ -590,7 +591,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     previewUrlsById.get(attachment.id),
   );
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
-  const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
+  // A shrunk image's kept original is for the agent; the image already shows it.
+  const userFiles = (row.message.attachments ?? [])
+    .filter(isFileAttachment)
+    .filter((attachment) => !isImageOriginalAttachment(attachment));
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
     (file) => file.downloadable !== false && filePreviewKind(file) === "audio",
