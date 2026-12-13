@@ -1691,7 +1691,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     await readComposerImageBytes(prepared.file);
     // The edited bytes replace the old ones under the same id, so its finished upload is stale.
     releaseAttachmentUpload(imageId);
-    const { original } = imageOriginalToKeep(file, prepared.file);
+    const { original } = imageOriginalToKeep(file, prepared);
     if (!replaceComposerDraftImageFile(attachmentDraftTarget, imageId, prepared.file, original))
       return null;
     const stored = getComposerDraft(attachmentDraftTarget)?.images.find(

@@ -238,7 +238,7 @@ describe("HEIC attachment preparation", () => {
     expect(result.ok && result.file.size).toBe(4);
     expect(result.ok && result.file.lastModified).toBe(123);
     expect(result.ok && result.recompressed).toBe(true);
-    expect(result.ok && imageOriginalToKeep(original, result.file)).toEqual({
+    expect(result.ok && imageOriginalToKeep(original, result)).toEqual({
       original,
       tooLarge: false,
     });
@@ -246,13 +246,12 @@ describe("HEIC attachment preparation", () => {
 });
 
 describe("imageOriginalToKeep", () => {
-  it("keeps nothing when the composer uploads the picked file itself", () => {
-    const picked = makeFile(3);
-    expect(imageOriginalToKeep(picked, picked)).toEqual({ tooLarge: false });
+  it("keeps nothing when the composer uploads the picked bytes unchanged", () => {
+    expect(imageOriginalToKeep(makeFile(3), { recompressed: false })).toEqual({ tooLarge: false });
   });
 
   it("keeps the picked file beside a re-encoded copy up to the file cap", () => {
-    const shrunk = makeFile(3);
+    const shrunk = { recompressed: true };
     const atCap = new File([new Uint8Array(PROVIDER_SEND_TURN_MAX_FILE_BYTES)], "big.png", {
       type: "image/png",
     });

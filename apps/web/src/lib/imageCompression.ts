@@ -689,9 +689,10 @@ async function convertHeicImage(
 /** Whether to upload the picked file beside the re-encoded copy the composer prepared from it. */
 export function imageOriginalToKeep(
   source: File,
-  prepared: File,
+  prepared: { readonly recompressed: boolean },
 ): { readonly original?: File; readonly tooLarge: boolean } {
-  if (prepared === source) return { tooLarge: false };
+  // Not file identity: an unchanged image may come back as an in-memory copy of the same bytes.
+  if (!prepared.recompressed) return { tooLarge: false };
   return source.size > PROVIDER_SEND_TURN_MAX_FILE_BYTES
     ? { tooLarge: true }
     : { original: source, tooLarge: false };

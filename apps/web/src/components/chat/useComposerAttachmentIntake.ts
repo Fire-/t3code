@@ -472,7 +472,7 @@ export function useComposerAttachmentIntake(input: {
       await inheritComposerImageThumbnail(file, result.file);
       await readComposerImageBytes(result.file);
       rememberComposerImageSource(file, result.file);
-      const kept = imageOriginalToKeep(file, result.file);
+      const kept = imageOriginalToKeep(file, result);
       if (kept.tooLarge) originalsTooLarge.push(file.name || "image");
       compressed.push({
         id,

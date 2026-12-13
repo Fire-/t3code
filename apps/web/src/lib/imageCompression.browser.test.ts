@@ -110,13 +110,13 @@ describe("kept originals", () => {
     const large = await makeImage("srgb", "#00ff00", "image/png");
     const resized = await prepareImageForAttachment(large, 20 * 1024 * 1024);
     if (!resized.ok) throw new Error(resized.reason);
-    expect(imageOriginalToKeep(large, resized.file).original).toBe(large);
+    expect(imageOriginalToKeep(large, resized).original).toBe(large);
 
     const budget = large.size - 1;
     const overBudget = await prepareImageForAttachment(large, budget, { resize: false });
     if (!overBudget.ok) throw new Error(overBudget.reason);
     expect(overBudget.file.size).toBeLessThanOrEqual(budget);
-    expect(imageOriginalToKeep(large, overBudget.file).original).toBe(large);
+    expect(imageOriginalToKeep(large, overBudget).original).toBe(large);
 
     const canvas = new OffscreenCanvas(40, 30);
     canvas.getContext("2d")!.fillRect(0, 0, 40, 30);
@@ -125,7 +125,7 @@ describe("kept originals", () => {
     });
     const untouched = await prepareImageForAttachment(small, 20 * 1024 * 1024);
     if (!untouched.ok) throw new Error(untouched.reason);
-    expect(untouched.file).toBe(small);
-    expect(imageOriginalToKeep(small, untouched.file)).toEqual({ tooLarge: false });
+    expect(untouched.recompressed).toBe(false);
+    expect(imageOriginalToKeep(small, untouched)).toEqual({ tooLarge: false });
   });
 });
