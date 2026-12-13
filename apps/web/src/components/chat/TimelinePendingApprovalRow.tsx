@@ -10,6 +10,7 @@ import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ApprovalEscalationNote } from "./ApprovalEscalationNote";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
@@ -97,6 +98,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       {approval.reason ? (
         <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
       ) : null}
+      {approval.escalation ? <ApprovalEscalationNote escalation={approval.escalation} /> : null}
       {canRespond ? (
         onRespondToApproval ? (
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
