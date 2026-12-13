@@ -1,4 +1,7 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 
 import { Provider, Story, Thread } from "../Story.ts";
 
@@ -116,5 +119,41 @@ describe("Spec: Checkpoint Rollback & Conversation Rewind", () => {
         Story.runs(t1, ["rolled_back", "rolled_back", "rolled_back"]),
       );
     },
+  );
+  it.effect.each([true, false])(
+    "rewinds only the conversation to a checkpoint without a snapshot, restoreFiles=%s",
+    (restoreFiles) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-rollback-no-git-" });
+        const t1 = Thread.ref(`rollback-no-snapshot-${restoreFiles}`);
+        yield* story(
+          Story.when(Thread.create(t1, { worktreePath: folder })),
+          Story.when(Thread.send(t1, "turn 1")),
+          Story.turnStarts(t1, "turn 1"),
+          Story.emit(Provider.turnCompleted(t1)),
+          Story.when(Thread.send(t1, "turn 2")),
+          Story.turnStarts(t1, "turn 2"),
+          Story.emit(Provider.turnCompleted(t1)),
+          Story.projection(t1, (p) =>
+            assert.deepEqual(
+              p.checkpoints.map((checkpoint) => checkpoint.status),
+              ["missing", "missing", "missing"],
+            ),
+          ),
+          ...(restoreFiles
+            ? [
+                Story.when(Thread.rollback(t1, 1, { restoreFiles })),
+                Story.rejected("OrchestratorDispatchError", /is missing and cannot be restored/),
+                Story.runs(t1, ["completed", "completed"]),
+              ]
+            : [
+                Story.when(Thread.rollback(t1, 1, { restoreFiles })),
+                Story.call(Provider.rollbackThread, { threadId: t1 }),
+                Story.succeed(Provider.rollbackThread),
+                Story.runs(t1, ["completed", "rolled_back"]),
+              ]),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
