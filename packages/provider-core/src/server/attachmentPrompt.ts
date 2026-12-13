@@ -188,6 +188,43 @@ export function gifFrameCount(bytes: Uint8Array): number | undefined {
   return undefined;
 }
 
+const fourCc = (bytes: Uint8Array, offset: number) =>
+  String.fromCharCode(...bytes.subarray(offset, offset + 4));
+const littleEndian32 = (bytes: Uint8Array, offset: number) =>
+  (bytes[offset]! | (bytes[offset + 1]! << 8) | (bytes[offset + 2]! << 16)) +
+  bytes[offset + 3]! * 0x1000000;
+
+/** Counts ANMF frames of an animated WebP, 1 for a still one, or undefined when malformed. */
+export function webpFrameCount(bytes: Uint8Array): number | undefined {
+  if (bytes.length < 12 || fourCc(bytes, 0) !== "RIFF" || fourCc(bytes, 8) !== "WEBP") {
+    return undefined;
+  }
+  const end = 8 + littleEndian32(bytes, 4);
+  if (end > bytes.length) return undefined;
+  let animated = false;
+  let frames = 0;
+  let still = false;
+  let offset = 12;
+  while (offset < end) {
+    if (offset + 8 > end) return undefined;
+    const type = fourCc(bytes, offset);
+    const size = littleEndian32(bytes, offset + 4);
+    const payload = offset + 8;
+    if (payload + size > end) return undefined;
+    if (type === "VP8X") animated ||= ((bytes[payload] ?? 0) & 0x02) !== 0;
+    else if (type === "ANIM") animated = true;
+    else if (type === "ANMF") frames += 1;
+    else if (type === "VP8 " || type === "VP8L") still = true;
+    offset = payload + size + (size & 1);
+  }
+  if (animated) return frames > 0 ? frames : undefined;
+  return still ? 1 : undefined;
+}
+
+const frameCounters: Record<string, (bytes: Uint8Array) => number | undefined> = {
+  "image/gif": gifFrameCount,
+  "image/webp": webpFrameCount,
+};
 export const providerMessageTextWithAttachmentPaths = Effect.fn(
   "providerMessageTextWithAttachmentPaths",
 )(function* (input: {
@@ -206,10 +243,11 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
       path === null || !input.resolveExtractedTextPath
         ? undefined
         : yield* input.resolveExtractedTextPath(path);
+    const countFrames = frameCounters[attachment.mimeType.toLowerCase()];
     const frames =
-      path === null || attachment.mimeType.toLowerCase() !== "image/gif"
+      path === null || countFrames === undefined
         ? undefined
-        : yield* Effect.promise(() => NodeFSP.readFile(path).then(gifFrameCount, () => undefined));
+        : yield* Effect.promise(() => NodeFSP.readFile(path).then(countFrames, () => undefined));
     const animated = frames !== undefined && frames > 1 ? ` (animated, ${frames} frames)` : "";
     const context =
       path === null

@@ -10,7 +10,11 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { gifFrameCount, providerMessageTextWithAttachmentPaths } from "./attachmentPrompt.ts";
+import {
+  gifFrameCount,
+  providerMessageTextWithAttachmentPaths,
+  webpFrameCount,
+} from "./attachmentPrompt.ts";
 
 const document = ChatFileAttachment.make({
   id: ChatAttachmentId.make("file-document"),
@@ -60,7 +64,97 @@ describe("gifFrameCount", () => {
   });
 });
 
+const le32 = (value: number) => [
+  value & 0xff,
+  (value >> 8) & 0xff,
+  (value >> 16) & 0xff,
+  value >>> 24,
+];
+const webpChunk = (type: string, payload: ReadonlyArray<number>) => [
+  ...ascii(type),
+  ...le32(payload.length),
+  ...payload,
+  ...(payload.length % 2 === 1 ? [0] : []),
+];
+const webp = (...chunks: ReadonlyArray<ReadonlyArray<number>>) => {
+  const body = [...ascii("WEBP"), ...chunks.flat()];
+  return Uint8Array.from([...ascii("RIFF"), ...le32(body.length), ...body]);
+};
+// VP8X with the ICC flag, a 1x1 canvas, an odd-sized (padded) ICC profile, then the still frame.
+const stillWebp = webp(
+  webpChunk("VP8X", [0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  webpChunk("ICCP", [1, 2, 3]),
+  webpChunk("VP8L", [0x2f, 0, 0, 0, 0]),
+);
+// img2webp -lossless of three 1x1 frames.
+const animatedWebp = Uint8Array.from(
+  Buffer.from(
+    "UklGRrQAAABXRUJQVlA4WAoAAAACAAAAAAAAAAAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAAAAAAAAAGQAAAJWUDhMDwAAAC8AAAAABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAAAAAAAAAGQAAABWUDhMDwAAAC8AAAAAB9D/iP4HIqL/AQBBTk1GKAAAAAAAAAAAAAAAAAAAAGQAAABWUDhMDwAAAC8AAAAABxDR//4HIqL/AQA=",
+    "base64",
+  ),
+);
+
+describe("webpFrameCount", () => {
+  it.each([
+    ["a still VP8X image with an ICC profile", stillWebp, 1],
+    ["a plain VP8L image", webp(webpChunk("VP8L", [0x2f, 0, 0, 0, 0])), 1],
+    ["three animation frames", animatedWebp, 3],
+    ["a truncated file", animatedWebp.subarray(0, animatedWebp.length - 10), undefined],
+    [
+      "a chunk that runs past the file",
+      webp([...ascii("VP8L"), ...le32(99), 0x2f, 0, 0, 0]),
+      undefined,
+    ],
+    [
+      "an animation flag with no frames",
+      webp(webpChunk("VP8X", [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
+      undefined,
+    ],
+    ["a GIF", gif(gifFrame()), undefined],
+  ])("reads %s", (_, bytes, expected) => {
+    assert.strictEqual(webpFrameCount(bytes), expected);
+  });
+});
+
 describe("provider attachment prompts", () => {
+  it.effect("marks animated WebP images like GIFs and leaves still or broken ones plain", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const files = {
+        animated: animatedWebp,
+        still: stillWebp,
+        broken: animatedWebp.subarray(0, 40),
+      };
+      const attachments = Object.keys(files).map((name) =>
+        ChatImageAttachment.make({
+          ...image,
+          id: ChatAttachmentId.make(name),
+          name: `${name}.webp`,
+          mimeType: "image/webp",
+        }),
+      );
+      for (const [name, bytes] of Object.entries(files)) {
+        yield* fs.writeFile(path.join(dir, `${name}.webp`), bytes);
+      }
+      const text = yield* providerMessageTextWithAttachmentPaths({
+        text: "Look.",
+        attachments,
+        resolveAttachmentPath: (attachment) => path.join(dir, attachment.name),
+      });
+
+      assert.strictEqual(
+        text,
+        [
+          "Look.",
+          `[Attached image "animated.webp" (animated, 3 frames) is saved at: ${path.join(dir, "animated.webp")}]`,
+          `[Attached image "still.webp" is saved at: ${path.join(dir, "still.webp")}]`,
+          `[Attached image "broken.webp" is saved at: ${path.join(dir, "broken.webp")}]`,
+        ].join("\n\n"),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
   it.effect("marks multi-frame GIFs as animated and still lists unreadable ones", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
