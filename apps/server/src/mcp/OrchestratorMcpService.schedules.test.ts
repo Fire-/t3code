@@ -21,10 +21,14 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
+import * as ServerConfig from "../config.ts";
 
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
   NodeServices.layer,
+  ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-schedules-" }).pipe(
+    Layer.provide(NodeServices.layer),
+  ),
   Sqlite.layerMemory,
   ServerSettings.layerTest(),
   ManagedPolicy.layerTest(),
