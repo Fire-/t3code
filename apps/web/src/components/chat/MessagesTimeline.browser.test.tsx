@@ -95,8 +95,8 @@ vi.mock(import("~/state/presentation"), async (original) => {
 });
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
-  useEnvironmentQuery: (() => ({
-    data: environmentQuery.data,
+  useEnvironmentQuery: ((atom: unknown) => ({
+    data: atom === null ? undefined : environmentQuery.data,
     dataUpdatedAt: 0,
     error: environmentQuery.error,
     failure: null,
@@ -732,6 +732,109 @@ describe("MessagesTimeline work rows", () => {
 
     await screen.rerender(timeline(parent));
     await expect.element(work).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("expands a subagent with no thread of its own to its prompt and report", async () => {
+    setup();
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    const subagent = (id: string, childThreadId: string | null, result: string) =>
+      ({
+        id,
+        kind: "event",
+        createdAt: CREATED_AT,
+        projectedItem: v2Item("subagent", {
+          id,
+          status: "completed",
+          subagentId: id,
+          origin: "app_owned",
+          driver: "codex",
+          providerInstanceId: "codex",
+          childThreadId,
+          prompt: `Inspect ${id}`,
+          result,
+        }),
+      }) as Entry;
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        isWorking
+        runningRunId={RunId.make("run-1")}
+        timelineEntries={[
+          subagent("no-thread", null, "Found the parser bug."),
+          subagent("threaded", "threaded-child", "Threaded report."),
+        ]}
+      />,
+    );
+    const row = () => screen.button(/Found the parser bug/);
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.text()).not.toContain("Inspect no-thread");
+
+    await click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.text()).toContain("Prompt");
+    expect(screen.text()).toContain("Inspect no-thread");
+    expect(screen.text()).toContain("Report");
+
+    row().focus();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("false"));
+    expect(screen.text()).not.toContain("Inspect no-thread");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("true"));
+    await click(row());
+    await vi.waitFor(() => expect(row().getAttribute("aria-expanded")).toBe("false"));
+
+    const [threaded] = screen.buttons("Open Subagent");
+    expect(threaded).toBeDefined();
+    expect(threaded!.hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("loads the prompt the server left out when a thread-less subagent expands", async () => {
+    setup();
+    using _threadAtom = vi
+      .spyOn(environmentThreadDetails, "threadAtom")
+      .mockReturnValue(Atom.make({ projection: { subagents: [] } }) as never);
+    const fields = {
+      id: "omitted",
+      status: "completed",
+      title: "Research notifications",
+      subagentId: "omitted",
+      origin: "app_owned",
+      driver: "droid",
+      providerInstanceId: "droid",
+      childThreadId: null,
+      result: "Notifications need a local network grant.",
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+    };
+    const fullPrompt = "Find out how local-network notifications work. ".repeat(20).trim();
+    const fetched = v2Item("subagent", { ...fields, prompt: fullPrompt }) as { item: unknown };
+    environmentQuery.error = null;
+    environmentQuery.data = { item: fetched.item };
+    await using screen = await renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        isWorking
+        runningRunId={RunId.make("run-1")}
+        timelineEntries={[
+          {
+            id: "omitted",
+            kind: "event",
+            createdAt: CREATED_AT,
+            projectedItem: v2Item("subagent", { ...fields, prompt: "", promptOmitted: true }),
+          } as Entry,
+        ]}
+      />,
+    );
+    const row = () => screen.button(/local network grant/);
+    expect(screen.text()).not.toContain("Prompt");
+
+    await click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    await vi.waitFor(() => expect(screen.text()).toContain(fullPrompt));
+    expect(screen.text()).toContain("Prompt");
+    expect(screen.text()).toContain("Report");
   });
 
   it("wraps fetched file reads and highlights more lines as they scroll into view", async () => {
