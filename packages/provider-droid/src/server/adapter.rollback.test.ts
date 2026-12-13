@@ -99,6 +99,17 @@ const messageIdsOf = (fake: FakeDroid, sessionId: string | null | undefined) =>
     hasStringId(message) ? message.id : undefined,
   );
 
+/** Leaves `messageId` out of the stored session, as Droid does with a message it rejects. */
+const dropStoredMessage = (fake: FakeDroid, sessionId: string, messageId: string) => {
+  const stored = fake.sessions.get(sessionId);
+  if (stored === undefined) return assert.fail("the fake holds no session");
+  fake.sessions.set(sessionId, {
+    ...stored,
+    messages: stored.messages.filter(
+      (message) => !(hasStringId(message) && message.id === messageId),
+    ),
+  });
+};
 const newRef = (nativeId: string) => ({
   driver: DROID_PROVIDER,
   nativeId,
@@ -251,6 +262,7 @@ describe("DroidAdapterV2 rollback", () => {
             "droid.initialize_session",
             "droid.add_user_message",
             "droid.add_user_message",
+            "droid.load_session",
             "droid.execute_rewind",
             "droid.load_session",
             "droid.update_session_settings",
@@ -262,7 +274,7 @@ describe("DroidAdapterV2 rollback", () => {
             filesToDelete: [],
             forkTitle: REWIND_TITLE,
           });
-          assert.deepStrictEqual(requestsOf(fake, "droid.load_session")[0]?.params, {
+          assert.deepStrictEqual(requestsOf(fake, "droid.load_session").at(-1)?.params, {
             sessionId: newId,
             loadAllMessages: true,
           });
@@ -426,6 +438,42 @@ describe("DroidAdapterV2 rollback", () => {
     );
   });
 
+  describe("past turns Droid never stored", () => {
+    it.effect(
+      "keeps the session when the only later turn is one Droid rejected and never stored",
+      () =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakeDroid();
+          const { opened, thread, turns } = yield* turnsOn(fake, 2);
+          const originalId = String(thread.nativeThreadRef?.nativeId);
+          dropStoredMessage(fake, originalId, messageIdFor(2));
+          const before = methodsOf(fake).length;
+
+          const snapshot = yield* opened.runtime.rollbackThread(rollbackToTurn(thread, turns, 1));
+
+          assert.deepStrictEqual(methodsOf(fake).slice(before), ["droid.load_session"]);
+          assert.strictEqual(snapshot.providerThread.nativeThreadRef?.nativeId, originalId);
+          assert.deepStrictEqual(messageIdsOf(fake, originalId), [messageIdFor(1)]);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("rewinds to the first later turn Droid stored, past one it rejected", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeDroid();
+        const { opened, thread, turns } = yield* turnsOn(fake, 3);
+        const originalId = String(thread.nativeThreadRef?.nativeId);
+        dropStoredMessage(fake, originalId, messageIdFor(2));
+
+        yield* opened.runtime.rollbackThread(rollbackToTurn(thread, turns, 1));
+
+        assert.strictEqual(
+          requestsOf(fake, "droid.execute_rewind")[0]?.params["messageId"],
+          messageIdFor(3),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+  });
+
   describe("to the thread start", () => {
     it.effect("[VAL-HIST-003] rewinds before the first turn and keeps the provider thread id", () =>
       Effect.gen(function* () {
@@ -445,7 +493,7 @@ describe("DroidAdapterV2 rollback", () => {
           filesToDelete: [],
           forkTitle: REWIND_TITLE,
         });
-        assert.deepStrictEqual(requestsOf(fake, "droid.load_session")[0]?.params, {
+        assert.deepStrictEqual(requestsOf(fake, "droid.load_session").at(-1)?.params, {
           sessionId: newId,
           loadAllMessages: true,
         });
@@ -477,6 +525,7 @@ describe("DroidAdapterV2 rollback", () => {
           const snapshot = yield* opened.runtime.rollbackThread(rollbackToStart(thread, turns));
 
           assert.deepStrictEqual(methodsOf(fake).slice(3), [
+            "droid.load_session",
             "droid.execute_rewind",
             "droid.initialize_session",
           ]);

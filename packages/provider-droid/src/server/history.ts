@@ -48,10 +48,9 @@ export function visibleDroidHistory(messages: unknown): ReadonlyArray<DroidHisto
 }
 
 /**
- * Each recorded provider turn keeps the id of its first user message as `nativeTurnRef`. The
- * boundary is the earliest turn after the target, so a steer folded into the target stays with it.
- * `null` when no turn follows the target (nothing to discard), `undefined` when that turn has no
- * strong ref to rewind to.
+ * The earliest turn after the target whose `nativeTurnRef` Droid stored (all strong refs count
+ * without `storedMessageIds`); a rejected send was never stored. `null`: nothing to discard.
+ * `undefined`: a weak or blank ref came first, so whether Droid stored it is unknown.
  */
 export function droidRollbackMessageId(input: {
   readonly target:
@@ -61,14 +60,19 @@ export function droidRollbackMessageId(input: {
     readonly ordinal: number;
     readonly nativeTurnRef: OrchestrationV2ProviderRef | null;
   }>;
+  readonly storedMessageIds?: ReadonlySet<string>;
 }): string | null | undefined {
   const boundaryOrdinal =
     input.target.type === "thread_start" ? 0 : input.target.providerTurn.ordinal;
-  const ref = input.providerThreadTurns
-    .filter((turn) => turn.ordinal > boundaryOrdinal && turn.nativeTurnRef !== null)
-    .toSorted((a, b) => a.ordinal - b.ordinal)[0]?.nativeTurnRef;
-  if (ref === undefined || ref === null) return null;
-  return ref.strength === "strong" && ref.nativeId !== null ? ref.nativeId : undefined;
+  for (const turn of input.providerThreadTurns.toSorted((a, b) => a.ordinal - b.ordinal)) {
+    const ref = turn.nativeTurnRef;
+    if (turn.ordinal <= boundaryOrdinal || ref === null) continue;
+    if (ref.strength !== "strong" || ref.nativeId === null) return undefined;
+    if (input.storedMessageIds === undefined || input.storedMessageIds.has(ref.nativeId)) {
+      return ref.nativeId;
+    }
+  }
+  return null;
 }
 
 /** Every message id of a stored history, plumbing included. Ids only: no content leaves here. */

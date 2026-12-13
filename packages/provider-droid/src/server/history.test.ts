@@ -91,6 +91,45 @@ describe("droidRollbackMessageId", () => {
       undefined,
     );
   });
+  it("skips later turns Droid never stored and rewinds to the first one it did", () => {
+    const later = [turn(1, "u1"), turn(2, "u2"), turn(3, "u3")];
+    const target = { type: "provider_turn", providerTurn: { ordinal: 1 } } as const;
+    assert.strictEqual(
+      droidRollbackMessageId({
+        target,
+        providerThreadTurns: later,
+        storedMessageIds: new Set(["u1", "u3"]),
+      }),
+      "u3",
+    );
+    assert.strictEqual(
+      droidRollbackMessageId({
+        target,
+        providerThreadTurns: later.slice(0, 2),
+        storedMessageIds: new Set(["u1"]),
+      }),
+      null,
+    );
+    assert.strictEqual(
+      droidRollbackMessageId({
+        target: { type: "thread_start" },
+        providerThreadTurns: [turn(1, "u1"), turn(2, "u2")],
+        storedMessageIds: new Set(["u2"]),
+      }),
+      "u2",
+    );
+  });
+
+  it("refuses a weak ref reached before any stored turn, even past an unstored one", () => {
+    assert.strictEqual(
+      droidRollbackMessageId({
+        target: { type: "provider_turn", providerTurn: { ordinal: 1 } },
+        providerThreadTurns: [turn(1, "u1"), turn(2, "u2"), turn(3, "u3", "weak")],
+        storedMessageIds: new Set(["u1", "u3"]),
+      }),
+      undefined,
+    );
+  });
 });
 
 describe("droidForkRewindMessageId [VAL-HIST-015]", () => {

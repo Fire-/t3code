@@ -2115,7 +2115,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
        * thread id and takes `nativeId` as its ref, so this is how a resume and a rewind both land.
        * The state is replaced only once the load has succeeded.
        */
-      const adoptSession = Effect.fnUntraced(function* (
+      const adoptSessionLoaded = Effect.fnUntraced(function* (
         nativeId: string,
         row: OrchestrationV2ProviderThread,
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
@@ -2154,8 +2154,15 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           driver: DROID_PROVIDER,
           providerThread,
         });
-        return state;
+        return { state, result };
       });
+      const adoptSession = (
+        ...args: Parameters<typeof adoptSessionLoaded>
+      ): Effect.Effect<
+        DroidThreadState,
+        Effect.Error<ReturnType<typeof adoptSessionLoaded>>,
+        Effect.Services<ReturnType<typeof adoptSessionLoaded>>
+      > => adoptSessionLoaded(...args).pipe(Effect.map(({ state }) => state));
 
       const ensureThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
@@ -2968,13 +2975,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (sourceId === undefined || sourceId === null) {
           return yield* protocolError("The provider thread has no Droid session to roll back");
         }
-        const messageId = droidRollbackMessageId({
+        const providerThreadTurns = rollbackInput.providerThreadTurns.filter(
+          (turn) => turn.providerThreadId === row.id,
+        );
+        const laterTurn = droidRollbackMessageId({
           target: rollbackInput.target,
-          providerThreadTurns: rollbackInput.providerThreadTurns.filter(
-            (turn) => turn.providerThreadId === row.id,
-          ),
+          providerThreadTurns,
         });
-        if (messageId === undefined) {
+        if (laterTurn === undefined) {
           return yield* protocolError(
             "The Droid turn after the rollback target has no strong message id to rewind to",
           );
@@ -2997,13 +3005,43 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
               "Droid rollback requested for a thread this session does not host",
             );
           }
-          if (messageId === null) {
+          if (laterTurn === null) {
             // No later turn reached Droid, so there is nothing to discard.
             const hosted = state ?? (yield* adoptSession(sourceId, row, appThreadId));
             return threadSnapshot(hosted);
           }
-          // Droid rewinds only from a loaded session, and a fresh process (after a restart) has none.
-          if (state === null) yield* adoptSession(sourceId, row, appThreadId);
+          // Droid rewinds only from a loaded session, and a fresh process (after a restart) has
+          // none. A hosted one is loaded again, as a fork does, since its turns since the last load
+          // are not in any stored history this side holds.
+          const { hosted, loaded } =
+            state === null
+              ? yield* adoptSessionLoaded(sourceId, row, appThreadId).pipe(
+                  Effect.map(({ state, result }) => ({ hosted: state, loaded: result })),
+                )
+              : {
+                  hosted: state,
+                  loaded: yield* loadSession(sourceId, appThreadId).pipe(
+                    Effect.tap((result) => Effect.sync(() => noteLoadedSession(result))),
+                    Effect.tapError((error) =>
+                      logWarning(
+                        `Droid could not load session ${sourceId}: ${describeFailure(error)}`,
+                      ),
+                    ),
+                  ),
+                };
+          // A turn Droid rejected (a failed send) was never stored, so the session already ends
+          // before it and has nothing of it to cut.
+          const messageId = droidRollbackMessageId({
+            target: rollbackInput.target,
+            providerThreadTurns,
+            storedMessageIds: droidMessageIds(field(field(loaded, "session"), "messages")),
+          });
+          if (messageId === undefined) {
+            return yield* protocolError(
+              "The Droid turn after the rollback target has no strong message id to rewind to",
+            );
+          }
+          if (messageId === null) return threadSnapshot(hosted);
 
           const rewind = request("droid.execute_rewind", {
             sessionId: sourceId,
