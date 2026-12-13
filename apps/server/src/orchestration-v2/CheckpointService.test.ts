@@ -2,12 +2,15 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
+  CheckpointRef,
   CheckpointScopeId,
   NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
   ThreadId,
+  type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
   VcsProcessExitError,
   VcsProcessTimeoutError,
@@ -585,4 +588,131 @@ it.effect(
         }).pipe(Effect.provide(layerTest));
       }
     }),
+);
+
+it.effect("keeps the pre-rewind snapshot of a folder a failed rewind could not put back", () => {
+  const targets = ["first", "second"].map((name) => ({
+    scope: { id: CheckpointScopeId.make(`checkpoint-scope:rewind:${name}`), cwd: `/repo/${name}` },
+    checkpoint: {
+      ordinalWithinScope: 1,
+      ref: CheckpointRef.make(`refs/t3/test/rewind/${name}`),
+      status: "ready" as const,
+    },
+  }));
+  const failure = new VcsProcessTimeoutError({
+    operation: "test.restore",
+    command: "git",
+    cwd: "/repo",
+    timeoutMs: 30000,
+  });
+  const preRewindRefs = new Map<string, string>();
+  const captured: Array<string> = [];
+  const existing = new Set<string>();
+  const deleted: Array<{ readonly cwd: string; readonly ref: string }> = [];
+  const layerTest = CheckpointService.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        layerNoTrackedFolders,
+        Layer.mock(CheckpointStore.CheckpointStore)({
+          hasCheckpointRef: (input) =>
+            Effect.sync(
+              () =>
+                targets.some((target) => target.checkpoint.ref === input.checkpointRef) ||
+                existing.has(input.checkpointRef),
+            ),
+          captureCheckpoint: (input) =>
+            Effect.sync(() => {
+              captured.push(input.cwd);
+              existing.add(input.checkpointRef);
+              preRewindRefs.set(input.cwd, input.checkpointRef);
+              return null;
+            }),
+          // The second folder's rewind fails, and then so does putting the first one back.
+          restoreCheckpoint: (input) =>
+            input.checkpointRef === targets[1]!.checkpoint.ref ||
+            input.checkpointRef === preRewindRefs.get("/repo/first")
+              ? Effect.fail(failure)
+              : Effect.succeed(true),
+          deleteCheckpointRefs: (input) =>
+            Effect.sync(() => {
+              for (const ref of input.checkpointRefs) {
+                existing.delete(ref);
+                deleted.push({ cwd: input.cwd, ref });
+              }
+            }),
+        }),
+      ),
+    ),
+    Layer.provideMerge(NodeCrypto.layer),
+  );
+  return Effect.gen(function* () {
+    const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+    const result = yield* Effect.result(
+      checkpoints.restore({ targets, scopes: targets.map((target) => target.scope) }),
+    );
+    assert.strictEqual(result._tag, "Failure");
+    assert.deepEqual(deleted, [{ cwd: "/repo/second", ref: preRewindRefs.get("/repo/second")! }]);
+
+    // A retry starts from a half-restored folder; the kept snapshot is not taken again.
+    yield* Effect.result(
+      checkpoints.restore({ targets, scopes: targets.map((target) => target.scope) }),
+    );
+    assert.deepEqual(captured, ["/repo/first", "/repo/second", "/repo/second"]);
+  }).pipe(Effect.provide(layerTest));
+});
+
+it.effect("deletes only the refs that stale checkpoints wrote", () =>
+  Effect.gen(function* () {
+    const scope: OrchestrationV2CheckpointScope = {
+      id: CheckpointScopeId.make("checkpoint-scope:stale-refs"),
+      threadId: ThreadId.make("thread:stale-refs"),
+      runId: RunId.make("run:stale-refs:1"),
+      nodeId: NodeId.make("node:stale-refs:1"),
+      parentScopeId: null,
+      providerThreadId: ProviderThreadId.make("provider-thread:stale-refs"),
+      kind: "root_run",
+      ordinalWithinParent: 0,
+      advancesAppRunCount: true,
+      cwd: "/tmp",
+      createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
+    };
+    const checkpoint = (status: OrchestrationV2Checkpoint["status"]) => ({
+      id: CheckpointId.make(`checkpoint:stale-refs:${status}`),
+      threadId: scope.threadId,
+      scopeId: scope.id,
+      runId: scope.runId,
+      nodeId: scope.nodeId!,
+      parentCheckpointId: null,
+      ordinalWithinScope: 1,
+      appRunOrdinal: 1,
+      ref: CheckpointRef.make(`refs/t3/stale-refs/${status}`),
+      status,
+      files: [],
+      capturedAt: scope.createdAt,
+    });
+    const deleted: Array<ReadonlyArray<string>> = [];
+    const layerTest = CheckpointService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          layerNoTrackedFolders,
+          Layer.mock(CheckpointStore.CheckpointStore)({
+            deleteCheckpointRefs: ({ checkpointRefs }) =>
+              Effect.sync(() => void deleted.push(checkpointRefs)),
+          }),
+        ),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+    yield* Effect.gen(function* () {
+      const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+      yield* checkpoints.deleteStaleRefs({ scope, checkpoints: [checkpoint("missing")] });
+      yield* checkpoints.deleteStaleRefs({
+        scope,
+        checkpoints: [checkpoint("missing"), checkpoint("ready")],
+      });
+    }).pipe(Effect.provide(layerTest));
+    assert.deepEqual(deleted, [["refs/t3/stale-refs/ready"]]);
+  }),
 );
