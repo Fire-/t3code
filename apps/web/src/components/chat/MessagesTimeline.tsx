@@ -554,6 +554,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
 
+  // The reading hold (see releaseReadingHold) is declared above onToggleTurnFold, which reads it.
+  // React Compiler silently leaves a closure unmemoized when it reads state declared further
+  // down, and a fold toggle that changes on every render upsets the timeline's end anchoring.
+  const [readingHold, setReadingHold] = useState<{
+    identity: string;
+    runIds: ReadonlySet<RunId>;
+  } | null>(null);
   const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
@@ -607,10 +614,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // A turn that completes while the reader is scrolled away from the end stays open, so the
   // work they are reading does not fold away under them. Returning to the end, folding it by
   // hand, or the next turn starting ends the hold.
-  const [readingHold, setReadingHold] = useState<{
-    identity: string;
-    runIds: ReadonlySet<RunId>;
-  } | null>(null);
   const releaseReadingHold = () => {
     if (readingHold === null) return;
     setReadingHold(null);
