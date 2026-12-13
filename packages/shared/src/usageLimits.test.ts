@@ -1099,6 +1099,102 @@ describe("/usage-limits", () => {
     });
   });
 
+  it("routes a Droid model with a hub endpoint to the accounts that hub serves", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      models: [
+        {
+          slug: "custom:claude-opus-5-5-hub",
+          name: "Opus 5.5 (hub)",
+          isCustom: true,
+          capabilities: null,
+          endpoint: "http://127.0.0.1:8317",
+          routeModelId: "claude-opus-5-5",
+        },
+      ],
+    });
+    const hubSource = {
+      id: UsageLimitSourceId.make("hub"),
+      kind: "cliproxy",
+      label: "Hub",
+      origin: "http://127.0.0.1:8317",
+      checkedAt: "2026-09-03T11:00:00.000Z",
+      accounts: [
+        {
+          id: "a.json",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          models: ["claude-opus-5-5"],
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 10 }],
+          },
+        },
+        {
+          id: "b.json",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          models: ["claude-haiku-5-5"],
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 80 }],
+          },
+        },
+      ],
+    };
+    const report = collectProviderUsageLimits(
+      droidProvider.instanceId,
+      [droidProvider],
+      [hubSource] as never,
+      now,
+      "custom:claude-opus-5-5-hub",
+    );
+    expect(report?.accounts.map((entry) => entry.limits.windows[0]?.usedPercent)).toEqual([10]);
+  });
+
+  it("shows no report for a Droid custom model with no route, whatever Factory reports", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      usageLimits: limits,
+      models: [
+        {
+          slug: "custom:unrouted",
+          name: "Unrouted",
+          isCustom: true,
+          byok: true,
+          capabilities: null,
+        },
+      ],
+    });
+    expect(
+      collectProviderUsageLimits(
+        droidProvider.instanceId,
+        [droidProvider],
+        [],
+        now,
+        "custom:unrouted",
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps the Factory report for a Droid model Droid serves itself", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      usageLimits: limits,
+      models: [{ slug: "claude-opus-5-5", name: "Opus", isCustom: false, capabilities: null }],
+    });
+    expect(
+      collectProviderUsageLimits(
+        droidProvider.instanceId,
+        [droidProvider],
+        [],
+        now,
+        "claude-opus-5-5",
+      ),
+    ).not.toBeNull();
+  });
+
   it("keeps unidentified custom instances separate, filtering by driver", () => {
     const report = collectProviderUsageLimits(
       selected.instanceId,

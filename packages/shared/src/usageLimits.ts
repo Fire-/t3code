@@ -1001,12 +1001,31 @@ export function withUsageLimitsCommands(
   });
 }
 
+/** The hub a model is sent to, and the upstream id that hub routes it by, when its provider names one. */
+export function modelRoute(
+  provider: ServerProvider,
+  model: string | null,
+): { readonly endpoint: string; readonly routeModelId: string } | undefined {
+  const entry =
+    model === null ? undefined : provider.models.find((candidate) => candidate.slug === model);
+  if (entry?.endpoint === undefined) return undefined;
+  return { endpoint: entry.endpoint, routeModelId: entry.routeModelId ?? entry.slug };
+}
+
+/** A Droid custom model (BYOK) with no hub route. Its key is the user's, so Factory's limits never describe it. */
+export function isUnroutedCustomModel(provider: ServerProvider, model: string | null): boolean {
+  const entry =
+    model === null ? undefined : provider.models.find((candidate) => candidate.slug === model);
+  return entry?.byok === true && entry.endpoint === undefined;
+}
+
 /** The hubs an instance sends its requests through: those whose address is its endpoint. */
 export function instanceHubs(
   provider: ServerProvider,
   sources: UsageLimitSourceSnapshots,
+  model: string | null = null,
 ): UsageLimitSourceSnapshots {
-  const endpoint = provider.auth.endpoint;
+  const endpoint = modelRoute(provider, model)?.endpoint ?? provider.auth.endpoint;
   return endpoint === undefined ? [] : sources.filter((source) => source.origin === endpoint);
 }
 
@@ -1045,11 +1064,15 @@ export function collectProviderUsageLimits(
 ): UsageLimitsReport | null {
   const selected = providers.find((provider) => provider.instanceId === instanceId);
   if (!selected) return null;
+  if (isUnroutedCustomModel(selected, model)) return null;
   // Only an instance sent to a hub is known to reach the accounts that hub routes its model to.
-  const hubs = instanceHubs(selected, sources);
+  const route = modelRoute(selected, model);
+  const hubs = instanceHubs(selected, sources, model);
+  // A model whose endpoint is no hub, or is shared by several, has no limits this report can name.
+  if (route && hubs.length !== 1) return null;
   const routes =
     hubs.length > 0
-      ? hubRoutes(hubs, selected.driver, model)
+      ? hubRoutes(hubs, selected.driver, route?.routeModelId ?? model)
       : (account: UsageLimitSourceAccount) => account.driver === selected.driver;
   const shownHubs = hubs.length > 0 ? hubs : sources;
   const drivers = new Set(
