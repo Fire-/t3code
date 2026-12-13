@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import {
   compressImageForStash,
   compressImageToByteLimit,
+  imageOriginalToKeep,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
   MAX_STASH_IMAGE_DATA_URL_CHARS,
   prepareImageForAttachment,
 } from "./imageCompression";
 
-import type { SnapShotSource } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type SnapShotSource } from "@t3tools/contracts";
 import { hydrateImagesFromPersisted } from "../composerDraftStore";
 import { resizeSnapShotSource } from "./snapShotSource";
 
@@ -237,9 +238,30 @@ describe("HEIC attachment preparation", () => {
     expect(result.ok && result.file.size).toBe(4);
     expect(result.ok && result.file.lastModified).toBe(123);
     expect(result.ok && result.recompressed).toBe(true);
+    expect(result.ok && imageOriginalToKeep(original, result)).toEqual({
+      original,
+      tooLarge: false,
+    });
   });
 });
 
+describe("imageOriginalToKeep", () => {
+  it("keeps nothing when the composer uploads the picked bytes unchanged", () => {
+    expect(imageOriginalToKeep(makeFile(3), { recompressed: false })).toEqual({ tooLarge: false });
+  });
+
+  it("keeps the picked file beside a re-encoded copy up to the file cap", () => {
+    const shrunk = { recompressed: true };
+    const atCap = new File([new Uint8Array(PROVIDER_SEND_TURN_MAX_FILE_BYTES)], "big.png", {
+      type: "image/png",
+    });
+    const overCap = new File([new Uint8Array(PROVIDER_SEND_TURN_MAX_FILE_BYTES + 1)], "huge.png", {
+      type: "image/png",
+    });
+    expect(imageOriginalToKeep(atCap, shrunk)).toEqual({ original: atCap, tooLarge: false });
+    expect(imageOriginalToKeep(overCap, shrunk)).toEqual({ tooLarge: true });
+  });
+});
 describe("attachment max edge", () => {
   const u32 = (n: number) => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
   const u16 = (n: number) => [(n >>> 8) & 0xff, n & 0xff];

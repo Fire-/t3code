@@ -166,7 +166,7 @@ import {
   clipboardImageNotReady,
 } from "./composerAttachmentFiles";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
-import { prepareImageForAttachment } from "../../lib/imageCompression";
+import { imageOriginalToKeep, prepareImageForAttachment } from "../../lib/imageCompression";
 import {
   releaseAttachmentUpload,
   releaseDraftAttachment,
@@ -1697,7 +1697,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     await readComposerImageBytes(prepared.file);
     // The edited bytes replace the old ones under the same id, so its finished upload is stale.
     releaseAttachmentUpload(imageId);
-    if (!replaceComposerDraftImageFile(attachmentDraftTarget, imageId, prepared.file)) return null;
+    const { original } = imageOriginalToKeep(file, prepared);
+    if (!replaceComposerDraftImageFile(attachmentDraftTarget, imageId, prepared.file, original))
+      return null;
     const stored = getComposerDraft(attachmentDraftTarget)?.images.find(
       (image) => image.id === imageId,
     );

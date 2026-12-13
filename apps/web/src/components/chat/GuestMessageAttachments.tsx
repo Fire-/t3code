@@ -1,4 +1,4 @@
-import type { ChatAttachment } from "@t3tools/contracts";
+import { type ChatAttachment, isImageOriginalAttachment } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
@@ -31,7 +31,9 @@ export function GuestMessageAttachments(props: {
   const locale = useFormattingLocale();
   const { resolvedTheme } = useTheme();
   const images = props.attachments.filter(isImageAttachment);
-  const files = props.attachments.filter(isFileAttachment);
+  const files = props.attachments
+    .filter(isFileAttachment)
+    .filter((attachment) => !isImageOriginalAttachment(attachment));
   if (images.length === 0 && files.length === 0) return null;
   return (
     <div className="flex flex-col items-end gap-2">

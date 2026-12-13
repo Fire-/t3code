@@ -1823,6 +1823,48 @@ describe("MessagesTimeline attachments", () => {
     await vi.waitFor(() => expect(one!.isConnected).toBe(false));
   });
 
+  it("draws a shrunk image once and expands it as its kept original", async () => {
+    const still =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+    const animated =
+      "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
+    await using screen = await renderTimeline(
+      [
+        message("test", {
+          attachments: [
+            {
+              type: "image",
+              id: "still",
+              name: "clip.webp",
+              mimeType: "image/png",
+              sizeBytes: 70,
+              previewUrl: still,
+            },
+            {
+              type: "file",
+              id: "clip-original",
+              name: "clip.gif",
+              mimeType: "image/gif",
+              sizeBytes: 43,
+              originalOf: "still",
+              previewUrl: animated,
+            },
+          ],
+        }),
+      ],
+      { onImageExpand },
+    );
+    await vi.waitFor(() => expect(screen.buttons(/^Preview /)).toHaveLength(1));
+    expect(screen.container.querySelector(`img[src="${animated}"]`)).toBeNull();
+    expect(screen.text()).not.toContain("clip.gif");
+    await click(screen.button("Preview clip.webp"));
+    expect(onImageExpand).toHaveBeenCalledExactlyOnceWith({
+      index: 0,
+      images: [{ src: animated, name: "clip.gif", mimeType: "image/gif" }],
+    });
+  });
+
   it("opens a viewed image as a gallery of the images beside it", async () => {
     stubbedAsset.url =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";

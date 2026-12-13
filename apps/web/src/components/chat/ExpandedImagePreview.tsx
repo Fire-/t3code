@@ -1,7 +1,13 @@
-import type { SnapShotSource } from "@t3tools/contracts";
+import { imageOriginalOf, type SnapShotSource } from "@t3tools/contracts";
 
 import type { ComposerFileAttachment } from "../../composerDraftStore";
-import { type ChatFileAttachment, type ChatImageAttachment, isVideoAttachment } from "../../types";
+import {
+  type ChatAttachment,
+  type ChatFileAttachment,
+  type ChatImageAttachment,
+  isImageAttachment,
+  isVideoAttachment,
+} from "../../types";
 import type {
   AssetCreateUrlResult,
   AssetResource,
@@ -241,4 +247,38 @@ export function buildExpandedImagePreview(
     })),
     index: selectedIndex,
   };
+}
+
+/**
+ * Swaps each shrunk image for its kept original, so the expanded view animates a GIF and shows a
+ * tall screenshot at full size. An original without a URL yet, or in a format the timeline does
+ * not draw (HEIC), leaves the shrunk copy in place.
+ */
+export function expandImagesAsOriginals<
+  T extends {
+    readonly id: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly previewUrl?: string;
+  },
+>(
+  images: ReadonlyArray<T>,
+  attachments: ReadonlyArray<ChatAttachment>,
+  previewUrlFor: (attachment: ChatImageAttachment) => string | undefined = (attachment) =>
+    attachment.previewUrl,
+): ReadonlyArray<T> {
+  const originals = new Map<string, { previewUrl: string; name: string; mimeType: string }>();
+  for (const attachment of attachments) {
+    const imageId = imageOriginalOf(attachment);
+    if (imageId === undefined || !isImageAttachment(attachment)) continue;
+    const previewUrl = previewUrlFor(attachment);
+    if (previewUrl) {
+      originals.set(imageId, { previewUrl, name: attachment.name, mimeType: attachment.mimeType });
+    }
+  }
+  if (originals.size === 0) return images;
+  return images.map((image) => {
+    const original = originals.get(image.id);
+    return original ? { ...image, ...original } : image;
+  });
 }

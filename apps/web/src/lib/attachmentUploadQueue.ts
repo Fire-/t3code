@@ -207,6 +207,55 @@ const failUpload = (job: UploadJob, reasonMessage: string | Msg, attachmentId?: 
     }),
   ).pipe(Effect.andThen(Effect.fail(attachmentUploadError(new Error(m(reasonMessage))))));
 
+/** A kept original is optional: if it cannot upload, the shrunk image still sends alone. */
+const uploadOriginal = Effect.fn("WebAttachmentUploads.uploadOriginal")(function* (
+  job: UploadJob,
+  original: File,
+) {
+  const mimeType = (original.type || "application/octet-stream").toLowerCase();
+  const result = yield* runAttachmentUploadCycle({
+    registry: appAtomRegistry,
+    createUploadUrl: attachmentEnvironment.createUploadUrl,
+    remove: attachmentEnvironment.remove,
+    environmentId: job.environmentId,
+    upload: {
+      type: "file" as const,
+      name: original.name || job.image.name,
+      mimeType,
+      sizeBytes: original.size,
+    },
+    resolveUploadUrl: (relativeUrl) => {
+      const connection = readPreparedConnection(job.environmentId);
+      return connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
+    },
+    transport: (url) =>
+      Effect.tryPromise({
+        try: (signal) =>
+          uploadBytes({
+            url,
+            file: original,
+            mimeType,
+            signal,
+            onTransportFailure: () => {},
+            onProgress: () => {},
+          }),
+        catch: attachmentUploadError,
+      }),
+  });
+  if (result.status === "uploaded") return result.attachmentId;
+  if (result.attachmentId) deletePendingUpload(job.environmentId, result.attachmentId);
+  yield* Effect.logWarning("Kept image original did not upload; sending the shrunk copy alone", {
+    step: result.step,
+  });
+  return undefined;
+});
+
+function deleteReadyUpload(upload: ReadyAttachmentUpload): void {
+  deletePendingUpload(upload.environmentId, upload.attachmentId);
+  if (upload.originalAttachmentId) {
+    deletePendingUpload(upload.environmentId, upload.originalAttachmentId);
+  }
+}
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
   if (!canOperate(job.environmentId)) {
@@ -315,15 +364,22 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
       }),
   });
   if (result.status === "uploaded") {
+    const originalAttachmentId =
+      job.image.type === "image" && job.image.original
+        ? yield* uploadOriginal(job, job.image.original).pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => deletePendingUpload(job.environmentId, result.attachmentId)),
+            ),
+          )
+        : undefined;
     setUploadState(job.image.id, {
       status: "ready",
       environmentId: job.environmentId,
       attachmentId: result.attachmentId,
+      ...(originalAttachmentId ? { originalAttachmentId } : {}),
     });
     stampDraftFileUpload(job, result.attachmentId);
-    if (job.previous) {
-      deletePendingUpload(job.previous.environmentId, job.previous.attachmentId);
-    }
+    if (job.previous) deleteReadyUpload(job.previous);
     return result.attachmentId;
   }
   return yield* failUpload(
@@ -499,14 +555,12 @@ export function releaseAttachmentUpload(imageId: string): void {
   const upload = readAttachmentUpload(imageId);
   cancelAttachmentUpload(imageId);
   if (upload?.status === "ready") {
-    deletePendingUpload(upload.environmentId, upload.attachmentId);
+    deleteReadyUpload(upload);
   } else if (upload) {
     if (upload.status === "failed" && upload.attachmentId) {
       deletePendingUpload(upload.environmentId, upload.attachmentId);
     }
-    if (upload.previous) {
-      deletePendingUpload(upload.previous.environmentId, upload.previous.attachmentId);
-    }
+    if (upload.previous) deleteReadyUpload(upload.previous);
   }
   clearUploadState(imageId);
 }
@@ -616,7 +670,21 @@ export async function refreshExpiredAttachmentUploads(input: {
       }).catch((error: unknown): PersistedAttachmentVerification => ({ status: "failed", error }));
       // The user may have removed or replaced the attachment while verification was in flight.
       if (readAttachmentUpload(image.id) !== upload) return;
-      if (verification.status === "verified") return;
+      if (verification.status === "verified") {
+        if (!upload.originalAttachmentId) return;
+        const original = await verifyStashedAttachmentUpload({
+          environmentId: input.environmentId,
+          attachmentId: upload.originalAttachmentId,
+        }).catch((error: unknown): PersistedAttachmentVerification => ({
+          status: "failed",
+          error,
+        }));
+        if (original.status === "verified" || readAttachmentUpload(image.id) !== upload) return;
+        // The image still sends; only its expired original is dropped.
+        const { originalAttachmentId: _expired, ...withoutOriginal } = upload;
+        setUploadState(image.id, withoutOriginal);
+        return;
+      }
       if (verification.status === "missing" && image.file) {
         clearUploadState(image.id);
         startAttachmentUpload({
@@ -664,6 +732,35 @@ export function getUploadedAttachments(input: {
   return attachments;
 }
 
+/** Each shrunk image's uploaded original, linked to it, within `room` more attachments. */
+export function getUploadedOriginals(input: {
+  readonly environmentId: EnvironmentId;
+  readonly images: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+  readonly room: number;
+}): ChatAttachment[] {
+  const originals: ChatAttachment[] = [];
+  for (const image of input.images) {
+    if (originals.length >= input.room) break;
+    if (image.type !== "image" || !image.original) continue;
+    const upload = readAttachmentUpload(image.id);
+    if (
+      upload?.status !== "ready" ||
+      upload.environmentId !== input.environmentId ||
+      !upload.originalAttachmentId
+    ) {
+      continue;
+    }
+    originals.push({
+      type: "file",
+      id: upload.originalAttachmentId,
+      name: image.original.name || image.name,
+      mimeType: (image.original.type || "application/octet-stream").toLowerCase(),
+      sizeBytes: image.original.size,
+      originalOf: upload.attachmentId,
+    });
+  }
+  return originals;
+}
 /** In-memory queue releases miss uploads after reload; every draft discard must use this path. */
 export function releaseDraftAttachment(
   attachment: ComposerImageAttachment | ComposerFileAttachment,

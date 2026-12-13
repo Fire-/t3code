@@ -1,3 +1,4 @@
+import { isImageOriginalAttachment } from "@t3tools/contracts";
 import { imageMimeType } from "@t3tools/shared/image";
 import type {
   ChatFileAttachment as ContractChatFileAttachment,
@@ -66,6 +67,13 @@ export function isImageAttachment(attachment: ChatAttachment): attachment is Cha
 export function isFileAttachment(attachment: ChatAttachment): attachment is ChatFileAttachment {
   // Keep disjoint from isImageAttachment so independently filtered sets do not render legacy images twice.
   return attachment.type === "file" && !isImageAttachment(attachment);
+}
+
+/** Images a message draws. A shrunk image's kept original opens when its copy is expanded. */
+export function isShownImageAttachment(
+  attachment: ChatAttachment,
+): attachment is ChatImageAttachment {
+  return isImageAttachment(attachment) && !isImageOriginalAttachment(attachment);
 }
 
 export function isVideoAttachment(attachment: ChatFileAttachment): boolean {

@@ -48,7 +48,12 @@ import { threadEnvironment } from "../../state/threads";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
 import { useEnvironment } from "../../state/environments";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { isImageAttachment, type ChatImageAttachment, type ChatMessage } from "../../types";
+import {
+  isImageAttachment,
+  isShownImageAttachment,
+  type ChatImageAttachment,
+  type ChatMessage,
+} from "../../types";
 import { cn } from "~/lib/utils";
 import { markdownProseDirection } from "~/textDirection";
 import { trimMessageText } from "@t3tools/shared/model";
@@ -63,7 +68,11 @@ import { AssistantCitationChip } from "./AssistantCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
-import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
+import {
+  buildExpandedImagePreview,
+  expandImagesAsOriginals,
+  type ExpandedImagePreview,
+} from "./ExpandedImagePreview";
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
@@ -159,42 +168,54 @@ export function QueuedRunsControl({
     (message) => message.inputIntent === "queued_turn" && !acknowledgedMessageIds.has(message.id),
   );
   const items = [
-    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => ({
-      key: run.id,
-      message,
-      runId: run.id,
-      messageId: run.userMessageId,
-      startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
-      stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
-      serverIndex,
-      text,
-      // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
-      editable: context?.guest === undefined,
-      attachments,
-      thumbnails: attachments.filter(isImageAttachment).map<ChatImageAttachment>((attachment) => {
-        const previewUrl = queuedImageUrlById.get(attachment.id);
-        return {
-          ...attachment,
-          type: "image",
-          ...(previewUrl ? { previewUrl } : {}),
-        };
-      }),
-      pending: false,
-    })),
-    ...optimisticQueued.map((message) => ({
-      key: message.id,
-      message: undefined,
-      runId: null,
-      messageId: null,
-      startsOwnTurn: false,
-      stopBlocksPromotion: false,
-      serverIndex: null,
-      text: message.text,
-      editable: true,
-      attachments: [] as ReadonlyArray<ContractChatAttachment>,
-      thumbnails: (message.attachments ?? []).filter(isImageAttachment),
-      pending: true,
-    })),
+    ...queued.map(({ run, text, attachments, context, message }, serverIndex) => {
+      const thumbnails = attachments
+        .filter(isShownImageAttachment)
+        .map<ChatImageAttachment>((attachment) => {
+          const previewUrl = queuedImageUrlById.get(attachment.id);
+          return {
+            ...attachment,
+            type: "image",
+            ...(previewUrl ? { previewUrl } : {}),
+          };
+        });
+      return {
+        key: run.id,
+        message,
+        runId: run.id,
+        messageId: run.userMessageId,
+        startsOwnTurn: queued[serverIndex]!.startsOwnTurn,
+        stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+        serverIndex,
+        text,
+        // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
+        editable: context?.guest === undefined,
+        attachments,
+        thumbnails,
+        expandedImages: expandImagesAsOriginals(thumbnails, attachments, (attachment) =>
+          queuedImageUrlById.get(attachment.id),
+        ),
+        pending: false,
+      };
+    }),
+    ...optimisticQueued.map((message) => {
+      const thumbnails = (message.attachments ?? []).filter(isShownImageAttachment);
+      return {
+        key: message.id,
+        message: undefined,
+        runId: null,
+        messageId: null,
+        startsOwnTurn: false,
+        stopBlocksPromotion: false,
+        serverIndex: null,
+        text: message.text,
+        editable: true,
+        attachments: [] as ReadonlyArray<ContractChatAttachment>,
+        thumbnails,
+        expandedImages: expandImagesAsOriginals(thumbnails, message.attachments ?? []),
+        pending: true,
+      };
+    }),
   ];
 
   const sendQueuedMessage = async (queuedRunId: RunId) => {
@@ -351,6 +372,7 @@ export function QueuedRunsControl({
                 message={item.message}
                 previewText={previewText}
                 thumbnails={item.thumbnails}
+                expandedImages={item.expandedImages}
                 isEditing={isEditing}
                 timestampFormat={props.timestampFormat}
                 onOpenThread={props.onOpenThread}
@@ -583,6 +605,8 @@ function QueuedMessage(props: {
   readonly message: QueuedRunMessage | undefined;
   readonly previewText: string;
   readonly thumbnails: ReadonlyArray<ChatImageAttachment>;
+  /** The thumbnails as the expanded view shows them: kept originals in place of shrunk copies. */
+  readonly expandedImages: ReadonlyArray<ChatImageAttachment>;
   readonly isEditing: boolean;
   readonly timestampFormat: TimestampFormat;
   readonly onOpenThread: (threadId: ThreadId, environmentId?: EnvironmentId) => void;
@@ -680,7 +704,7 @@ function QueuedMessage(props: {
                     className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
                     onPointerDown={(event) => event.preventDefault()}
                     onClick={() => {
-                      const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
+                      const preview = buildExpandedImagePreview(props.expandedImages, thumbnail.id);
                       if (preview) props.onImageExpand(preview);
                     }}
                   >

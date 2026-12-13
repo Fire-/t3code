@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   type ChatImageAttachment,
+  isImageOriginalAttachment,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type SnapShotAccessibility,
@@ -157,6 +158,18 @@ export function isProviderNativeImageAttachment(attachment: ChatAttachment): boo
   );
 }
 
+function shrunkImageNote(
+  attachment: ChatAttachment,
+  attachments: ReadonlyArray<ChatAttachment>,
+  path: string | null,
+): string | undefined {
+  if (path === null || !isImageOriginalAttachment(attachment)) return undefined;
+  const originalOf = (attachment as { readonly originalOf?: string }).originalOf;
+  const image = attachments.find((candidate) => candidate.id === originalOf);
+  if (!image) return undefined;
+  return `[Image "${image.name}" was shrunk before it was sent; the file above is its full-size original. Crop or split the original to read fine detail.]`;
+}
+
 export const providerMessageTextWithAttachmentPaths = Effect.fn(
   "providerMessageTextWithAttachmentPaths",
 )(function* (input: {
@@ -179,7 +192,9 @@ export const providerMessageTextWithAttachmentPaths = Effect.fn(
       path === null
         ? `[Attached ${attachment.type} "${attachment.name}" is unavailable: could not resolve a saved path for attachment '${attachment.id}'.]`
         : `[Attached ${attachment.type} "${attachment.name}" is saved at: ${path}${extracted ? ` (text extracted to: ${extracted})` : ""}]`;
-    text = text ? `${text}\n\n${context}` : context;
+    const shrunk = shrunkImageNote(attachment, input.attachments, path);
+    const entry = shrunk ? `${context}\n${shrunk}` : context;
+    text = text ? `${text}\n\n${entry}` : entry;
   }
 
   const truncationNotice =
