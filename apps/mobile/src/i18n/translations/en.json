@@ -13384,7 +13384,14 @@
   "3399ff8d8652ca56": "Threads stay in their current lists.",
   "4ae50f4e814f3569": "Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Long press a thread to add it to a group, or a group's heading to rename or ungroup it.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -13964,5 +13971,7 @@
   "0c4be7438a3bdded": "Features here can change or go away in any update.",
   "7d2f836f6eff012a": "Things can break",
   "a5c40a364c408a84": "Some act on your threads and machines, so expect rough edges.",
-  "d0a912f64f4ba86f": "You stay in control"
+  "d0a912f64f4ba86f": "You stay in control",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top"
 }

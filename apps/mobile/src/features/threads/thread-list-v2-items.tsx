@@ -41,6 +41,7 @@ import {
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { canSnooze, type SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
+import { isLeadingPinTierKey } from "@t3tools/client-runtime/state/thread-sort";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -1365,6 +1366,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
+  readonly onToggleTopPinThread: (thread: EnvironmentThreadShell) => void;
   readonly onSetThreadAutoSettle: (thread: EnvironmentThreadShell, enabled: boolean) => void;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
@@ -1387,6 +1389,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   ) => void;
   readonly canMoveUp?: boolean;
   readonly canMoveDown?: boolean;
+  readonly pinTierDivider?: boolean;
   readonly onSwipeableWillOpen: (methods: SwipeableMethods) => void;
   readonly onSwipeableClose: (methods: SwipeableMethods) => void;
   readonly activationKey?: string;
@@ -1417,6 +1420,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onArchiveThread,
     onPinThread,
     onUnpinThread,
+    onToggleTopPinThread,
     onSetThreadAutoSettle,
     onMoveThread,
     onStartMultiSelect,
@@ -1617,6 +1621,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleUnsettle = useCallback(() => onUnsettleThread(thread), [onUnsettleThread, thread]);
   const handlePin = useCallback(() => onPinThread(thread), [onPinThread, thread]);
   const handleUnpin = useCallback(() => onUnpinThread(thread), [onUnpinThread, thread]);
+  const handleToggleTopPin = useCallback(
+    () => onToggleTopPinThread(thread),
+    [onToggleTopPinThread, thread],
+  );
   const handleSetAutoSettle = useCallback(
     (enabled: boolean) => onSetThreadAutoSettle(thread, enabled),
     [onSetThreadAutoSettle, thread],
@@ -1698,9 +1706,22 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                   image: "pin.slash",
                 }
               : { id: "pin", title: gt({ context: "verb, thread action" })`Pin`, image: "pin" },
+            ...(thread.pinnedAt != null
+              ? [
+                  {
+                    id: "pin-top",
+                    title: isLeadingPinTierKey(thread.pinOrderKey)
+                      ? gt`Remove from top`
+                      : gt`Keep at top`,
+                    image: isLeadingPinTierKey(thread.pinOrderKey)
+                      ? "arrow.down.to.line"
+                      : "arrow.up.to.line",
+                  } satisfies MenuAction,
+                ]
+              : []),
           ]
         : [],
-    [gt, props.pinningSupported, thread.pinnedAt],
+    [gt, props.pinningSupported, thread.pinnedAt, thread.pinOrderKey],
   );
   const autoSettleMenuItems = useMemo<MenuAction[]>(
     () =>
@@ -1974,6 +1995,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
+      if (nativeEvent.event === "pin-top") handleToggleTopPin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
       if (nativeEvent.event === "auto-settle:disabled") handleSetAutoSettle(false);
       if (nativeEvent.event === "arrange") appAtomRegistry.set(threadArrangementOpenAtom, true);
@@ -2056,6 +2078,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleMoveDown,
       handleMoveUp,
       handlePin,
+      handleToggleTopPin,
       handleSettle,
       handleSnooze,
       handleSetAutoSettle,
@@ -2613,6 +2636,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   return (
     <View collapsable={false}>
+      {props.pinTierDivider ? <View className="mx-4 my-1 h-px bg-border-subtle" /> : null}
       {customSnoozeOpen && (
         <CustomSnoozeSheet onClose={() => setCustomSnoozeOpen(false)} onSnooze={handleSnooze} />
       )}

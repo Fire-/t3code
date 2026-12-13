@@ -13597,7 +13597,14 @@
   "3399ff8d8652ca56": "As threads continuam nas listas atuais.",
   "4ae50f4e814f3569": "Mantém threads relacionadas de uma máquina juntas na lista de threads, com threads de outros projetos e máquinas. Os agentes dela podem ler e alterar grupos. Ative em cada máquina. Toque e segure uma thread para adicioná-la a um grupo, ou o título de um grupo para renomeá-lo ou desagrupá-lo.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " thread"], "other": [["shown"], " threads"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " thread"],
+        "other": [["shown"], " threads"]
+      }
+    ]
   ],
   "079c938b15263152": [
     [
@@ -14177,5 +14184,7 @@
   "0c4be7438a3bdded": "Estes recursos podem mudar ou sumir em qualquer atualização.",
   "7d2f836f6eff012a": "Algo pode quebrar",
   "a5c40a364c408a84": "Alguns agem sobre suas threads e máquinas, então espere algumas arestas.",
-  "d0a912f64f4ba86f": "Você está no controle"
+  "d0a912f64f4ba86f": "Você está no controle",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top"
 }
