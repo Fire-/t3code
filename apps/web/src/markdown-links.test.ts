@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
 
+// regression: a drive path from another machine must not resolve under a posix cwd
+it("leaves a windows absolute code span unlinked when the cwd is not windows", () => {
+  expect(
+    resolveInlineCodeFileLinkMeta(
+      String.raw`C:\Users\us\code\dv-flow-test\rivals\compare`,
+      "/Users/fire/code/scratch",
+    ),
+  ).toBeNull();
+});
+
 import {
   isLocalEditorFileHref,
   resolveInlineCodeFileLinkMeta,
