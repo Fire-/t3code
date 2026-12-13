@@ -910,16 +910,22 @@ describe("DroidAdapterV2", () => {
           mimeType: "text/plain",
           sizeBytes: 5,
         } satisfies ChatAttachment;
-        yield* fs.writeFile(
-          path.join(host.paths.attachmentsDir, "image-1"),
-          new Uint8Array([1, 2, 3]),
-        );
+        const pictureFile = {
+          type: "file",
+          id: "picture-file-1",
+          name: "full.png",
+          mimeType: "image/png",
+          sizeBytes: 3,
+        } satisfies ChatAttachment;
+        for (const id of ["image-1", "picture-file-1"]) {
+          yield* fs.writeFile(path.join(host.paths.attachmentsDir, id), new Uint8Array([1, 2, 3]));
+        }
         const fake = yield* makeFakeDroid();
         const opened = yield* openRuntime(fake);
         const thread = yield* ensure(opened);
         yield* startTurn(opened.runtime, thread, {
           text: "Look",
-          attachments: [image, note],
+          attachments: [image, note, pictureFile],
         });
         const params = requestsOf(fake, "droid.add_user_message")[0]?.params ?? {};
         assert.deepStrictEqual(params["images"], [
@@ -931,6 +937,7 @@ describe("DroidAdapterV2", () => {
             "Look",
             `[Attached image "shot.png" is saved at: ${path.join(host.paths.attachmentsDir, "image-1")}]`,
             `[Attached file "note.txt" is saved at: ${path.join(host.paths.attachmentsDir, "note-1")}]`,
+            `[Attached file "full.png" is saved at: ${path.join(host.paths.attachmentsDir, "picture-file-1")}]`,
           ].join("\n\n"),
         );
       }).pipe(Effect.scoped, Effect.provide(layerTest)),

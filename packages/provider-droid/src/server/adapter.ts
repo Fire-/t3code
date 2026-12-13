@@ -2352,7 +2352,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
           if (path === null) continue;
-          if (!attachment.mimeType.startsWith("image/")) continue;
+          // A file holding an image, such as the full-size original kept beside a browser-shrunk copy, goes by path only.
+          if (attachment.type !== "image") continue;
           if (DROID_INLINE_IMAGE_TYPES.has(attachment.mimeType.toLowerCase())) {
             const bytes = yield* fileSystem.readFile(path);
             images.push({
