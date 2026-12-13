@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
@@ -612,6 +613,8 @@ const droidSystemPrompt = (hasT3Mcp: boolean, identity: string) =>
 const loadedIdentity = (result: unknown) =>
   identityBlockIn(field(field(field(result, "settings"), "systemPrompt"), "append"));
 
+const DROID_INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif"]);
+
 const cancelReply = (kind: PendingDroidRequestKind): unknown =>
   kind.type === "permission"
     ? { selectedOption: kind.request.cancelOptionId }
@@ -629,6 +632,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const authSignal = yield* DroidAuthSignal;
   const hostEnvironment = yield* HostProcess.Environment;
+  const platform = yield* HostProcess.Platform;
   const processEnvironment = definedDroidEnvironment(options.environment);
   // Droid keeps its sessions under the home of the environment it runs in.
   const droidHome =
@@ -2284,11 +2288,54 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         );
       }, permit.withPermits(1));
 
+      /**
+       * Droid 1.33 decodes every inline image as PNG, JPEG, or GIF before anything else, so any other
+       * type fails the whole turn. macOS converts it with the built-in `sips`.
+       */
+      const convertImageToPng = Effect.fnUntraced(
+        function* (source: string) {
+          if (platform !== "darwin") {
+            return yield* protocolError("Converting an image needs macOS sips");
+          }
+          const directory = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: "t3-droid-image-",
+          });
+          const target = pathService.join(directory, "image.png");
+          const child = yield* spawner.spawn(
+            ChildProcess.make("/usr/bin/sips", ["-s", "format", "png", source, "--out", target], {
+              stdin: "ignore",
+            }),
+          );
+          const [, stderr, exitCode] = yield* Effect.all(
+            [
+              Stream.runDrain(child.stdout),
+              child.stderr.pipe(
+                Stream.decodeText(),
+                Stream.runFold(
+                  () => "",
+                  (text, chunk) => text + chunk,
+                ),
+              ),
+              child.exitCode,
+            ],
+            { concurrency: "unbounded" },
+          );
+          if (exitCode !== 0) {
+            return yield* protocolError(`sips exited with ${exitCode}: ${stderr.trim()}`);
+          }
+          return yield* fileSystem.readFile(target);
+        },
+        Effect.scoped,
+        // Outside the scope: a timeout interrupts it, which kills a hung sips and removes the directory.
+        Effect.timeout("30 seconds"),
+      );
+
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
       ) {
         const images: Array<{ type: "base64"; data: string; mediaType: string }> = [];
+        const notes: Array<string> = [];
         const message = yield* providerMessageTextWithAttachmentPaths({
           text,
           attachments,
@@ -2298,16 +2345,37 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
           if (path === null) continue;
-          if (attachment.mimeType.startsWith("image/")) {
+          if (!attachment.mimeType.startsWith("image/")) continue;
+          if (DROID_INLINE_IMAGE_TYPES.has(attachment.mimeType.toLowerCase())) {
             const bytes = yield* fileSystem.readFile(path);
             images.push({
               type: "base64",
               data: Buffer.from(bytes).toString("base64"),
               mediaType: attachment.mimeType,
             });
+            continue;
+          }
+          const png = yield* convertImageToPng(path).pipe(
+            Effect.asSome,
+            Effect.catch((error) =>
+              logWarning(
+                `Droid could not convert image "${attachment.name}" (${attachment.mimeType}) to PNG; sending its path only: ${describeFailure(error)}`,
+              ).pipe(Effect.as(Option.none<Uint8Array>())),
+            ),
+          );
+          if (Option.isSome(png)) {
+            images.push({
+              type: "base64",
+              data: Buffer.from(png.value).toString("base64"),
+              mediaType: "image/png",
+            });
+          } else {
+            notes.push(
+              `[Image "${attachment.name}" could not be attached inline; read it from its saved path above.]`,
+            );
           }
         }
-        return { text: message, images };
+        return { text: [message, ...notes].join("\n\n"), images };
       });
 
       /**

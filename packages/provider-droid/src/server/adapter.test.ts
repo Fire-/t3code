@@ -935,6 +935,83 @@ describe("DroidAdapterV2", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
+
+    const sipsThroughHost = (fake: {
+      readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+    }) =>
+      Effect.map(ChildProcessSpawner.ChildProcessSpawner, (real) =>
+        ChildProcessSpawner.make((command) =>
+          ChildProcess.isStandardCommand(command) && command.command === "/usr/bin/sips"
+            ? real.spawn(command)
+            : fake.spawner.spawn(command),
+        ),
+      );
+    const webpAttachment = {
+      type: "image",
+      id: "image-webp",
+      name: "still.webp",
+      mimeType: "image/webp",
+      sizeBytes: 52,
+    } satisfies ChatAttachment;
+
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- the skip is decided before any Effect runs
+    it.effect.skipIf(process.platform !== "darwin")(
+      "a WebP image travels as PNG, since Droid cannot decode WebP",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const host = yield* ProviderHost.ProviderHost;
+          const saved = path.join(host.paths.attachmentsDir, "image-webp");
+          yield* fs.writeFile(
+            saved,
+            Buffer.from(
+              "UklGRiwAAABXRUJQVlA4TB8AAAAvAUAAAB8gEEjeHzqN+RcQFPwf3fxHZA/gBgwR/Q8BAA==",
+              "base64",
+            ),
+          );
+          const fake = yield* makeFakeDroid();
+          const opened = yield* openRuntime(fake, { spawner: yield* sipsThroughHost(fake) });
+          const thread = yield* ensure(opened);
+          yield* startTurn(opened.runtime, thread, { text: "Look", attachments: [webpAttachment] });
+          const params = requestsOf(fake, "droid.add_user_message")[0]?.params ?? {};
+          const images = params["images"] as ReadonlyArray<Record<string, string>>;
+          assert.strictEqual(images.length, 1);
+          assert.strictEqual(images[0]?.["mediaType"], "image/png");
+          assert.deepStrictEqual(
+            [...Buffer.from(images[0]?.["data"] ?? "", "base64").subarray(0, 4)],
+            [0x89, 0x50, 0x4e, 0x47],
+          );
+          assert.include(String(params["text"]), saved);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("an image that cannot be converted goes by its path only, and the turn runs", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const host = yield* ProviderHost.ProviderHost;
+        const saved = path.join(host.paths.attachmentsDir, "image-webp");
+        yield* fs.writeFile(
+          saved,
+          new TextEncoder().encode("RIFF\u0004\u0000\u0000\u0000WEBPjunk"),
+        );
+        const fake = yield* makeFakeDroid();
+        const opened = yield* openRuntime(fake, { spawner: yield* sipsThroughHost(fake) });
+        const thread = yield* ensure(opened);
+        yield* startTurn(opened.runtime, thread, { text: "Look", attachments: [webpAttachment] });
+        const params = requestsOf(fake, "droid.add_user_message")[0]?.params ?? {};
+        assert.deepStrictEqual(params["images"] ?? [], []);
+        assert.strictEqual(
+          params["text"],
+          [
+            "Look",
+            `[Attached image "still.webp" is saved at: ${saved}]`,
+            '[Image "still.webp" could not be attached inline; read it from its saved path above.]',
+          ].join("\n\n"),
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
   });
 
   describe("autonomy", () => {
