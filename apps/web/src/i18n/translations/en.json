@@ -23136,5 +23136,29 @@
   "f706aecb14cff5d5": ["Input: ", ["tokens"], ", ", ["cached"], " cached"],
   "4dfea773d58f15a8": ["Input: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Output: ", ["tokens"]],
-  "eaf3beb8101eccd9": "None selected"
+  "eaf3beb8101eccd9": "None selected",
+  "20e2ef8d673ebd69": [["error"], " Use edit on your message to try it again."],
+  "46dcf9e8205f9d0d": "The provider rejected the message.",
+  "a109938285ba810c": [["error"], " It could not go back to the composer: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Your message went back to the composer.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Your message and ", ["count"], " queued message went back to the composer."],
+        "other": ["Your message and ", ["count"], " queued messages went back to the composer."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " queued message could not be removed and is still queued."],
+        "other": [["count"], " queued messages could not be removed and are still queued."]
+      }
+    ]
+  ]
 }

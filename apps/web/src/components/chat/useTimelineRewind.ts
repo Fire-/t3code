@@ -1,4 +1,5 @@
-import { msg } from "gt-react";
+import { DateTime } from "effect";
+import { msg, part, plural } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import type { EnvironmentThreadShell, ThreadStructure } from "@t3tools/client-runtime/state/shell";
@@ -36,6 +37,8 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { rewindToMessage } from "./chatViewSend";
 import { makeThreadErrorSetter } from "../ChatView.logic";
+import { toastManager } from "../ui/toast";
+import { takeQueuedRuns, type FailedSendRestoreDecision } from "./failedSendRestore.logic";
 interface TimelineRewindInput {
   readonly environmentId: EnvironmentId;
   readonly routeThreadRef: ScopedThreadRef;
@@ -88,6 +91,9 @@ export function useTimelineRewind(input: TimelineRewindInput) {
   });
 
   const revertThreadCheckpoint = useOrchestrationCommand(threadEnvironment.revertCheckpoint, {
+    reportFailure: false,
+  });
+  const cancelQueuedRun = useAtomCommand(threadEnvironment.cancelQueuedRun, {
     reportFailure: false,
   });
   const forkThreadFromRun = useAtomCommand(threadEnvironment.forkFromRun, {
@@ -235,7 +241,147 @@ export function useTimelineRewind(input: TimelineRewindInput) {
     void onRevertToTurnCountStable(targetTurnCount, messageId);
   };
   const onRevertTimelineTurnStable = useStableCallback(onRevertTimelineTurn);
+  const showFailedSendSkipped = (decision: FailedSendRestoreDecision) =>
+    toastManager.add({
+      type: "error",
+      title: m(msg("Message not sent")),
+      description: m(
+        msg`${{ error: decision.error ?? m(msg("The provider rejected the message.")) }} Use edit on your message to try it again.`,
+      ),
+    });
+  /**
+   * Puts a message the provider rejected back in the composer, ahead of the current draft, with
+   * the held queue behind it. The rewind goes first: until it succeeds nothing else changes, so
+   * a failed rewind leaves the draft and the queue as they were. Queued runs are cancelled only
+   * after that, one at a time, and a message enters the draft only once its run left the queue.
+   */
+  const restoreFailedSend = async (decision: FailedSendRestoreDecision) => {
+    const providerError = decision.error ?? m(msg("The provider rejected the message."));
+    const showSkipped = () => showFailedSendSkipped(decision);
+    if (decision.kind === "skip" || !activeThread) {
+      showSkipped();
+      return;
+    }
+    const projection = serverProjection;
+    const findMessage = (messageId: MessageId): ChatMessage | undefined => {
+      const shown = timelineMessages.find((message) => message.id === messageId);
+      if (shown) return shown;
+      const stored = projection?.messages.find((message) => message.id === messageId);
+      if (!stored) return undefined;
+      return {
+        id: stored.id,
+        role: "user",
+        text: stored.text,
+        attachments: stored.attachments,
+        context: stored.context,
+        runId: stored.runId,
+        streaming: false,
+        createdAt: DateTime.formatIso(stored.createdAt),
+        updatedAt: DateTime.formatIso(stored.updatedAt),
+      };
+    };
+    const message = findMessage(decision.messageId);
+    const queued = decision.queuedRuns.flatMap(({ runId, messageId }) => {
+      const queuedMessage = findMessage(messageId);
+      return queuedMessage ? [{ runId, message: queuedMessage }] : [];
+    });
+    if (!message || queued.length !== decision.queuedRuns.length) {
+      showSkipped();
+      return;
+    }
+    const threadId = activeThread.id;
+    let stillQueued = 0;
+    const checkpoint = findRevertCheckpoint(serverProjection, decision.turnCount);
+    useComposerDraftStore.setState((store) => ({
+      rewindingThreadKeys: new Set(store.rewindingThreadKeys).add(routeThreadKey),
+    }));
+    const rewind = await rewindToMessage({
+      message,
+      environmentId,
+      routeThreadRef,
+      threadId,
+      turnCount: decision.turnCount,
+      restoreFiles: false,
+      checkpoint,
+      draftTarget: composerDraftTarget,
+      composerHasPendingAttachments: composerRef.current?.hasPendingAttachments() === true,
+      createAssetUrl: createAttachmentAssetUrl,
+      revertThreadCheckpoint,
+      placement: "prepend",
+      followingMessages: queued.map(({ message }) => message),
+      afterRevert: async () => {
+        const result = await takeQueuedRuns(decision.queuedRuns, async (runId) => {
+          const cancelled = await cancelQueuedRun({ environmentId, input: { threadId, runId } });
+          return cancelled._tag === "Success";
+        });
+        stillQueued = result.stillQueued;
+        return result.taken;
+      },
+    });
+    useComposerDraftStore.setState((store) => {
+      const remaining = new Set(store.rewindingThreadKeys);
+      remaining.delete(routeThreadKey);
+      return { rewindingThreadKeys: remaining };
+    });
+    if (rewind.error !== null) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Message not sent")),
+        description: m(
+          msg`${{ error: providerError }} It could not go back to the composer: ${{ rewindError: rewind.error }}`,
+        ),
+      });
+      return;
+    }
+    toastManager.add({
+      type: stillQueued > 0 ? "warning" : "error",
+      title: m(msg("Message not sent")),
+      description: [
+        providerError,
+        rewind.restoredFollowing === 0
+          ? m(msg("Your message went back to the composer."))
+          : m(
+              msg`${plural(
+                { count: rewind.restoredFollowing },
+                {
+                  one: part`Your message and ${{ count: rewind.restoredFollowing }} queued message went back to the composer.`,
+                  other: part`Your message and ${{ count: rewind.restoredFollowing }} queued messages went back to the composer.`,
+                },
+              )}`,
+            ),
+        ...(stillQueued > 0
+          ? [
+              m(
+                msg`${plural(
+                  { count: stillQueued },
+                  {
+                    one: part`${{ count: stillQueued }} queued message could not be removed and is still queued.`,
+                    other: part`${{ count: stillQueued }} queued messages could not be removed and are still queued.`,
+                  },
+                )}`,
+              ),
+            ]
+          : []),
+      ].join(" "),
+    });
+    if (currentRouteThreadKeyRef.current === routeThreadKey) {
+      const nextPrompt = rewind.prompt;
+      promptRef.current = nextPrompt;
+      composerRef.current?.resetCursorState({ prompt: nextPrompt, cursor: nextPrompt.length });
+      requestAnimationFrame(() => {
+        if (currentRouteThreadKeyRef.current === routeThreadKey) composerRef.current?.focusAtEnd();
+      });
+    }
+  };
+  const restoreFailedSendStable = useStableCallback(async (decision: FailedSendRestoreDecision) => {
+    try {
+      await restoreFailedSend(decision);
+    } catch {
+      showFailedSendSkipped(decision);
+    }
+  });
   return {
+    restoreFailedSendStable,
     onConfirmRevertStable,
     onForkFromRunStable,
     onRevertTimelineTurnStable,

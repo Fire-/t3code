@@ -25084,5 +25084,29 @@
   "f706aecb14cff5d5": ["Wejście: ", ["tokens"], ", ", ["cached"], " z pamięci podręcznej"],
   "4dfea773d58f15a8": ["Wejście: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Wyjście: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nic nie wybrano"
+  "eaf3beb8101eccd9": "Nic nie wybrano",
+  "20e2ef8d673ebd69": [["error"], " Edytuj wiadomość, aby spróbować ponownie."],
+  "46dcf9e8205f9d0d": "Dostawca odrzucił wiadomość.",
+  "a109938285ba810c": [["error"], " Nie udało się przywrócić jej do edytora: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Twoja wiadomość wróciła do edytora.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Twoja wiadomość i ", ["count"], " wiadomość z kolejki wróciły do edytora."],
+        "other": ["Twoja wiadomość i ", ["count"], " wiadomości z kolejki wróciły do edytora."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " wiadomości z kolejki nie udało się usunąć i nadal czeka."],
+        "other": [["count"], " wiadomości z kolejki nie udało się usunąć i nadal czekają."]
+      }
+    ]
+  ]
 }

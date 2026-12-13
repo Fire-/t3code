@@ -23436,5 +23436,29 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " en caché"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Salida: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Ninguna opción seleccionada"
+  "eaf3beb8101eccd9": "Ninguna opción seleccionada",
+  "20e2ef8d673ebd69": [["error"], " Edita tu mensaje para volver a intentarlo."],
+  "46dcf9e8205f9d0d": "El proveedor rechazó el mensaje.",
+  "a109938285ba810c": [["error"], " No se pudo devolver al editor: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Tu mensaje volvió al editor.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tu mensaje y ", ["count"], " mensaje en cola volvieron al editor."],
+        "other": ["Tu mensaje y ", ["count"], " mensajes en cola volvieron al editor."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje en cola no se pudo quitar y sigue en cola."],
+        "other": [["count"], " mensajes en cola no se pudieron quitar y siguen en cola."]
+      }
+    ]
+  ]
 }

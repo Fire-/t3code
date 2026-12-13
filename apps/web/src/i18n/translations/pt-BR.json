@@ -23444,5 +23444,29 @@
   "f706aecb14cff5d5": ["Entrada: ", ["tokens"], ", ", ["cached"], " em cache"],
   "4dfea773d58f15a8": ["Entrada: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Saída: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Nenhuma opção selecionada"
+  "eaf3beb8101eccd9": "Nenhuma opção selecionada",
+  "20e2ef8d673ebd69": [["error"], " Edite sua mensagem para tentar novamente."],
+  "46dcf9e8205f9d0d": "O provedor rejeitou a mensagem.",
+  "a109938285ba810c": [["error"], " Não foi possível devolvê-la ao editor: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Sua mensagem voltou para o editor.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sua mensagem e ", ["count"], " mensagem na fila voltaram para o editor."],
+        "other": ["Sua mensagem e ", ["count"], " mensagens na fila voltaram para o editor."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem na fila não pôde ser removida e continua na fila."],
+        "other": [["count"], " mensagens na fila não puderam ser removidas e continuam na fila."]
+      }
+    ]
+  ]
 }

@@ -23543,5 +23543,43 @@
   "f706aecb14cff5d5": ["Entrée : ", ["tokens"], ", ", ["cached"], " en cache"],
   "4dfea773d58f15a8": ["Entrée : ", ["tokens"]],
   "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
-  "eaf3beb8101eccd9": "Aucune sélection"
+  "eaf3beb8101eccd9": "Aucune sélection",
+  "20e2ef8d673ebd69": [["error"], " Modifiez votre message pour réessayer."],
+  "46dcf9e8205f9d0d": "Le fournisseur a refusé le message.",
+  "a109938285ba810c": [["error"], " Il n'a pas pu revenir dans l'éditeur : ", ["rewindError"]],
+  "e657a72b45ba35ea": "Votre message est revenu dans l'éditeur.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Votre message et ",
+          ["count"],
+          " message en file d'attente sont revenus dans l'éditeur."
+        ],
+        "other": [
+          "Votre message et ",
+          ["count"],
+          " messages en file d'attente sont revenus dans l'éditeur."
+        ]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " message en file d'attente n'a pas pu être retiré et reste en attente."
+        ],
+        "other": [
+          ["count"],
+          " messages en file d'attente n'ont pas pu être retirés et restent en attente."
+        ]
+      }
+    ]
+  ]
 }

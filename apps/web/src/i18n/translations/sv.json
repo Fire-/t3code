@@ -23277,5 +23277,41 @@
   "f706aecb14cff5d5": ["Indata: ", ["tokens"], ", ", ["cached"], " cachade"],
   "4dfea773d58f15a8": ["Indata: ", ["tokens"]],
   "a9de1f058a7e1f55": ["Utdata: ", ["tokens"]],
-  "eaf3beb8101eccd9": "Inget valt"
+  "eaf3beb8101eccd9": "Inget valt",
+  "20e2ef8d673ebd69": [["error"], " Redigera ditt meddelande för att försöka igen."],
+  "46dcf9e8205f9d0d": "Leverantören avvisade meddelandet.",
+  "a109938285ba810c": [
+    ["error"],
+    " Det kunde inte läggas tillbaka i redigeraren: ",
+    ["rewindError"]
+  ],
+  "e657a72b45ba35ea": "Ditt meddelande lades tillbaka i redigeraren.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Ditt meddelande och ",
+          ["count"],
+          " köat meddelande lades tillbaka i redigeraren."
+        ],
+        "other": [
+          "Ditt meddelande och ",
+          ["count"],
+          " köade meddelanden lades tillbaka i redigeraren."
+        ]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " köat meddelande kunde inte tas bort och ligger kvar i kön."],
+        "other": [["count"], " köade meddelanden kunde inte tas bort och ligger kvar i kön."]
+      }
+    ]
+  ]
 }
