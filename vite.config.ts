@@ -578,6 +578,15 @@ export default defineConfig({
         rules: { "t3code/no-mock-soup-in-tests": "error" },
       },
       {
+        // These mount the whole app with the same fake connection driver and RPC-tracking mocks as upstream's allowlisted ChatView browser tests; upstream has no mock-free way to swap the driver. Counts are today's; do not raise them.
+        files: [
+          "apps/web/src/components/ChatView.taskCite.browser.test.tsx",
+          "apps/web/src/components/ChatView.fileCiteCaret.browser.test.tsx",
+          "apps/web/src/components/ChatView.tapCite.browser.test.tsx",
+        ],
+        rules: { "t3code/no-mock-soup-in-tests": ["error", { maxOccurrences: 2 }] },
+      },
+      {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],

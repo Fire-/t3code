@@ -14,7 +14,10 @@ import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
+import {
+  expandAssistantCitationsForProvider,
+  expandTaskCitationsForProvider,
+} from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
 
@@ -27,6 +30,11 @@ const CONTEXT_LINK = new RegExp(
   String.raw`(!?)\[([^[\]\n]{0,${MAX_LINK_LABEL_LENGTH}})\]\((${COMPOSER_CONTEXT_HREF_PREFIX}[^\s)]{1,200})\)`,
   "g",
 );
+
+/** The provider form of every inline cite: task cites carry their own block beside the assistant quotes. */
+export function expandCitationsForProvider(text: string): string {
+  return expandAssistantCitationsForProvider(expandTaskCitationsForProvider(text));
+}
 
 // The digest alone distinguishes producer ids sharing the truncated 48-character slug.
 function fnv1a64(value: string): string {
@@ -412,6 +420,7 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
         `range: ${record.rangeLabel} (${record.startIndex}-${record.endIndex})`,
         `section: ${record.sectionTitle}`,
       ];
+      if (record.quote) lines.push("quote:", indent(record.quote.exact));
       if (record.text.trim()) lines.push("comment:", indent(record.text.trim()));
       if (record.diff.trim()) {
         lines.push(`${record.fenceLanguage ?? "diff"}:`, indent(record.diff.replace(/\n+$/, "")));
@@ -475,7 +484,7 @@ export function projectComposerContextForProvider(input: {
   records: ReadonlyArray<ComposerContextRecord>;
 }): string {
   const occurrences = collectComposerContextReferences(input.text);
-  if (occurrences.length === 0) return expandAssistantCitationsForProvider(input.text);
+  if (occurrences.length === 0) return expandCitationsForProvider(input.text);
   const recordsById = new Map<ComposerContextId, ComposerContextRecord | undefined>();
   for (const record of input.records) {
     recordsById.set(record.contextId, recordsById.has(record.contextId) ? undefined : record);
@@ -484,7 +493,7 @@ export function projectComposerContextForProvider(input: {
   const inline = codeRanges(input.text, true);
   const isExample = ({ contextId, start, end }: ComposerContextReferenceOccurrence) =>
     !recordsById.has(contextId) && inline.some((code) => code.start <= start && end <= code.end);
-  const body = expandAssistantCitationsForProvider(
+  const body = expandCitationsForProvider(
     replaceComposerContextReferences(input.text, (occurrence) =>
       isExample(occurrence)
         ? occurrence.source

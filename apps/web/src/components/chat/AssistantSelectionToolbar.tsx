@@ -7,7 +7,15 @@ import {
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
-import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import {
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
@@ -30,6 +38,7 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread
 export function AssistantSelectionToolbar({
   viewport,
   threadRef,
+  anchor,
   onCite,
   getShortcutContext,
   onAskInSideChat,
@@ -37,6 +46,8 @@ export function AssistantSelectionToolbar({
 }: {
   viewport: HTMLElement | null;
   threadRef: ScopedThreadRef;
+  /** Where the touch chip mounts: the floating dock ChatView keeps above the composer. */
+  anchor: HTMLElement | null;
   onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
   getShortcutContext?: ((target?: EventTarget | null) => ShortcutMatchContext) | undefined;
   /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
@@ -49,14 +60,16 @@ export function AssistantSelectionToolbar({
 }) {
   const [selection, setSelection] = useState<{
     citation: AssistantCitation;
+    /** Null for a touch offer, which shows as the chip above the composer. */
     placement: Pick<
       Parameters<typeof resolveSelectionToolbarPosition>[0],
       "bounds" | "selection" | "anchorLeft"
-    >;
+    > | null;
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
@@ -105,7 +118,7 @@ export function AssistantSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the toolbar DOM node and places it beside the selection before paint; its size follows the actions shown
   useLayoutEffect(() => {
     const toolbar = toolbarRef.current;
-    if (!toolbar || !selection) return;
+    if (!toolbar || !selection?.placement) return;
     const viewport = { width: view.innerWidth, height: view.innerHeight };
     // Set before measuring: a narrow timeline wraps the actions, which changes the height, and
     // an earlier position near the right edge would wrap them sooner.
@@ -124,7 +137,7 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    const update = () => {
+    const update = (touch: boolean) => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -192,17 +205,21 @@ export function AssistantSelectionToolbar({
           messageId: MessageId.make(messageId),
           ...captured.selector,
         },
-        placement: {
-          bounds: viewportRect,
-          selection: rect,
-          // The message's own edge, so every selection in it shows the actions in one column.
-          anchorLeft: captured.source.getBoundingClientRect().left,
-        },
+        // A touch offer is the chip above the composer: Android's own menu floats
+        // over the selection and its end handle sits right under the selection.
+        placement: touch
+          ? null
+          : {
+              bounds: viewportRect,
+              selection: rect,
+              // The message's own edge, so every selection in it shows the actions in one column.
+              anchorLeft: captured.source.getBoundingClientRect().left,
+            },
       });
     };
     const actions = observeSelectionActions({
       element: viewport,
-      getActionElement: () => toolbarRef.current,
+      getActionElement: () => chipRef.current ?? toolbarRef.current,
       restoreAfterScroll: true,
       immediateMultiClick: true,
       onSelection: update,
@@ -246,6 +263,20 @@ export function AssistantSelectionToolbar({
     dismiss();
   };
   if (!onCite && !onAskInSideChat && !readable) return null;
+  if (selection.placement === null) {
+    if (anchor === null) return null;
+    return createPortal(
+      <CiteButton
+        ref={chipRef}
+        tooLong={tooLong}
+        onCite={cite}
+        onDismiss={dismiss}
+        aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection`}
+        className="pointer-events-auto"
+      />,
+      anchor,
+    );
+  }
   return createPortal(
     <div
       ref={toolbarRef}
@@ -262,21 +293,16 @@ export function AssistantSelectionToolbar({
       }}
     >
       {onCite ? (
-        <Button
+        <CiteButton
           ref={citeButtonRef}
-          type="button"
           size="sm"
           variant="ghost"
-          disabled={tooLong}
           data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
+          tooLong={tooLong}
+          onCite={cite}
+          onDismiss={dismiss}
           aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
-          onClick={cite}
-        >
-          <QuoteIcon aria-hidden="true" />
-          {tooLong
-            ? gt`Shorten selection`
-            : gt({ context: "verb, button that quotes the selected text" })`Cite`}
-        </Button>
+        />
       ) : null}
       {onAskInSideChat ? (
         <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
@@ -292,5 +318,41 @@ export function AssistantSelectionToolbar({
       ) : null}
     </div>,
     portalContainer ?? document.body,
+  );
+}
+
+/** The Cite control itself, shared by the touch chip and the desktop popover. */
+function CiteButton(
+  props: {
+    readonly tooLong: boolean;
+    readonly onCite: () => boolean;
+    readonly onDismiss: () => void;
+  } & Omit<ComponentProps<typeof Button>, "type" | "disabled" | "onClick">,
+) {
+  const gt = useGT();
+  // The chip keeps the small glass control; the toolbar passes its own button styling.
+  const { tooLong, onCite, onDismiss, size = "xs", variant = "glass", ...button } = props;
+  return (
+    <Button
+      type="button"
+      size={size}
+      variant={variant}
+      disabled={tooLong}
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={onCite}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          onDismiss();
+        }
+      }}
+      {...button}
+    >
+      <QuoteIcon aria-hidden="true" />
+      {tooLong
+        ? gt`Shorten selection`
+        : gt({ context: "verb, button that quotes the selected text" })`Cite`}
+    </Button>
   );
 }
