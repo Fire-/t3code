@@ -3010,58 +3010,70 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             const hosted = state ?? (yield* adoptSession(sourceId, row, appThreadId));
             return threadSnapshot(hosted);
           }
+          const storedIdsOf = (loaded: unknown) =>
+            droidMessageIds(field(field(loaded, "session"), "messages"));
+          const pick = (storedMessageIds: ReadonlySet<string> | undefined) =>
+            droidRollbackMessageId({
+              target: rollbackInput.target,
+              providerThreadTurns,
+              ...(storedMessageIds === undefined ? {} : { storedMessageIds }),
+            });
           // Droid rewinds only from a loaded session, and a fresh process (after a restart) has
-          // none. A hosted one is loaded again, as a fork does, since its turns since the last load
-          // are not in any stored history this side holds.
-          const { hosted, loaded } =
-            state === null
-              ? yield* adoptSessionLoaded(sourceId, row, appThreadId).pipe(
-                  Effect.map(({ state, result }) => ({ hosted: state, loaded: result })),
-                )
-              : {
-                  hosted: state,
-                  loaded: yield* loadSession(sourceId, appThreadId).pipe(
-                    Effect.tap((result) => Effect.sync(() => noteLoadedSession(result))),
-                    Effect.tapError((error) =>
-                      logWarning(
-                        `Droid could not load session ${sourceId}: ${describeFailure(error)}`,
-                      ),
-                    ),
-                  ),
-                };
-          // A turn Droid rejected (a failed send) was never stored, so the session already ends
-          // before it and has nothing of it to cut.
-          const messageId = droidRollbackMessageId({
-            target: rollbackInput.target,
-            providerThreadTurns,
-            storedMessageIds: droidMessageIds(field(field(loaded, "session"), "messages")),
-          });
-          if (messageId === undefined) {
+          // none; that load also lists the messages Droid stored.
+          let hosted = state;
+          let stored: ReadonlySet<string> | undefined;
+          if (hosted === null) {
+            const adopted = yield* adoptSessionLoaded(sourceId, row, appThreadId);
+            hosted = adopted.state;
+            stored = storedIdsOf(adopted.result);
+          }
+          const firstId = pick(stored);
+          if (firstId === undefined) {
             return yield* protocolError(
               "The Droid turn after the rollback target has no strong message id to rewind to",
             );
           }
-          if (messageId === null) return threadSnapshot(hosted);
+          if (firstId === null) return threadSnapshot(hosted);
 
-          const rewind = request("droid.execute_rewind", {
-            sessionId: sourceId,
-            messageId,
-            filesToRestore: [],
-            filesToDelete: [],
-            forkTitle: DROID_REWIND_TITLE,
-          }).pipe(Effect.flatMap((result) => newSessionIdOf("execute_rewind", result)));
+          const rewind = (messageId: string) =>
+            request("droid.execute_rewind", {
+              sessionId: sourceId,
+              messageId,
+              filesToRestore: [],
+              filesToDelete: [],
+              forkTitle: DROID_REWIND_TITLE,
+            }).pipe(Effect.flatMap((result) => newSessionIdOf("execute_rewind", result)));
+          // Droid refuses to rewind to a message it never stored, such as a send it rejected. Only
+          // then is its stored history read, to cut at the first later turn it holds, or nowhere.
+          const rewindPastUnstored = rewind(firstId).pipe(
+            Effect.catch((error) =>
+              Effect.gen(function* () {
+                const known =
+                  stored ??
+                  storedIdsOf(
+                    yield* loadSession(sourceId, appThreadId).pipe(
+                      Effect.tap((result) => Effect.sync(() => noteLoadedSession(result))),
+                    ),
+                  );
+                const storedId = pick(known);
+                if (storedId === undefined || storedId === firstId) return yield* error;
+                return storedId === null ? null : yield* rewind(storedId);
+              }),
+            ),
+          );
           // The cut falls before the first user message, which Droid may refuse to rewind to. The
           // thread then moves to an empty session, the same state with nothing before it.
           const rewoundId =
             rollbackInput.target.type === "thread_start"
-              ? yield* rewind.pipe(
+              ? yield* rewindPastUnstored.pipe(
                   Effect.catch((error) =>
                     logWarning(
                       `Droid could not rewind session ${sourceId} to its start (${describeFailure(error)}); starting a fresh session.`,
                     ).pipe(Effect.as(undefined)),
                   ),
                 )
-              : yield* rewind;
+              : yield* rewindPastUnstored;
+          if (rewoundId === null) return threadSnapshot(hosted);
           const settingsNow = () => desiredSettings(asked.runtimePolicy, asked.modelSelection);
           if (rewoundId === undefined) {
             return threadSnapshot(yield* startSession(settingsNow(), row, appThreadId));

@@ -262,7 +262,6 @@ describe("DroidAdapterV2 rollback", () => {
             "droid.initialize_session",
             "droid.add_user_message",
             "droid.add_user_message",
-            "droid.load_session",
             "droid.execute_rewind",
             "droid.load_session",
             "droid.update_session_settings",
@@ -274,7 +273,7 @@ describe("DroidAdapterV2 rollback", () => {
             filesToDelete: [],
             forkTitle: REWIND_TITLE,
           });
-          assert.deepStrictEqual(requestsOf(fake, "droid.load_session").at(-1)?.params, {
+          assert.deepStrictEqual(requestsOf(fake, "droid.load_session")[0]?.params, {
             sessionId: newId,
             loadAllMessages: true,
           });
@@ -451,7 +450,10 @@ describe("DroidAdapterV2 rollback", () => {
 
           const snapshot = yield* opened.runtime.rollbackThread(rollbackToTurn(thread, turns, 1));
 
-          assert.deepStrictEqual(methodsOf(fake).slice(before), ["droid.load_session"]);
+          assert.deepStrictEqual(methodsOf(fake).slice(before), [
+            "droid.execute_rewind",
+            "droid.load_session",
+          ]);
           assert.strictEqual(snapshot.providerThread.nativeThreadRef?.nativeId, originalId);
           assert.deepStrictEqual(messageIdsOf(fake, originalId), [messageIdFor(1)]);
         }).pipe(Effect.scoped, Effect.provide(layerTest)),
@@ -466,9 +468,9 @@ describe("DroidAdapterV2 rollback", () => {
 
         yield* opened.runtime.rollbackThread(rollbackToTurn(thread, turns, 1));
 
-        assert.strictEqual(
-          requestsOf(fake, "droid.execute_rewind")[0]?.params["messageId"],
-          messageIdFor(3),
+        assert.deepStrictEqual(
+          requestsOf(fake, "droid.execute_rewind").map((request) => request.params["messageId"]),
+          [messageIdFor(2), messageIdFor(3)],
         );
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
@@ -493,7 +495,7 @@ describe("DroidAdapterV2 rollback", () => {
           filesToDelete: [],
           forkTitle: REWIND_TITLE,
         });
-        assert.deepStrictEqual(requestsOf(fake, "droid.load_session").at(-1)?.params, {
+        assert.deepStrictEqual(requestsOf(fake, "droid.load_session")[0]?.params, {
           sessionId: newId,
           loadAllMessages: true,
         });
@@ -525,8 +527,8 @@ describe("DroidAdapterV2 rollback", () => {
           const snapshot = yield* opened.runtime.rollbackThread(rollbackToStart(thread, turns));
 
           assert.deepStrictEqual(methodsOf(fake).slice(3), [
-            "droid.load_session",
             "droid.execute_rewind",
+            "droid.load_session",
             "droid.initialize_session",
           ]);
           const newId = snapshot.providerThread.nativeThreadRef?.nativeId;
