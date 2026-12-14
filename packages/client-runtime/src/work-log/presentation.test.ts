@@ -279,3 +279,60 @@ describe("summarizeToolGroup follow-on clauses", () => {
     );
   });
 });
+
+describe("t3_thread_identity work-log presentation", () => {
+  const entry = (
+    id: string,
+    input: Record<string, unknown>,
+    status: "inProgress" | "completed" = "completed",
+  ): WorkLogPresentationEntry => ({
+    id,
+    createdAt: "2026-11-30T00:00:00.000Z",
+    label: "mcp__t3-code__t3_thread_identity",
+    tone: "tool",
+    itemType: "dynamic_tool",
+    toolTitle: "mcp__t3-code__t3_thread_identity",
+    toolLifecycleStatus: status,
+    structuredPayload: {
+      id: TurnItemId.make(id),
+      threadId: ThreadId.make("thread"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: status === "inProgress" ? "running" : "completed",
+      title: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe("2026-11-30T00:00:00.000Z"),
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__t3_thread_identity",
+      input,
+    },
+  });
+
+  it("presents and summarizes t3_thread_identity calls instead of generic tool labels", () => {
+    const read = entry("id-get", { action: "get", threadId: "t1" });
+    const set = entry("id-set", { action: "set", threadId: "t1", name: "Lark" });
+    const clear = entry("id-clear", { action: "clear", threadId: "t2" });
+
+    expect(resolveWorkEntryToolPresentation(read)).toMatchObject({
+      icon: "t3-code",
+      displayName: "Read thread identity",
+    });
+    expect(resolveWorkEntryToolPresentation(set)).toMatchObject({
+      icon: "t3-code",
+      displayName: "Set thread identity",
+    });
+    expect(resolveWorkEntryToolPresentation(clear)).toMatchObject({
+      icon: "t3-code",
+      displayName: "Cleared thread identity",
+    });
+    expect(summarizeToolGroup([set, read]).summary).toBe(
+      "Updated 1 thread identity and checked thread identity 1 time",
+    );
+  });
+});
