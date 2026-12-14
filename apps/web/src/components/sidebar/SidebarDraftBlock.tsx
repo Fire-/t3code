@@ -1,7 +1,7 @@
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { T, useGT, useMessages, plural, part } from "gt-react";
@@ -146,7 +146,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const resolve = useMessages();
   const terminalLabels = terminalContextDisplayLabels(composer.terminalContexts, resolve);
   const promptPreview =
-    assistantCitationsToPlainText(
+    citationsToPlainText(
       composerFileLinksToPlainText(
         replaceComposerContextReferences(
           composer.prompt,
