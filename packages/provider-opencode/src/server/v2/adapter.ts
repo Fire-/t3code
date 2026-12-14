@@ -36,7 +36,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
-  type MessageId,
+  MessageId,
   type ModelSelection,
   type PlanId,
   type ProviderApprovalDecision,
@@ -794,6 +794,10 @@ const turnPromptId = (sessionId: string, attemptId: string) =>
 const steerPromptId = (sessionId: string, messageId: string) =>
   SessionMessage.ID.make(`msg_t3_steer_${sessionId}:${messageId}`);
 const isOwnPrompt = (inboxId: string) => inboxId.startsWith("msg_t3_");
+const steerMessageId = (sessionId: string, inboxID: string) => {
+  const prefix = `msg_t3_steer_${sessionId}:`;
+  return inboxID.startsWith(prefix) ? MessageId.make(inboxID.slice(prefix.length)) : undefined;
+};
 
 const promptOf = (turn: OrchestrationV2ProviderTurn) => {
   const nativeId = turn.nativeTurnRef?.nativeId;
@@ -1068,6 +1072,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       return steer;
     };
     const ownerOf = (sessionId: string) => childOwners.get(sessionId) ?? threads.get(sessionId);
+    const reportDiscardedSteer = (state: ThreadState, inboxID: string) => {
+      const threadId = state.providerThread.appThreadId;
+      const messageId = steerMessageId(state.sessionId, inboxID);
+      return threadId === null || messageId === undefined
+        ? Effect.void
+        : emit({ type: "steer.discarded", driver, threadId, messageId });
+    };
     const markUnsettled = (state: ThreadState) => {
       state.unsettled = true;
       state.unsettledStarted = busy.has(state.sessionId);
@@ -3847,6 +3858,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           } else {
             // Stop settles pending steers with the orchestrator's unconfirmed-delivery notice.
             if (!turn.interrupted) yield* emit({ ...steer, status: "cancelled" });
+            yield* reportDiscardedSteer(state, event.data.inboxID);
             yield* endIfSettled(state, turn);
           }
         } else if (
@@ -4554,7 +4566,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             Effect.exit,
             Effect.map(Exit.isSuccess),
           );
-        if (cancelled) state.strandedSteers.delete(inboxID);
+        if (!cancelled) continue;
+        state.strandedSteers.delete(inboxID);
+        yield* reportDiscardedSteer(state, inboxID);
       }
     });
 

@@ -3642,6 +3642,49 @@ describe("PiAdapterV2", () => {
   );
 
   piTest(
+    "reports a steer held for in-turn compaction as dropped when Stop interrupts it",
+    Effect.gen(function* () {
+      const { fake, harness, thread } = yield* openPi();
+      const turn = yield* beginTurn(thread, fake);
+      fake.queueState({ ...IDLE_STATE_PATCH, isCompacting: true });
+      yield* fake.emit(pi.settled());
+      yield* fake.takeRequest("get_state");
+
+      fake.setCompacting(true);
+      yield* fake.emit(pi.compactStart());
+      yield* awaitItem(harness, "compaction");
+      const messageId = yield* turn.steer("Steer during compaction");
+      // Compaction holds the steer's prompt back until it ends.
+      assert.isEmpty(
+        fake.requestsOf("prompt").filter((r) => r["message"] === "Steer during compaction"),
+      );
+
+      const interruptedAt = fake.allRequests().length;
+      const fresh = afterEvents(harness);
+      yield* turn.interrupt();
+      fake.setCompacting(false);
+      yield* fake.emit(pi.compactEnd({ result: null, aborted: true }));
+      yield* awaitSession(harness, "stopped", fresh);
+      yield* fake.closeStdout;
+      assert.equal((yield* turn.awaitTerminal()).status, "interrupted");
+      assert.isEmpty(
+        fake
+          .allRequests()
+          .slice(interruptedAt)
+          .filter((request) => request["type"] === "prompt"),
+      );
+      assert.deepEqual(
+        harness
+          .events()
+          .flatMap((event) =>
+            event.type === "steer.discarded" ? [[event.threadId, event.messageId] as const] : [],
+          ),
+        [[THREAD_ID, messageId]],
+      );
+    }),
+  );
+
+  piTest(
     "delivers a steer sent during in-turn compaction once it ends",
     Effect.gen(function* () {
       const { fake, harness, thread } = yield* openPi();
@@ -3752,6 +3795,36 @@ describe("PiAdapterV2", () => {
       );
       yield* fake.takeRequest("get_state");
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
+    }),
+  );
+
+  piTest(
+    "reports a steer Pi rejected as dropped",
+    Effect.gen(function* () {
+      const { fake, harness, thread } = yield* openPi();
+      fake.deferNextLifecycle("prompt");
+      const turn = yield* thread.startTurn("Hello pi");
+      const initial = yield* fake.takeRequest("prompt");
+      yield* turn.awaitStarted();
+      yield* fake.emit(pi.agentStart);
+      yield* fake.emit({ type: "response", id: initial["id"], command: "prompt", success: true });
+      fake.deferNextLifecycle("prompt");
+      const messageId = yield* turn.steer("Also check the logs");
+      const steer = yield* fake.takeRequest("prompt");
+      yield* fake.emit({
+        type: "response",
+        id: steer["id"],
+        command: "prompt",
+        success: false,
+        error: "steer refused",
+      });
+      const discarded = yield* harness.awaitEventOf("steer.discarded");
+      assert.deepEqual(
+        discarded.type === "steer.discarded"
+          ? [discarded.threadId, discarded.messageId]
+          : undefined,
+        [THREAD_ID, messageId],
+      );
     }),
   );
 });
