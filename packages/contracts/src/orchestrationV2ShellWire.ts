@@ -84,6 +84,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunQuiet: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
+  activityRunPausedAt: "null",
   activityRunStatus: "null",
   blockedOnThreadWait: { default: false },
   status: { default: "idle" },
