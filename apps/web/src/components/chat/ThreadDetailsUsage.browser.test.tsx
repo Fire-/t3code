@@ -137,10 +137,10 @@ const hubDown: UsageLimitSourceSnapshot = {
   error: "hub unreachable",
 };
 
-// The pace tick on each bar: its left edge is clamp(0.5px, <time left>%, ...).
+// The pace tick on each bar: its inline start is clamp(3px, <time left>%, ...).
 function paceMarkers(container: HTMLElement): string[] {
-  return [...container.querySelectorAll<HTMLElement>("span[aria-hidden]")].flatMap((marker) => {
-    const percent = marker.style.left.match(/^clamp\(0\.5px, (\d+)%/)?.[1];
+  return [...container.querySelectorAll<HTMLElement>("span[style]")].flatMap((marker) => {
+    const percent = marker.style.insetInlineStart.match(/^clamp\(3px, (\d+)%/)?.[1];
     return percent === undefined ? [] : [percent];
   });
 }
@@ -170,8 +170,8 @@ it("shows the Factory limits for a model Droid serves itself, not the hub's", as
   await using screen = await render(
     usage(factoryModel.slug, [droidProvider([factoryModel])], [hub]),
   );
-  await expect.element(screen.getByText("Standard")).toBeInTheDocument();
-  await expect.element(screen.getByText("60%")).toBeInTheDocument();
+  // The row label carries the reading; the collapsed trigger repeats the window label and percent.
+  await expect.element(screen.getByLabelText("Standard: 60% left")).toBeInTheDocument();
   await expect.element(screen.getByText("Session")).not.toBeInTheDocument();
 });
 
@@ -181,10 +181,10 @@ it("shows the Session and Weekly rows of the hub a custom model's endpoint names
   await using screen = await render(
     usage(hubModel.slug, [droidProvider([hubModel, factoryModel])], [hub]),
   );
-  await expect.element(screen.getByText("Session")).toBeInTheDocument();
-  await expect.element(screen.getByText("90%")).toBeInTheDocument();
-  await expect.element(screen.getByText("Weekly")).toBeInTheDocument();
-  await expect.element(screen.getByText("20%")).toBeInTheDocument();
+  // A group with a weekly window starts collapsed, so open it to read the rows.
+  await screen.getByRole("button", { name: /^Claude/ }).click();
+  await expect.element(screen.getByLabelText("Session: 90% left")).toBeInTheDocument();
+  await expect.element(screen.getByLabelText("Weekly: 20% left")).toBeInTheDocument();
   await expect.poll(() => rowText(screen.container, "Session")).toContain("Under pace");
   await expect.poll(() => rowText(screen.container, "Weekly")).toContain("Ahead of pace");
   await expect.poll(() => paceMarkers(screen.container)).toEqual(["40", "43"]);
