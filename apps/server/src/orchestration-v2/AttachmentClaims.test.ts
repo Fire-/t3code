@@ -100,6 +100,30 @@ describe("AttachmentClaims", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("points a kept original at its image's claimed id", () =>
+    Effect.gen(function* () {
+      const image = yield* stagePendingUpload({
+        name: "tall.png",
+        bytes: new Uint8Array([1, 2]),
+        mimeType: "image/png",
+      });
+      const staged = yield* stagePendingUpload({
+        name: "tall.png",
+        bytes: new Uint8Array([1, 2, 3]),
+        mimeType: "image/png",
+      });
+      const original: ChatAttachment = { ...staged, type: "file", originalOf: image.id };
+
+      const claimed = yield* claimPendingAttachments({
+        threadId: "thread-claims-original",
+        attachments: [image, original],
+      });
+
+      const [claimedImage, claimedOriginal] = claimed.attachments;
+      expect(claimedOriginal).toMatchObject({ type: "file", originalOf: claimedImage!.id });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("rejects a size mismatch and cleans up earlier claims from the batch", () =>
     Effect.gen(function* () {
       const good = yield* stagePendingUpload({

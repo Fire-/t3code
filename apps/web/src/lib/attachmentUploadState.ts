@@ -8,6 +8,8 @@ export type ReadyAttachmentUpload = {
   readonly status: "ready";
   readonly environmentId: EnvironmentId;
   readonly attachmentId: string;
+  /** The picked file uploaded beside a shrunk image. */
+  readonly originalAttachmentId?: string;
 };
 
 export type AttachmentUploadState =

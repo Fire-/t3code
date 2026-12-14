@@ -547,6 +547,78 @@ describe("waitForRevertedMessage", () => {
     });
   });
 
+  it("restores a shrunk image with its kept original inside it, not as a file chip", async () => {
+    const { state, projection } = projectionAtom();
+    vi.spyOn(session, "readPreparedConnection").mockReturnValue({
+      httpBaseUrl: "http://localhost",
+    } as never);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async (url: string) => new Response(new Blob([url.endsWith("original") ? "full" : "s"])),
+      ),
+    );
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+
+    const result = await rewindToMessage({
+      message: {
+        id: messageId,
+        role: "user",
+        runId: projection.messages[0]!.runId,
+        streaming: false,
+        createdAt: "2026-03-29T00:00:10.000Z",
+        updatedAt: "2026-03-29T00:00:10.000Z",
+        text: "Read it",
+        attachments: [
+          { type: "image", id: "shot", name: "tall.jpg", mimeType: "image/jpeg", sizeBytes: 1 },
+          {
+            type: "file",
+            id: "original",
+            name: "tall.png",
+            mimeType: "image/png",
+            sizeBytes: 4,
+            originalOf: "shot",
+          },
+        ],
+      },
+      environmentId: threadRef.environmentId,
+      routeThreadRef: threadRef,
+      threadId: threadRef.threadId,
+      turnCount: 1,
+      restoreFiles: false,
+      checkpoint: undefined,
+      draftTarget: threadRef,
+      composerHasPendingAttachments: false,
+      createAssetUrl: async ({ input }) =>
+        AsyncResult.success({
+          relativeUrl: `/a/${"attachmentId" in input.resource ? input.resource.attachmentId : ""}`,
+        }) as never,
+      revertThreadCheckpoint: async () => {
+        appAtomRegistry.set(state, {
+          data: Option.some({
+            ...projection,
+            runs: projection.runs.map((run) =>
+              run.ordinal > 1 ? { ...run, status: "rolled_back" as const } : run,
+            ),
+            providerThreads: projection.providerThreads.map((providerThread) => ({
+              ...providerThread,
+              lastRunOrdinal: 1,
+            })),
+          }),
+        });
+        return AsyncResult.success(undefined);
+      },
+    });
+
+    expect(result.error).toBeNull();
+    const draft = useComposerDraftStore.getState().getComposerDraft(threadRef)!;
+    expect(draft.files).toEqual([]);
+    expect(draft.images).toHaveLength(1);
+    expect(draft.images[0]!.name).toBe("tall.jpg");
+    expect(draft.images[0]!.original?.name).toBe("tall.png");
+    expect(await draft.images[0]!.original?.text()).toBe("full");
+    vi.unstubAllGlobals();
+  });
   it("rejects with the projected reason when the rollback fails for good", async () => {
     const { state, projection } = projectionAtom();
     const waiting = waitForRevertedMessage(threadRef, 1, requestId, async () => {});

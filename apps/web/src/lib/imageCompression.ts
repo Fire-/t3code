@@ -3,6 +3,7 @@ import {
   fitImageAttachmentSize,
   IMAGE_ATTACHMENT_MAX_EDGE,
 } from "@t3tools/client-runtime/image-attachment-size";
+import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
@@ -679,6 +680,18 @@ async function convertHeicImage(
   } finally {
     bitmap?.close();
   }
+}
+
+/** Whether to upload the picked file beside the re-encoded copy the composer prepared from it. */
+export function imageOriginalToKeep(
+  source: File,
+  prepared: { readonly recompressed: boolean },
+): { readonly original?: File; readonly tooLarge: boolean } {
+  // Not file identity: an unchanged image may come back as an in-memory copy of the same bytes.
+  if (!prepared.recompressed) return { tooLarge: false };
+  return source.size > PROVIDER_SEND_TURN_MAX_FILE_BYTES
+    ? { tooLarge: true }
+    : { original: source, tooLarge: false };
 }
 
 export async function prepareImageForAttachment(
