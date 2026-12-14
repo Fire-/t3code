@@ -26,6 +26,84 @@ describe("turnFoldReplies", () => {
     expect([...selectRetainedTurnFoldAssistantIds(entries)]).toEqual(["context"]);
   });
 
+  describe("a long structured reply before more work", () => {
+    const decisions = {
+      kind: "assistant",
+      id: "decisions",
+      text: [
+        "Decisions so far:",
+        "",
+        "1. The fold keeps the reply before an answered question visible so the question keeps its context after the collapse.",
+        "2. A steer keeps the reply it responded to visible whenever the path back to it crossed an interactive pause of any kind.",
+        "3. A thin short sign-off keeps the substantive answer it followed visible even after several housekeeping tools ran between them.",
+        "4. Structured replies stay visible because a numbered list is the turn's real output, not interim progress narration.",
+      ].join("\n"),
+    } as const;
+    const final = {
+      kind: "assistant",
+      id: "final",
+      text: "All four decisions are now implemented and the full test suite passes locally, including the new fold retention cases; the web timeline and the mobile feed both pick the rule up through the shared selector, so no per-surface changes were needed, and I will open the pull request once the remaining checks settle.",
+    } as const;
+    const turnWithMoreWork = (...first: TurnFoldReplyEntry[]): TurnFoldReplyEntry[] => [
+      ...first,
+      { kind: "work" },
+      { kind: "assistant", id: "progress", text: "Implementing the remaining decisions now." },
+      { kind: "work" },
+      final,
+    ];
+
+    it("keeps a long numbered-list reply visible after later work", () => {
+      expect(decisions.text.length).toBeGreaterThanOrEqual(400);
+      expect([...selectRetainedTurnFoldAssistantIds(turnWithMoreWork(decisions))]).toEqual([
+        "decisions",
+      ]);
+    });
+
+    it("keeps a long reply with a heading visible after later work", () => {
+      const findings = {
+        ...decisions,
+        id: "findings",
+        text: `## Findings\n\nThe fold selector now recognizes structured replies by their shape rather than by their position in the turn, so a section written early survives the collapse even when the agent keeps working afterward; the same rule serves both the web timeline and the mobile feed through one shared function, commentary progress notes stay hidden as before, and the reply a steer responded to keeps its existing behavior unchanged.`,
+      };
+      expect([...selectRetainedTurnFoldAssistantIds(turnWithMoreWork(findings))]).toEqual([
+        "findings",
+      ]);
+    });
+
+    it("does not keep a commentary reply", () => {
+      expect([
+        ...selectRetainedTurnFoldAssistantIds(
+          turnWithMoreWork({ ...decisions, phase: "commentary" }),
+        ),
+      ]).toEqual([]);
+    });
+
+    it("does not keep long plain prose without structure", () => {
+      const prose = {
+        ...decisions,
+        id: "prose",
+        text: "I spent this pass reconciling the fold rules across the two surfaces, reading the shared selector and both of its callers, comparing the fixtures each test suite builds, walking the intermediate states a settled turn moves through before the collapse arrives, and convincing myself that the long decisions reply the agent wrote mid-turn was genuinely the turn's substance and worth keeping visible once the collapse happens.",
+      };
+      expect(prose.text.length).toBeGreaterThanOrEqual(400);
+      expect([...selectRetainedTurnFoldAssistantIds(turnWithMoreWork(prose))]).toEqual([]);
+    });
+
+    it("does not keep a short list reply", () => {
+      const shortList = {
+        kind: "assistant" as const,
+        id: "short-list",
+        text: "Plan:\n\n- Add the rule\n- Retain structured replies",
+      };
+      expect([...selectRetainedTurnFoldAssistantIds(turnWithMoreWork(shortList))]).toEqual([]);
+    });
+
+    it("does not keep a long structured reply that is itself the terminal reply", () => {
+      expect([
+        ...selectRetainedTurnFoldAssistantIds([{ kind: "work" }, { kind: "work" }, decisions]),
+      ]).toEqual([]);
+    });
+  });
+
   describe("a short sign-off after an answer", () => {
     const answer = {
       kind: "assistant",
