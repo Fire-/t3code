@@ -8,6 +8,7 @@ import {
   planPinnedReorder,
   resolveSettledThreadTimestamp,
   sortActiveThreadsByOrderKey,
+  sortPinnedThreadsByOrderKey,
   sortSettledThreads,
   sortThreads,
   type SettledThreadTimestampInput,
@@ -111,6 +112,112 @@ describe("sortThreads", () => {
     );
 
     expect(sorted.map((thread) => thread.id)).toEqual(["user-wrote", "agent-posted"]);
+  });
+});
+
+describe("planPinnedReorder across the pin tiers", () => {
+  const tieredKeysById = (keys: Record<string, string | null>) =>
+    new Map<string, string | null>(Object.entries(keys));
+
+  it("keeps a standard-tier row standard when it drops at the tier boundary", () => {
+    const assignments = planPinnedReorder({
+      orderedIds: ["home", "moved", "waiting"],
+      keysById: tieredKeysById({ home: "0t", waiting: "g", moved: "t" }),
+      movedId: "moved",
+      preserveLeadingTier: true,
+    });
+    expect(assignments).toEqual([{ id: "moved", orderKey: pinOrderKeyBetween(null, "g") }]);
+  });
+
+  it("keeps a top-tier row top-tier when it drops at the tier boundary", () => {
+    const assignments = planPinnedReorder({
+      orderedIds: ["home-kept", "home-moved", "waiting"],
+      keysById: tieredKeysById({ "home-kept": "0g", "home-moved": "0b", waiting: "m" }),
+      movedId: "home-moved",
+      preserveLeadingTier: true,
+    });
+    expect(assignments).toEqual([{ id: "home-moved", orderKey: pinOrderKeyBetween("0g", null) }]);
+  });
+
+  it("promotes a row dropped strictly above a top-tier row", () => {
+    const assignments = planPinnedReorder({
+      orderedIds: ["moved", "home"],
+      keysById: tieredKeysById({ home: "0b", moved: "t" }),
+      movedId: "moved",
+      preserveLeadingTier: true,
+    });
+    const key = assignments[0]!.orderKey;
+    expect(key).not.toBeNull();
+    expect(key > "0b").toBe(false);
+  });
+
+  it("demotes a top-tier row dropped strictly below a standard row", () => {
+    const assignments = planPinnedReorder({
+      orderedIds: ["waiting", "moved"],
+      keysById: tieredKeysById({ waiting: "g", moved: "0b" }),
+      movedId: "moved",
+      preserveLeadingTier: true,
+    });
+    const key = assignments[0]!.orderKey;
+    expect(key).not.toBeNull();
+    expect(key > "g").toBe(true);
+  });
+
+  it("keeps top-tier keys when the fallback rewrites the section", () => {
+    const keysById = new Map<string, string | null>([
+      ["home", "0b"],
+      ["waiting-1", null],
+      ["waiting-2", null],
+    ]);
+    const assignments = planPinnedReorder({
+      orderedIds: ["waiting-1", "waiting-2", "home"],
+      keysById,
+      movedId: "home",
+      preserveLeadingTier: true,
+    });
+    const keys = new Map(assignments.map(({ id, orderKey }) => [id, orderKey]));
+    expect(keys.get("home")).toMatch(/^0[a-z]+$/);
+    const updated = [
+      { id: "home", pinOrderKey: keys.get("home") },
+      { id: "waiting-1", pinOrderKey: keys.get("waiting-1") },
+      { id: "waiting-2", pinOrderKey: keys.get("waiting-2") },
+    ];
+    expect(sortPinnedThreadsByOrderKey(updated as never).map((thread) => thread.id)).toEqual([
+      "home",
+      "waiting-1",
+      "waiting-2",
+    ]);
+  });
+
+  it("materializes keyless standard rows below top-tier rows on a rewrite", () => {
+    const keysById = new Map<string, string | null>([
+      ["home", "0b"],
+      ["waiting-1", null],
+      ["waiting-2", null],
+    ]);
+    const assignments = planPinnedReorder({
+      orderedIds: ["home", "waiting-1", "waiting-2"],
+      keysById,
+      movedId: "home",
+      preserveLeadingTier: true,
+    });
+    const keys = new Map(assignments.map(({ id, orderKey }) => [id, orderKey]));
+    expect(keys.get("waiting-1")! > keys.get("home")!).toBe(true);
+    expect(keys.get("waiting-2")! > keys.get("waiting-1")!).toBe(true);
+  });
+
+  it("leaves the untiered behavior in place for the Active section", () => {
+    const keysById = new Map<string, string | null>([
+      ["home", "0t"],
+      ["waiting", "g"],
+      ["moved", "t"],
+    ]);
+    const assignments = planPinnedReorder({
+      orderedIds: ["home", "moved", "waiting"],
+      keysById,
+      movedId: "moved",
+    });
+    expect(assignments).toEqual([{ id: "moved", orderKey: pinOrderKeyBetween("0t", "g") }]);
   });
 });
 
