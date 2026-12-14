@@ -37,6 +37,7 @@ function SelectionHarness(props: {
       {viewport ? (
         <AssistantSelectionToolbar
           viewport={viewport}
+          isWorking={false}
           threadRef={threadRef}
           anchor={anchor}
           onCite={props.onCite}
