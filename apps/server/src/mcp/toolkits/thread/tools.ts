@@ -12,6 +12,8 @@ import {
   ProviderInteractionMode,
   RuntimeRequestId,
   ProviderUserInputAnswers,
+  ProviderRequestKind,
+  OrchestrationV2ApprovalEscalation,
   IsoDateTime,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
@@ -149,17 +151,31 @@ const question = Schema.Struct({
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
   description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+    "Pending questions and approvals in a thread. Omit `threadId` for this thread. list: their ids. read: one by `requestId`. respond: answer a question with `answers`. For an approval in a task you delegated: deny with a `note` the child reads as the reason, or escalate to the user with `recommendation` and `why`. Only the user can approve.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "respond"]),
+    action: Schema.Literals(["list", "read", "respond", "deny", "escalate"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
     answers: Schema.optional(ProviderUserInputAnswers),
+    note: Schema.optional(Schema.String),
+    recommendation: Schema.optional(Schema.Literals(["approve", "deny"])),
+    why: Schema.optional(Schema.String),
   }),
   success: Schema.Union([
     Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),
     Schema.Struct({ requestId: RuntimeRequestId, questions: Schema.Array(question) }),
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      kind: ProviderRequestKind,
+      detail: Schema.optional(Schema.String),
+      reason: Schema.optional(Schema.String),
+      escalation: Schema.optional(OrchestrationV2ApprovalEscalation),
+    }),
+    Schema.Struct({
+      status: Schema.Literals(["denied", "escalated"]),
+      noteDelivery: Schema.optional(Schema.Literals(["feedback", "queued", "failed"])),
+    }),
     OrchestrationV2DispatchCommandResult,
   ]),
 })
