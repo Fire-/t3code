@@ -694,15 +694,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // Work after a steer folds under its own key, so hold every fold the settled turn will have.
     const settledFoldRunIds = new Set(
       [
-        ...timelineTurnFoldRunIdsByEntryId({
-          timelineEntries,
-          latestRun,
-          runningRunId: null,
-          isWorking: false,
-          runlessWorkActive: false,
-          toolCallVisibility,
-          revealedMessageId,
-        }).values(),
+        ...timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId: null,
+            isWorking: false,
+            runlessWorkActive: false,
+            toolCallVisibility,
+            revealedMessageId,
+          },
+          m,
+        ).values(),
       ].filter((runId) => runId === heldRunId || runId.startsWith(`${heldRunId}:steer:`)),
     );
     const runIds = [...settledFoldRunIds].filter((runId) => !expandedRunIds.has(runId));
