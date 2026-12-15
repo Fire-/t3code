@@ -145,13 +145,13 @@ function paceMarkers(container: HTMLElement): string[] {
   });
 }
 
-// A row's pace text sits in a hidden description that the locators skip, so read it from the DOM.
-function rowText(container: HTMLElement, label: string): string {
-  const row = [...container.querySelectorAll<HTMLElement>("[aria-describedby]")].find((element) =>
-    element.getAttribute("aria-label")?.startsWith(`${label}:`),
+// Upstream folds a row's pace text into the row's accessible name (NVDA browse mode), so read it there.
+function rowLabel(container: HTMLElement, label: string): string {
+  return (
+    [...container.querySelectorAll<HTMLElement>("[aria-label]")]
+      .map((element) => element.getAttribute("aria-label") ?? "")
+      .find((name) => name.startsWith(`${label}:`)) ?? ""
   );
-  const description = row?.getAttribute("aria-describedby");
-  return description ? (document.getElementById(description)?.textContent ?? "") : "";
 }
 
 function usage(model: string, providers: ServerProvider[], sources: UsageLimitSourceSnapshot[]) {
@@ -171,7 +171,7 @@ it("shows the Factory limits for a model Droid serves itself, not the hub's", as
     usage(factoryModel.slug, [droidProvider([factoryModel])], [hub]),
   );
   // The row label carries the reading; the collapsed trigger repeats the window label and percent.
-  await expect.element(screen.getByLabelText("Standard: 60% left")).toBeInTheDocument();
+  await expect.element(screen.getByLabelText(/^Standard: 60% left/)).toBeInTheDocument();
   await expect.element(screen.getByText("Session")).not.toBeInTheDocument();
 });
 
@@ -183,10 +183,10 @@ it("shows the Session and Weekly rows of the hub a custom model's endpoint names
   );
   // A group with a weekly window starts collapsed, so open it to read the rows.
   await screen.getByRole("button", { name: /^Claude/ }).click();
-  await expect.element(screen.getByLabelText("Session: 90% left")).toBeInTheDocument();
-  await expect.element(screen.getByLabelText("Weekly: 20% left")).toBeInTheDocument();
-  await expect.poll(() => rowText(screen.container, "Session")).toContain("Under pace");
-  await expect.poll(() => rowText(screen.container, "Weekly")).toContain("Ahead of pace");
+  await expect.element(screen.getByLabelText(/^Session: 90% left/)).toBeInTheDocument();
+  await expect.element(screen.getByLabelText(/^Weekly: 20% left/)).toBeInTheDocument();
+  await expect.poll(() => rowLabel(screen.container, "Session")).toContain("Under pace");
+  await expect.poll(() => rowLabel(screen.container, "Weekly")).toContain("Ahead of pace");
   await expect.poll(() => paceMarkers(screen.container)).toEqual(["40", "43"]);
   await expect.element(screen.getByText("Standard")).not.toBeInTheDocument();
 });
@@ -212,6 +212,8 @@ it("shows the hub's error as unavailable when the hub is down", async () => {
     usage(hubModel.slug, [droidProvider([hubModel, factoryModel])], [hubDown]),
   );
   await expect.element(screen.getByText("Unavailable")).toBeInTheDocument();
-  await expect.element(screen.getByText("hub unreachable")).toBeInTheDocument();
+  await expect
+    .element(screen.getByLabelText("Limits: Unavailable. hub unreachable"))
+    .toBeInTheDocument();
   await expect.element(screen.getByText("Standard")).not.toBeInTheDocument();
 });
