@@ -192,6 +192,17 @@ export const ProviderAdapterEvent = Schema.Union([
     providerThreadId: ProviderThreadId,
     tasks: Schema.Array(OrchestrationV2PendingBackgroundTask),
   }),
+  /**
+   * A steer the provider accepted but threw away before the agent read it,
+   * usually because the turn stopped first. The user's message stays in the
+   * thread, marked as not delivered.
+   */
+  Schema.Struct({
+    type: Schema.Literal("steer.discarded"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    messageId: MessageId,
+  }),
   /** Unpersisted deltas go only to clients showing the row; final output arrives in turn_item.updated. */
   Schema.Struct({
     type: Schema.Literal("command_output.delta"),
@@ -220,6 +231,18 @@ export const ProviderAdapterEvent = Schema.Union([
     type: Schema.Literal("plan.updated"),
     driver: ProviderDriverKind,
     plan: OrchestrationV2PlanArtifact,
+  }),
+  /**
+   * The user widened the provider's own permissions from inside the session,
+   * for example by approving a request "for the rest of the session". Raises
+   * the thread's runtime mode so the next turn keeps that level; a mode at or
+   * below the thread's current one is ignored.
+   */
+  Schema.Struct({
+    type: Schema.Literal("runtime_mode.raised"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    runtimeMode: RuntimeMode,
   }),
   /** Ends a root turn. The server ends its stored provider turn too; no terminal provider_turn.updated is needed. */
   Schema.Struct({
@@ -850,6 +873,8 @@ export interface ProviderAdapterSessionRuntime {
   }) => Effect.Effect<boolean, ProviderAdapterError>;
   /** Excludes turn-scoped options from native thread load matching. */
   readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
+  /** Set if the provider compacts on its own before a send crosses its threshold, so handoffs may fill the model window. */
+  readonly handoffsIgnoreAutoCompact?: true;
   readonly ensureThread: (
     input: ProviderAdapterEnsureThreadInput,
   ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapterError>;
@@ -970,6 +995,15 @@ export interface ProviderAdapterSessionRuntime {
    * thread cannot leave Working. Marks with `needsUserAction` are then refused.
    */
   readonly holdsTurnForBackgroundWait?: true;
+  /**
+   * Applies a runtime mode change to work already in flight. Without it, a
+   * session that supports in-session mode switches picks up the new mode on
+   * its next turn.
+   */
+  readonly setRuntimeMode?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly runtimeMode: RuntimeMode;
+  }) => Effect.Effect<void, ProviderAdapterError>;
   readonly interruptTurn: (
     input: ProviderAdapterInterruptInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
