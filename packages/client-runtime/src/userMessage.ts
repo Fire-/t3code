@@ -21,7 +21,7 @@ import { imageMimeType } from "@t3tools/shared/image";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { videoMimeType } from "@t3tools/shared/video";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 /** The working row while T3 Code's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
@@ -53,7 +53,7 @@ export function resolveSteerMarker(
     readonly pending?: boolean | undefined;
     readonly undelivered?: boolean | undefined;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): SteerMarker | null {
   if (message.inputIntent !== "steer" && message.inputIntent !== "promoted_queued_to_steer") {
     return null;

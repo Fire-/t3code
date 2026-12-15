@@ -23,7 +23,7 @@ import {
   ProviderDriverKind,
 } from "@t3tools/contracts";
 import type { IdAllocatorV2Derive } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
@@ -184,7 +184,7 @@ export interface DroidMapperState {
 
 export interface DroidMapResult {
   readonly state: DroidMapperState;
-  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly events: ReadonlyArray<ProviderAdapterEvent>;
   /** Set for a notification type the mapper does not know; the adapter logs it. */
   readonly unknownType?: string;
 }
@@ -271,7 +271,7 @@ function nodeEvent(
   status: OrchestrationV2ExecutionNode["status"],
   startedAt: DateTime.Utc,
   completedAt: DateTime.Utc | null,
-): ProviderAdapterV2Event {
+): ProviderAdapterEvent {
   return {
     type: "node.updated",
     driver: DROID_DRIVER,
@@ -351,7 +351,7 @@ function reasoningEvents(
   text: string,
   now: DateTime.Utc,
   phase: "first" | "update" | "final",
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const streaming = phase !== "final";
   const status = streaming ? "running" : "completed";
   const completedAt = streaming ? null : now;
@@ -384,7 +384,7 @@ function textBlockEvents(
   surface: StreamSurface,
   now: DateTime.Utc,
   phase: "first" | "update" | "final",
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const streaming = phase !== "final";
   const status = streaming ? "running" : "completed";
   const completedAt = streaming ? null : now;
@@ -547,7 +547,7 @@ function mapThinkingDelta(
   if (current.completed) return unchanged(state);
   const block: StreamBlock = { ...current, text: current.text + delta };
   const sections = thinkingTextOf(block, false);
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   let nextItemOrdinal = state.nextItemOrdinal;
   const tails: Array<ThoughtSection> = [...(block.tailSections ?? [])];
 
@@ -659,7 +659,7 @@ function completeBlock(
   nextItemOrdinal: number,
 ): {
   readonly block: StreamBlock;
-  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly events: ReadonlyArray<ProviderAdapterEvent>;
   readonly nextItemOrdinal: number;
 } {
   if (block.kind === "thinking") return completeThinkingBlock(ctx, block, now, nextItemOrdinal);
@@ -686,7 +686,7 @@ function completeThinkingBlock(
   nextItemOrdinal: number,
 ): {
   readonly block: StreamBlock;
-  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly events: ReadonlyArray<ProviderAdapterEvent>;
   readonly nextItemOrdinal: number;
 } {
   if (block.completed) return { block, events: [], nextItemOrdinal };
@@ -695,7 +695,7 @@ function completeThinkingBlock(
   if (block.surface === undefined && existingTails.length === 0 && block.text.trim() === "") {
     return { block, events: [], nextItemOrdinal };
   }
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   const tails: Array<ThoughtSection> = [...existingTails];
   let surface = block.surface;
 
@@ -778,7 +778,7 @@ function mapRetraction(
 ): DroidMapResult {
   const messageId = asTrimmed(notification["messageId"]);
   if (messageId === undefined) return unchanged(state);
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   const blocks = new Map(state.blocks);
   let nextItemOrdinal = state.nextItemOrdinal;
   for (const [key, block] of state.blocks) {
@@ -926,7 +926,7 @@ function mapCreateMessage(
   }
   const answeredBy = assistantModelOf(message);
   let next: DroidMapperState = { ...state, assistantModel: answeredBy };
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   const reroute = rerouteNotice(next, ctx, answeredBy, now);
   if (reroute !== undefined) {
     events.push(...reroute.events);
@@ -983,7 +983,7 @@ export function flushDroidStreams(
   ctx: DroidEventContext,
   now: DateTime.Utc,
 ): DroidMapResult {
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   const blocks = new Map(state.blocks);
   for (const [key, block] of state.blocks) {
     if (block.completed) continue;
@@ -1166,7 +1166,7 @@ function toolItemEvent(
   surface: ToolSurface,
   now: DateTime.Utc,
   settlement: DroidToolSettlement | undefined,
-): ProviderAdapterV2Event {
+): ProviderAdapterEvent {
   return {
     type: "turn_item.updated",
     driver: DROID_DRIVER,
@@ -1209,7 +1209,7 @@ function updateTool(
     ordinal: state.nextItemOrdinal,
     startedAt: now,
   };
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   if (isNew || completed) {
     events.push(
       nodeEvent(
@@ -1277,7 +1277,7 @@ function mapScriptCalls(
   now: DateTime.Utc,
 ): DroidMapResult {
   let next = state;
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   for (const { toolUse, scriptToolUseId } of calls) {
     const mapped = recordToolUse(next, ctx, toolUse, toolNativeItemId(ctx, scriptToolUseId), now);
     next = mapped.state;
@@ -1438,7 +1438,7 @@ export function mapDroidProposedPlan(
     status: "active",
     markdown: input.markdown,
   };
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   if (input.previous !== undefined) {
     events.push({
       type: "plan.updated",
@@ -1518,7 +1518,7 @@ export function mapDroidTodoList(
     status: input.steps.every((step) => step.status === "completed") ? "completed" : "active",
     steps: input.steps,
   };
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   if (input.previous !== undefined && input.previous.id !== input.planId) {
     events.push({
       type: "plan.updated",
@@ -1613,7 +1613,7 @@ function threadUsageEvent(
   ctx: DroidEventContext,
   contextUsage: ThreadTokenUsageSnapshot,
   now: DateTime.Utc,
-): ProviderAdapterV2Event {
+): ProviderAdapterEvent {
   return {
     type: "provider_thread.updated",
     driver: DROID_DRIVER,
@@ -1816,7 +1816,7 @@ export function droidCompactionEvents(
     readonly startedAt: DateTime.Utc;
   },
   now: DateTime.Utc,
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const { ordinal, status, startedAt } = compaction;
   const nativeItemId = `compaction:${ctx.providerTurn.id}:${ordinal}`;
   const completedAt = status === "running" ? null : now;
@@ -1890,7 +1890,7 @@ export function settleDroidTurn(
   outcome: "completed" | "failed" | "interrupted" | "cancelled",
   now: DateTime.Utc,
 ): DroidMapResult {
-  const events: Array<ProviderAdapterV2Event> = [];
+  const events: Array<ProviderAdapterEvent> = [];
   const blocks = new Map(state.blocks);
   let nextItemOrdinal = state.nextItemOrdinal;
   for (const [key, block] of state.blocks) {

@@ -12,7 +12,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { derive } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -94,7 +94,7 @@ const feed = (
 ) => {
   const ctx = options.ctx ?? context();
   let state = options.state ?? createDroidTurnState({ firstItemOrdinal: 101 });
-  const perNotification: Array<ReadonlyArray<ProviderAdapterV2Event>> = [];
+  const perNotification: Array<ReadonlyArray<ProviderAdapterEvent>> = [];
   notifications.forEach((notification, index) => {
     const result = mapDroidNotification(
       state,
@@ -108,16 +108,15 @@ const feed = (
   return { state, perNotification, events: perNotification.flat() };
 };
 
-const ofType = <Type extends ProviderAdapterV2Event["type"]>(
-  events: ReadonlyArray<ProviderAdapterV2Event>,
+const ofType = <Type extends ProviderAdapterEvent["type"]>(
+  events: ReadonlyArray<ProviderAdapterEvent>,
   type: Type,
 ) =>
   events.filter(
-    (event): event is Extract<ProviderAdapterV2Event, { readonly type: Type }> =>
-      event.type === type,
+    (event): event is Extract<ProviderAdapterEvent, { readonly type: Type }> => event.type === type,
   );
 
-const turnItems = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+const turnItems = (events: ReadonlyArray<ProviderAdapterEvent>) =>
   ofType(events, "turn_item.updated").map((event) => event.turnItem);
 
 const MESSAGE_ID = "00000000-0000-4000-8000-0000000000a1";
@@ -1186,7 +1185,7 @@ describe("item ids [VAL-TURN-010]", () => {
     toolResult("a\n\n\n[Process exited with code 0]"),
   ];
 
-  const identities = (events: ReadonlyArray<ProviderAdapterV2Event>) => {
+  const identities = (events: ReadonlyArray<ProviderAdapterEvent>) => {
     const byKind = new Map<string, Set<string>>();
     const add = (kind: string, id: string) =>
       byKind.set(kind, (byKind.get(kind) ?? new Set()).add(id));
@@ -1250,7 +1249,7 @@ describe("item ids [VAL-TURN-010]", () => {
         providerTurn: providerTurn("provider-turn-2", 1),
       }),
     });
-    const collect = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+    const collect = (events: ReadonlyArray<ProviderAdapterEvent>) =>
       new Set([
         ...turnItems(events).map((item) => item.id),
         ...ofType(events, "node.updated").map((event) => String(event.node.id)),
@@ -1993,7 +1992,7 @@ describe("model reroute notice [VAL-HIST-014]", () => {
         selection: { instanceId: INSTANCE, model: "auto" },
       },
     });
-  const notices = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+  const notices = (events: ReadonlyArray<ProviderAdapterEvent>) =>
     turnItems(events).flatMap((item) => (item.type === "system_notice" ? [item] : []));
 
   it("[VAL-HIST-014] a reply from another model emits one system_notice naming it", () => {
@@ -2105,7 +2104,7 @@ describe("model reroute notice [VAL-HIST-014]", () => {
 describe("Droid notices", () => {
   const droidMessage = (message: Readonly<Record<string, unknown>>) =>
     ({ type: "create_message", message }) satisfies Notification;
-  const notices = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+  const notices = (events: ReadonlyArray<ProviderAdapterEvent>) =>
     turnItems(events).flatMap((item) => (item.type === "system_notice" ? [item] : []));
 
   it("a user_only system message is a completed system_notice carrying its text", () => {

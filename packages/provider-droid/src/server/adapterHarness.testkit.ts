@@ -80,8 +80,7 @@ const effortOf = (options: { readonly effort?: string | undefined }): string | n
 export const policy = (
   runtimeMode: RuntimeMode = "approval-required",
   interactionMode: "default" | "plan" = "default",
-) =>
-  ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({ runtimeMode, interactionMode, cwd: null });
+) => ProviderAdapter.ProviderAdapterRuntimePolicy.make({ runtimeMode, interactionMode, cwd: null });
 
 const T3_MCP_ENDPOINT = "http://127.0.0.1:3773/mcp";
 
@@ -200,7 +199,7 @@ export interface OpenOptions {
   readonly authSignal?: DroidAuthSignalService;
   readonly spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
   /** Replaces the adapter `makeAdapter` would build, for a test that builds it another way. */
-  readonly adapter?: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly adapter?: ProviderAdapter.ProviderAdapter["Service"];
   readonly binaryPath?: string;
   /** Closing it closes the session while the test keeps collecting the events it publishes. */
   readonly sessionScope?: Scope.Closeable;
@@ -237,10 +236,9 @@ export const openRuntime = Effect.fnUntraced(function* (
   const runtime = yield* options.sessionScope === undefined
     ? open
     : open.pipe(Scope.provide(options.sessionScope));
-  const queue = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-  const all: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
-  const streamEnded =
-    yield* Deferred.make<Exit.Exit<void, ProviderAdapter.ProviderAdapterV2Error>>();
+  const queue = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+  const all: Array<ProviderAdapter.ProviderAdapterEvent> = [];
+  const streamEnded = yield* Deferred.make<Exit.Exit<void, ProviderAdapter.ProviderAdapterError>>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) =>
       Effect.suspend(() => {
@@ -252,7 +250,7 @@ export const openRuntime = Effect.fnUntraced(function* (
     Effect.flatMap((exit) => Deferred.succeed(streamEnded, exit)),
     Effect.forkScoped,
   );
-  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
     Effect.gen(function* () {
       while (true) {
         const event = yield* Queue.take(queue);
@@ -359,11 +357,11 @@ const turnInputFor = Effect.fnUntraced(function* (
     },
     modelSelection: selection(effortOf(options), options.model ?? MODEL),
     runtimePolicy: policy(runtimeMode, options.interactionMode),
-  } satisfies ProviderAdapter.ProviderAdapterV2TurnInput;
+  } satisfies ProviderAdapter.ProviderAdapterTurnInput;
 });
 
 export const startTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   options: TurnOptions = {},
 ) {
@@ -372,7 +370,7 @@ export const startTurn = Effect.fnUntraced(function* (
 
 /** The turn the orchestrator starts for a `/compact` message. */
 export const compactTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   options: TurnOptions = {},
 ) {
@@ -482,17 +480,17 @@ export const launchBackgroundTask = Effect.fnUntraced(function* (process: FakeDr
 });
 
 /** The assistant message items the runtime published, in publication order. */
-export const assistantItems = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+export const assistantItems = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
   events.flatMap((event) =>
     event.type === "turn_item.updated" && event.turnItem.type === "assistant_message"
       ? [event.turnItem]
       : [],
   );
 
-export const isTerminal = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+export const isTerminal = (event: ProviderAdapter.ProviderAdapterEvent) =>
   event.type === "turn.terminal";
 
-export const terminals = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+export const terminals = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
   events.flatMap((event) => (event.type === "turn.terminal" ? [event] : []));
 
 /** `ensureThread` for a fresh thread, then a bound provider thread row. */
@@ -519,7 +517,7 @@ export const resume = Effect.fnUntraced(function* ({ runtime }: OpenRuntime, nat
 });
 
 /** The items whose latest published state is still in flight. */
-export const openItems = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) => {
+export const openItems = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) => {
   const latest = new Map<string, string>();
   for (const event of events) {
     if (event.type === "turn_item.updated") {
@@ -531,12 +529,12 @@ export const openItems = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV
   );
 };
 
-export const sessionStatuses = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+export const sessionStatuses = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
   events.flatMap((event) =>
     event.type === "provider_session.updated" ? [event.providerSession.status] : [],
   );
 
-export type Events = ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
+export type Events = ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>;
 
 /** The session's `lastError` after each update, which the thread's error summary is read beside. */
 export const sessionLastErrors = (events: Events) =>

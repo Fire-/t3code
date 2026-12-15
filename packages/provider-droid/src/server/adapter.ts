@@ -302,7 +302,7 @@ type TurnOutcome =
     };
 
 interface ActiveDroidTurn {
-  readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly turnInput: ProviderAdapter.ProviderAdapterTurnInput;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   mapper: DroidMapperState;
   /** The latest `error` notification's text: Droid sends the reason before the failing completion. */
@@ -646,7 +646,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
   const protocolError = (detail: string) =>
     new ProviderAdapter.ProviderAdapterProtocolError({ driver: DROID_PROVIDER, detail });
 
-  return ProviderAdapter.ProviderAdapterV2.of({
+  return ProviderAdapter.ProviderAdapter.of({
     instanceId: options.instanceId,
     driver: DROID_PROVIDER,
     getCapabilities: Effect.fn("DroidAdapter.getCapabilities")(function () {
@@ -656,7 +656,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn("DroidAdapterV2.openSession")(function* (
-      input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) {
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
@@ -708,8 +708,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         lastError: null,
       };
       const events = yield* Queue.unbounded<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+        ProviderAdapter.ProviderAdapterEvent,
+        ProviderAdapter.ProviderAdapterError | Cause.Done
       >();
       // Event handling and the start of a turn exclude each other, so a terminal cannot overtake
       // the events that open its turn and a turn is never installed while another settles.
@@ -824,7 +824,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
       const boundNativeId = () => threadState?.providerThread.nativeThreadRef?.nativeId;
 
-      const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+      const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
 
       const updateProviderSession =
@@ -886,7 +886,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       /** The mapper builds `provider_thread.updated` from the thread it was given, so adopt each one. */
       const emitMapped = Effect.fnUntraced(function* (
         state: DroidThreadState,
-        events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>,
+        events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
       ) {
         for (const event of events) {
           if (event.type === "provider_thread.updated") state.providerThread = event.providerThread;
@@ -2009,8 +2009,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
 
       /** The settings a turn or thread asks for, against the models the session reported. Records the ask. */
       const desiredSettings = (
-        policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-        modelSelection: ProviderAdapter.ProviderAdapterV2TurnInput["modelSelection"],
+        policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
+        modelSelection: ProviderAdapter.ProviderAdapterTurnInput["modelSelection"],
       ) => {
         asked = { runtimePolicy: policy, modelSelection };
         return droidSessionSettings({
@@ -2024,7 +2024,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       /** Droid takes autonomy changes mid-turn, so a new mode applies to the work in flight. */
       const setRuntimeMode = Effect.fnUntraced(function* (
         providerThread: OrchestrationV2ProviderThread,
-        runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
+        runtimeMode: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"],
       ) {
         const state = threadState;
         if (state === null || state.providerThread.id !== providerThread.id || ended || closing) {
@@ -2164,7 +2164,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       > => adoptSessionLoaded(...args).pipe(Effect.map(({ state }) => state));
 
       const ensureThread = Effect.fnUntraced(function* (
-        threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
+        threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
       ) {
         if (ended) return yield* protocolError("The Droid process has exited");
         if (threadState?.activeTurn != null) {
@@ -2226,7 +2226,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       const refreshIdentity = Effect.fnUntraced(function* (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       ) {
         const current = threadState;
         const nativeId = current?.providerThread.nativeThreadRef?.nativeId;
@@ -2563,7 +2563,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
       });
       const startTurn = Effect.fnUntraced(function* (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       ) {
         yield* refreshIdentity(turnInput);
         const state = threadState;
@@ -2746,7 +2746,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       const interruptTurn = Effect.fnUntraced(function* (
-        interruptInput: ProviderAdapter.ProviderAdapterV2InterruptInput,
+        interruptInput: ProviderAdapter.ProviderAdapterInterruptInput,
       ) {
         const state = threadState;
         const turn = state?.activeTurn ?? null;
@@ -2806,7 +2806,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       const steerTurn = Effect.fnUntraced(function* (
-        steerInput: ProviderAdapter.ProviderAdapterV2SteerInput,
+        steerInput: ProviderAdapter.ProviderAdapterSteerInput,
       ) {
         const notActive = () =>
           protocolError(`Droid turn ${steerInput.providerTurnId} is not active`);
@@ -2848,7 +2848,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       const respondToRuntimeRequest = Effect.fnUntraced(function* (
-        requestInput: ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput,
+        requestInput: ProviderAdapter.ProviderAdapterRuntimeRequestResponseInput,
       ) {
         const key = String(requestInput.requestId);
         const pending = pendingRequests.get(key);
@@ -2902,7 +2902,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
 
       const threadSnapshot = (
         state: DroidThreadState,
-      ): ProviderAdapter.ProviderAdapterV2ThreadSnapshot => {
+      ): ProviderAdapter.ProviderAdapterThreadSnapshot => {
         const threadId = state.providerThread.appThreadId ?? input.threadId;
         const nativeId = state.providerThread.nativeThreadRef?.nativeId ?? "";
         const messages = state.history.map((message, index): OrchestrationV2ConversationMessage => {
@@ -2936,7 +2936,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       };
 
       const readThreadSnapshot = Effect.fnUntraced(function* (
-        snapshotInput: ProviderAdapter.ProviderAdapterV2ReadThreadSnapshotInput,
+        snapshotInput: ProviderAdapter.ProviderAdapterReadThreadSnapshotInput,
       ) {
         const state = threadState;
         const wantedNativeId = snapshotInput.providerThread.nativeThreadRef?.nativeId;
@@ -2968,7 +2968,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
        * in `handleEvent` looks at it again.
        */
       const rollbackThread = Effect.fnUntraced(function* (
-        rollbackInput: ProviderAdapter.ProviderAdapterV2RollbackThreadInput,
+        rollbackInput: ProviderAdapter.ProviderAdapterRollbackThreadInput,
       ) {
         const row = rollbackInput.providerThread;
         const sourceId = row.nativeThreadRef?.nativeId;
@@ -3182,7 +3182,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
        * request runs beside it and settles it, like the events of any other turn.
        */
       const compactThread = Effect.fnUntraced(function* (
-        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       ) {
         yield* refreshIdentity(turnInput);
         const state = threadState;
@@ -3317,7 +3317,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
        * hosted before.
        */
       const forkThread = Effect.fnUntraced(function* (
-        forkInput: ProviderAdapter.ProviderAdapterV2ForkThreadInput,
+        forkInput: ProviderAdapter.ProviderAdapterForkThreadInput,
       ) {
         const source = forkInput.sourceProviderThread;
         const sourceId = source.nativeThreadRef?.nativeId;
@@ -3403,7 +3403,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }).pipe(permit.withPermits(1));
       });
 
-      const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+      const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
         instanceId: options.instanceId,
         driver: DROID_PROVIDER,
         providerSessionId: input.providerSessionId,

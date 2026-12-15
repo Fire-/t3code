@@ -41,7 +41,7 @@ const isForkError = Schema.is(ProviderAdapter.ProviderAdapterForkThreadError);
 const forkError = (error: unknown) =>
   isForkError(error) ? error : assert.fail("expected a ProviderAdapterForkThreadError");
 
-type ForkInput = ProviderAdapter.ProviderAdapterV2ForkThreadInput;
+type ForkInput = ProviderAdapter.ProviderAdapterForkThreadInput;
 
 const FORK_TITLE = "T3 Code fork";
 const TARGET_THREAD_ID = ThreadId.make("thread-droid-fork-target");

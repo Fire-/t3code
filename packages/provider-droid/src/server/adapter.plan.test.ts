@@ -28,7 +28,7 @@ import {
 } from "./adapterHarness.testkit.ts";
 import { FAKE_DROID_DEFAULT_SETTINGS, makeFakeDroid, type FakeDroid } from "./fakeDroid.testkit.ts";
 
-type Events = ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
+type Events = ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>;
 
 const PLAN_MARKDOWN = "Create `hello.txt` in the working directory containing the word `hi`.";
 const REQUEST_ID = "<uuid-1>";

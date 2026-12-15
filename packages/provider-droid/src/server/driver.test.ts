@@ -289,7 +289,7 @@ it.layer(layerTest)("DroidDriver", (it) => {
         const instanceId = ProviderInstanceId.make("droid-test");
         const threadId = ThreadId.make("thread-droid-auth");
         const modelSelection = { instanceId, model: "claude-opus-5-5" };
-        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
           runtimeMode: "approval-required",
           interactionMode: "default",
           cwd: process.cwd(),

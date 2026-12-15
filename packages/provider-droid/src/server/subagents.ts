@@ -19,7 +19,7 @@ import type {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
@@ -122,7 +122,7 @@ const CHILD_PROMPT_ORDINAL = 100;
 
 export interface DroidSubagentUpdate {
   readonly subagent: DroidSubagent;
-  readonly events: ReadonlyArray<ProviderAdapterV2Event>;
+  readonly events: ReadonlyArray<ProviderAdapterEvent>;
   /** The update announced the subagent, so its item ordinal is taken. */
   readonly surfaced: boolean;
 }
@@ -185,7 +185,7 @@ function childRootNodeEvent(
   child: ChildThreadSurface,
   status: OrchestrationV2Subagent["status"],
   completedAt: DateTime.Utc | null,
-): ProviderAdapterV2Event {
+): ProviderAdapterEvent {
   return {
     type: "node.updated",
     driver: DROID_DRIVER,
@@ -222,7 +222,7 @@ function childConversationEvents(
     readonly fromParent?: boolean;
   },
   derive: DroidEventContext["derive"],
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const { message, turnItem } = makeSubagentConversationArtifacts({
     messageId: derive.messageFromProviderItem({
       driver: DROID_DRIVER,
@@ -256,7 +256,7 @@ function childThreadOpened(
   parent: DroidSubagentParent,
   derive: DroidEventContext["derive"],
   now: DateTime.Utc,
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   return [
     {
       type: "app_thread.created",
@@ -307,7 +307,7 @@ function subagentEvents(
   status: OrchestrationV2Subagent["status"],
   result: string | null,
   now: DateTime.Utc,
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const settled = status !== "running";
   const completedAt = settled ? now : null;
   return [
@@ -618,7 +618,7 @@ export function droidChildThreadHistory(
   entries: ReadonlyArray<DroidTranscriptEntry>,
   derive: DroidEventContext["derive"],
   now: DateTime.Utc,
-): ReadonlyArray<ProviderAdapterV2Event> {
+): ReadonlyArray<ProviderAdapterEvent> {
   const surface = subagent.surface;
   const child = surface?.child ?? null;
   if (surface === undefined || child === null) return [];
@@ -627,7 +627,7 @@ export function droidChildThreadHistory(
   // Every user message in a child session is a Task prompt: the first launch's, or a resume's
   // follow-up in Droid's wrapping. Each launch already put its own on the thread.
   const history = entries.filter((entry) => !(entry.type === "message" && entry.role === "user"));
-  const events = history.flatMap((entry, index): ReadonlyArray<ProviderAdapterV2Event> => {
+  const events = history.flatMap((entry, index): ReadonlyArray<ProviderAdapterEvent> => {
     const nativeItemId = `${child.sessionId}:history:${index}`;
     const ordinal = CHILD_PROMPT_ORDINAL + 1 + index;
     if (entry.type === "message") {

@@ -48,9 +48,7 @@ import { FAKE_DROID_DEFAULT_SETTINGS, makeFakeDroid, type FakeDroid } from "./fa
 const isRollbackError = Schema.is(ProviderAdapter.ProviderAdapterRollbackThreadError);
 const isTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 
-type RollbackInput = Parameters<
-  ProviderAdapter.ProviderAdapterV2SessionRuntime["rollbackThread"]
->[0];
+type RollbackInput = Parameters<ProviderAdapter.ProviderAdapterSessionRuntime["rollbackThread"]>[0];
 
 const CHECKPOINT_ID = CheckpointId.make("checkpoint:droid-test:1");
 const REWIND_TITLE = "T3 Code rewind";

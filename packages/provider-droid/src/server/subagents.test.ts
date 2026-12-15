@@ -13,7 +13,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { derive } from "@t3tools/provider-core/server/IdAllocator";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 
 import type { DroidEventContext, DroidNotification } from "./events.ts";
@@ -170,19 +170,18 @@ const resumed = () => {
   return update!;
 };
 
-const ofType = <Type extends ProviderAdapterV2Event["type"]>(
-  events: ReadonlyArray<ProviderAdapterV2Event>,
+const ofType = <Type extends ProviderAdapterEvent["type"]>(
+  events: ReadonlyArray<ProviderAdapterEvent>,
   type: Type,
 ) =>
   events.filter(
-    (event): event is Extract<ProviderAdapterV2Event, { readonly type: Type }> =>
-      event.type === type,
+    (event): event is Extract<ProviderAdapterEvent, { readonly type: Type }> => event.type === type,
   );
 
-const subagentItemOf = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+const subagentItemOf = (events: ReadonlyArray<ProviderAdapterEvent>) =>
   ofType(events, "turn_item.updated").find((event) => event.turnItem.type === "subagent");
 
-const onChildThread = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+const onChildThread = (events: ReadonlyArray<ProviderAdapterEvent>) =>
   events.filter(
     (event) =>
       (event.type === "node.updated" && event.node.threadId === CHILD_THREAD) ||
@@ -507,7 +506,7 @@ describe("droidChildThreadHistory", () => {
       at(20),
     )!.subagent;
 
-  const itemsOf = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+  const itemsOf = (events: ReadonlyArray<ProviderAdapterEvent>) =>
     ofType(events, "turn_item.updated").map((event) => [
       event.turnItem.type,
       event.turnItem.ordinal,
@@ -598,7 +597,7 @@ describe("droidChildThreadHistory", () => {
 
   it("keeps the ids of a replay, so reading the transcript again updates the same items", () => {
     const entries = droidTranscriptEntries(childRecords);
-    const ids = (events: ReadonlyArray<ProviderAdapterV2Event>) =>
+    const ids = (events: ReadonlyArray<ProviderAdapterEvent>) =>
       ofType(events, "turn_item.updated").map((event) => event.turnItem.id);
     assert.deepStrictEqual(
       ids(droidChildThreadHistory(settled(), entries, derive, at(30))),

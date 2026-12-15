@@ -804,7 +804,7 @@ describe("DroidAdapterV2", () => {
           });
           return fake;
         });
-      const latestUsage = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) => {
+      const latestUsage = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) => {
         const latest = events.findLast(
           (event) =>
             event.type === "provider_thread.updated" && event.providerThread.contextUsage !== null,
@@ -813,7 +813,7 @@ describe("DroidAdapterV2", () => {
           ? latest.providerThread.contextUsage
           : undefined;
       };
-      const usageWindow = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+      const usageWindow = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
         latestUsage(events)?.maxTokens;
 
       it.effect("a new session knows its model's window, and its usage carries it", () =>
