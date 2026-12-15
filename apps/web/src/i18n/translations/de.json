@@ -13122,6 +13122,8 @@
   "3923e90b159dc12f": "Das Decodieren dieses Bildes hat zu lange gedauert.",
   "2f6d3ddf55da6c24": "Der Bilddecoder konnte nicht geladen werden.",
   "a807787449ddd55c": "Dieses Bild konnte nicht decodiert werden.",
+  "1fcb6114739e3770": "Nicht im Seitenquelltext",
+  "74ca2e5829fb68c4": "Nur Text aus dem Seitenquelltext kann zitiert werden",
   "59543fcececb5132": ["Z. ", ["start"], " bis Z. ", ["end"]],
   "edd2ca03885c8c63": "Der Pfad ist ein Verzeichnis oder eine Spezialdatei, keine normale Datei.",
   "a2351e890e06560d": "Die Datei ist binär und kann nicht als Text angezeigt werden.",

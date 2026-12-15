@@ -121,6 +121,7 @@ import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./fileP
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { FileFrameCite } from "./FileFrameCite";
 import { FileMarkdownCite } from "./FileMarkdownCite";
 import {
   type FileCommentAnnotationEntry,
@@ -330,8 +331,18 @@ export function WorkspaceBrowserPreview(props: {
   readonly title: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
+  /** Offers Cite over text selected in an HTML page; PDFs bring their own viewer. */
+  readonly cite?: {
+    readonly filePath: string;
+    readonly composerDraftTarget: ScopedThreadRef | DraftId;
+    readonly projectId?: ProjectId | undefined;
+    /** The composer's touch dock, when it is visible beside the panel. */
+    readonly chipAnchor: HTMLElement | null;
+  };
 }) {
   const messages = useMessages();
+  const [citeHost, setCiteHost] = useState<HTMLDivElement | null>(null);
+  const [citeDock, setCiteDock] = useState<HTMLDivElement | null>(null);
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const pdf = isPdfPreviewFile(props.absolutePath);
   const resource = workspaceAssetResource({
@@ -404,7 +415,7 @@ export function WorkspaceBrowserPreview(props: {
     );
   }
   const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
-  return (
+  const preview = (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
@@ -421,6 +432,28 @@ export function WorkspaceBrowserPreview(props: {
         />
       }
     />
+  );
+  if (pdf || props.cite === undefined) return preview;
+  return (
+    <div ref={setCiteHost} className="relative flex min-h-0 flex-1 flex-col">
+      {preview}
+      {/* The touch Cite chip and its comment form dock here when the composer is not visible. */}
+      <div
+        data-file-cite-dock="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-2"
+      >
+        <div ref={setCiteDock} />
+      </div>
+      <FileFrameCite
+        host={citeHost}
+        anchor={props.cite.chipAnchor ?? citeDock}
+        raiseTouchChip={props.cite.chipAnchor === null}
+        filePath={props.cite.filePath}
+        composerDraftTarget={props.cite.composerDraftTarget}
+        environmentId={props.environmentId}
+        projectId={props.cite.projectId}
+      />
+    </div>
   );
 }
 
@@ -2145,6 +2178,12 @@ function FilePreviewPanelContent({
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              cite={{
+                filePath: relativePath,
+                composerDraftTarget,
+                projectId,
+                chipAnchor: citeChipAnchor ?? null,
+              }}
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview

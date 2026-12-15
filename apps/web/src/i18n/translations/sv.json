@@ -12947,6 +12947,8 @@
   "3923e90b159dc12f": "Det tog för lång tid att avkoda bilden.",
   "2f6d3ddf55da6c24": "Kunde inte läsa in bildavkodaren.",
   "a807787449ddd55c": "Kunde inte avkoda den här bilden.",
+  "1fcb6114739e3770": "Finns inte i sidans källkod",
+  "74ca2e5829fb68c4": "Bara text i sidans källkod kan citeras",
   "59543fcececb5132": ["L", ["start"], " till L", ["end"]],
   "edd2ca03885c8c63": "Sökvägen är en katalog eller specialfil, inte en vanlig fil.",
   "a2351e890e06560d": "Filen är binär och kan inte visas som text.",
