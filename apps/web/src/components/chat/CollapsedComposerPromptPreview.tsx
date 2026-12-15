@@ -1,6 +1,6 @@
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
-import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
+import { assistantCitationLabel, taskCitationLabel } from "@t3tools/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { msg, useMessages } from "gt-react";
@@ -8,6 +8,7 @@ import { fileDisplayName } from "@t3tools/shared/path";
 import {
   CircleDashedIcon,
   ImageIcon,
+  ListTodoIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
   MonitorIcon,
@@ -89,6 +90,15 @@ function renderSegments(
             <QuoteIcon aria-hidden="true" />
             <ContextChipLabel className="max-w-[16em]">
               {assistantCitationLabel(segment.citation)}
+            </ContextChipLabel>
+          </ContextChip>
+        );
+      case "task-citation":
+        return (
+          <ContextChip key={key} kind="citation">
+            <ListTodoIcon aria-hidden="true" />
+            <ContextChipLabel className="max-w-[16em]">
+              {taskCitationLabel(segment.taskCitation)}
             </ContextChipLabel>
           </ContextChip>
         );

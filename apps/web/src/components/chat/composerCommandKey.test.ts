@@ -42,6 +42,8 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
         waitForComposition: () => undefined,
         requestSelectionRange: vi.fn(),
         requestCitationComment: vi.fn(),
+        requestTaskCitationComment: vi.fn(),
+        discardYieldedCitation: vi.fn(),
         readSnapshot: () => ({
           value: prompt,
           cursor: prompt.length,
