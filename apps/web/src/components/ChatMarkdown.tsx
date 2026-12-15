@@ -13,17 +13,10 @@ import {
   inlineCodeFilePathCandidate,
   parseMarkdownSandboxFileLink,
   markdownImageSizeKey,
-  safeDecodeURIComponent,
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
-import {
-  isHostPath,
-  isWindowsAbsolutePath,
-  isWindowsDrivePath,
-  resolveWorkspaceFilePath,
-  stripSlashPrefixedWindowsDrive,
-} from "@t3tools/shared/path";
+import { isHostPath, isWindowsDrivePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
 import { usePullRequestLinking } from "~/hooks/usePullRequestLinking";
 import {
   AuthFilesystemReadScope,
@@ -1345,11 +1338,6 @@ function MarkdownCode({
   );
 }
 
-/** Drive paths keep backslash escapes literally, so brackets and backslashes go out as character references. */
-function fileLinkCopyMarkdown(label: string, href: string): string {
-  return `[${label.replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(href)})`;
-}
-
 const CHAT_MARKDOWN_COMPONENTS = {
   h1: markdownHeadingRenderer(1),
   h2: markdownHeadingRenderer(2),
@@ -1619,19 +1607,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
               : undefined;
       const canOpenInPreview =
         canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
-      // The foreign-path rule in `packages/shared/src/markdownLinks.ts` refuses a drive or UNC path
-      // from another OS, so no chip renders; the anchor still copies its label as shown.
-      const foreignOsFileLinkCopy = isWindowsAbsolutePath(
-        stripSlashPrefixedWindowsDrive(safeDecodeURIComponent(normalizedHref)),
-      )
-        ? fileLinkCopyMarkdown(plainHastText(node) || normalizedHref, normalizedHref)
-        : undefined;
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
           {...props}
           className={cn(props.className, pullRequestAutolink === "commit" && "font-mono")}
-          data-markdown-copy={pullRequestCopy ?? foreignOsFileLinkCopy}
+          data-markdown-copy={pullRequestCopy}
           data-markdown-image-link={!hasText || undefined}
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
@@ -1862,7 +1843,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const copyMarkdown =
       source.startsWith("[") && source.includes("](")
         ? source
-        : fileLinkCopyMarkdown(label || fileLinkMeta.basename, normalizedHref);
+        : // Drive paths keep backslash escapes literally, so character references stand in.
+          `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(normalizedHref)})`;
     // Path, blank, and image-only labels render as a chip; any other label is the link itself.
     const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
