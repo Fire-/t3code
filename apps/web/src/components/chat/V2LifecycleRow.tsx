@@ -474,11 +474,16 @@ export function SubagentTurnItemLink({
   anchorRowId,
   onOpenThread,
   background,
+  detailTarget,
+  promptOmitted,
 }: {
   parentRef: ScopedThreadRef;
   item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
   anchorRowId?: string;
   onOpenThread: Parameters<typeof SubagentTimelineLink>[0]["onOpenThread"];
+  /** The turn item to fetch when the row expands, when the server left its prompt or report out. */
+  detailTarget?: Parameters<typeof useTurnItemDetail>[0];
+  promptOmitted?: boolean;
   background?: {
     childThreadId: ThreadId | null | undefined;
     fallbackTitle: string;
@@ -504,6 +509,8 @@ export function SubagentTurnItemLink({
       threadId={background?.childThreadId ?? item.childThreadId}
       remote={item.remoteChild}
       {...(anchorRowId === undefined ? {} : { anchorRowId })}
+      {...(detailTarget === undefined ? {} : { detailTarget })}
+      {...(promptOmitted === undefined ? {} : { promptOmitted })}
       onOpenThread={onOpenThread}
       background={background ? { ...background, prompt: item.prompt } : undefined}
     />
@@ -560,9 +567,10 @@ function SubagentTimelineLink(props: {
   const ctx = use(TimelineRowCtx);
   const groupView = use(WorkGroupViewCtx);
   const detailKey = `subagent-detail:${props.subagentId}`;
+  // The Details dialog renders this row outside the timeline, where neither context is provided.
   const expandedEntries =
-    groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
-  const [expanded, setExpanded] = useState(() => expandedEntries.has(detailKey));
+    groupView?.state.expandedEntries ?? ctx?.workGroupViewState.expandedEntries;
+  const [expanded, setExpanded] = useState(() => expandedEntries?.has(detailKey) ?? false);
   const syncLayout = useSyncLayout();
   const threadId = props.threadId ?? agent?.childThreadId ?? null;
   // A task in a linked environment opens there, or read-only through this one.
@@ -585,7 +593,7 @@ function SubagentTimelineLink(props: {
   const fetches = expanded && open === null && props.detailTarget != null;
   const fetchedDetail = useTurnItemDetail(
     fetches ? (props.detailTarget ?? null) : null,
-    ctx.turnItemSource?.detail,
+    ctx?.turnItemSource?.detail,
   );
   const fetchedItem = fetches ? fetchedDetail.data?.item : undefined;
   const fetched = fetchedItem?.type === "subagent" ? fetchedItem : null;
@@ -604,9 +612,9 @@ function SubagentTimelineLink(props: {
   const toggleDetail = () => {
     const next = !expanded;
     if (groupView) groupView.onToggleEntry();
-    else ctx.onToggleWorkEntry(props.anchorRowId ?? detailKey);
-    if (next) expandedEntries.add(detailKey);
-    else expandedEntries.delete(detailKey);
+    else ctx?.onToggleWorkEntry(props.anchorRowId ?? detailKey);
+    if (next) expandedEntries?.add(detailKey);
+    else expandedEntries?.delete(detailKey);
     setExpanded(next);
     syncLayout();
   };
