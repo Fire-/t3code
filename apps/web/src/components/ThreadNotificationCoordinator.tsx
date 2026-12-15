@@ -415,7 +415,7 @@ export function startThreadNotifications(
                   state,
                   "input",
                   m,
-                  escalationNotificationBody(escalated, state.thread.title),
+                  escalationNotificationBody(escalated, state.thread.title, m),
                 ),
               );
             }

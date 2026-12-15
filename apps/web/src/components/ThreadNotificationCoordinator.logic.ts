@@ -1,6 +1,6 @@
 import type { ChildThreadApproval } from "@t3tools/client-runtime/state/thread-requests";
-import { msg } from "gt-react";
-import { m } from "../i18n/messages";
+import { mSource, msg } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import {
   effectiveSnoozed,
   type ThreadSnoozeShell,
@@ -155,10 +155,11 @@ export function takeNewEscalations(
 export function escalationNotificationBody(
   entry: ChildThreadApproval,
   parentTitle: string,
+  resolve: MessageResolver = mSource,
 ): string {
   const escalation = entry.approval.escalation;
-  if (escalation === undefined) return m(msg`${{ child: entry.title }} needs your approval.`);
-  return m(
+  if (escalation === undefined) return resolve(msg`${{ child: entry.title }} needs your approval.`);
+  return resolve(
     msg`${{ child: entry.title }} needs your approval. ${{ parent: escalation.byTitle?.trim() || parentTitle }} recommends ${{ recommendation: escalation.recommendation }}: ${{ why: escalation.why }}`,
   );
 }
