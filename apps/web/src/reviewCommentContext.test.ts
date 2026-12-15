@@ -6,6 +6,7 @@ import {
   projectComposerContextForProvider,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  HTML_RENDER_SECTION_TITLE,
   isFileQuoteReviewComment,
   isUserAuthoredReviewComment,
 } from "@t3tools/shared/reviewCommentFormat";
@@ -120,6 +121,30 @@ describe("review comment context parsing", () => {
       contents,
     });
     expect(withoutQuote.quote).toBeUndefined();
+  });
+
+  it("keeps an HTML render cite's section, with or without a note, through to the provider", () => {
+    for (const note of ["", "Too dark"]) {
+      const cite = buildFileReviewComment({
+        id: "render-cite",
+        filePath: "Report.html",
+        startLine: 4,
+        endLine: 4,
+        text: note,
+        contents: "<!doctype html>\n<html><body>\n<h1>Sheets</h1>\n<p><b>Scarlet</b> Witch</p>\n",
+        quote: { exact: "Scarlet", prefix: "Sheets ", suffix: " Witch" },
+        sectionTitle: HTML_RENDER_SECTION_TITLE,
+      });
+      expect(cite.sectionTitle).toBe("HTML render");
+      const record = reviewCommentContextRecord(cite);
+      expect(reviewCommentFromRecord(record).sectionTitle).toBe("HTML render");
+      const payload = projectComposerContextForProvider({
+        text: formatComposerContextReference(record),
+        records: [record],
+      });
+      expect(payload).toContain("file: Report.html");
+      expect(payload).toContain("section: HTML render");
+    }
   });
 
   it("formats mixed diff-side selections with the mobile review-comment contract", () => {

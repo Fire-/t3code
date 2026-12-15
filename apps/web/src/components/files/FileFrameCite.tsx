@@ -111,8 +111,8 @@ function frameOrigin(frame: HTMLIFrameElement) {
 }
 
 /**
- * Offers Cite over text selected in an HTML file's browser preview; citing lands a file comment
- * chip in the composer draft, with the source lines and the quoted text.
+ * Offers Cite over text selected in an HTML page: a file's browser preview or a published render.
+ * Citing lands a file comment chip in the composer draft, with the source lines and the quoted text.
  */
 export function FileFrameCite(props: {
   /** Holds the preview's frames. */
@@ -121,6 +121,7 @@ export function FileFrameCite(props: {
   readonly anchor: HTMLElement | null;
   readonly raiseTouchChip?: boolean | undefined;
   readonly filePath: string;
+  readonly sectionTitle?: string | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | undefined;
@@ -191,6 +192,7 @@ export function FileFrameCite(props: {
       anchor={props.anchor}
       raiseTouchChip={props.raiseTouchChip}
       filePath={props.filePath}
+      sectionTitle={props.sectionTitle}
       composerDraftTarget={props.composerDraftTarget}
       environmentId={props.environmentId}
       projectId={props.projectId}

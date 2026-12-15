@@ -86,6 +86,8 @@ export function buildFileReviewComment(input: {
   text: string;
   contents: string;
   quote?: ReviewCommentQuote | undefined;
+  /** Defaults to a file comment or excerpt, by whether the comment has text. */
+  sectionTitle?: string | undefined;
 }): ReviewCommentContext {
   const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
   const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
@@ -98,7 +100,7 @@ export function buildFileReviewComment(input: {
     sectionId,
     sectionTitle: resolveReviewCommentSectionTitle({
       sectionId,
-      sectionTitle: FILE_COMMENT_SECTION_TITLE,
+      sectionTitle: input.sectionTitle ?? FILE_COMMENT_SECTION_TITLE,
       text: trimmedText,
     }),
     filePath: input.filePath,

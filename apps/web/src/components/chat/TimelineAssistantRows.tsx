@@ -469,6 +469,7 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+        cite={ctx.htmlRenderCite}
       />
     </div>
   );

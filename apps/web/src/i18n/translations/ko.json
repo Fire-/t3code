@@ -8586,6 +8586,7 @@
   "f6297a96d28466a3": ["L", ["start"], "~L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "파일 댓글",
+  "493a04fc0ecab9ed": "HTML 렌더링",
   "3abbdc3094b1008f": "검토 가이드",
   "ceaff808ba0d18b9": ["PR #", ["number"], " 검토"],
   "872ff6a35b52bd14": [["start"], "~", ["end"]],

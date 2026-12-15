@@ -11,6 +11,7 @@ import {
   type EnvironmentId,
   type MessageId,
   type OrchestrationV2TurnItem,
+  type ProjectId,
   type RunAttemptId,
   type ScopedThreadRef,
   type ServerProviderSkill,
@@ -24,6 +25,7 @@ import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRunt
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
+import type { DraftId } from "../../composerDraftStore";
 import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -44,6 +46,13 @@ export interface TurnItemSource {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
+}
+
+export interface HtmlRenderCiteTarget {
+  readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  readonly projectId: ProjectId | undefined;
+  /** The composer's touch dock, where the touch Cite chip mounts. */
+  readonly chipAnchor: HTMLElement | null;
 }
 
 export interface TimelineRowSharedState {
@@ -82,6 +91,8 @@ export interface TimelineRowSharedState {
    * loads it through its own route.
    */
   renderHtmlRender: ((row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode) | undefined;
+  /** Where a cite from a published HTML visual goes; absent, as in the guest view, it cannot be cited. */
+  htmlRenderCite: HtmlRenderCiteTarget | undefined;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
   subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;

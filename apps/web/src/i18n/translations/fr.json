@@ -9239,6 +9239,7 @@
   "f6297a96d28466a3": ["L", ["start"], " à L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "Commentaire de fichier",
+  "493a04fc0ecab9ed": "Rendu HTML",
   "3abbdc3094b1008f": "Guide de revue",
   "ceaff808ba0d18b9": ["Revue de la PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " à ", ["end"]],

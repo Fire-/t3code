@@ -8683,6 +8683,7 @@
   "f6297a96d28466a3": ["L", ["start"], "〜L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "ファイルへのコメント",
+  "493a04fc0ecab9ed": "HTML レンダリング",
   "3abbdc3094b1008f": "レビューガイド",
   "ceaff808ba0d18b9": ["PR #", ["number"], " のレビュー"],
   "872ff6a35b52bd14": [["start"], "〜", ["end"]],

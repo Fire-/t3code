@@ -9132,6 +9132,7 @@
   "f6297a96d28466a3": ["L", ["start"], " till L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "Filkommentar",
+  "493a04fc0ecab9ed": "HTML-rendering",
   "3abbdc3094b1008f": "Granskningsguide",
   "ceaff808ba0d18b9": ["Granskning av PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " till ", ["end"]],

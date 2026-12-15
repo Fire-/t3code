@@ -18,6 +18,8 @@ import {
 export type ReviewCommentLine = DiffExcerptLine;
 
 export const FILE_COMMENT_SECTION_TITLE = "File comment";
+/** The section of a cite from a published HTML render, which is a page and not a workspace file. */
+export const HTML_RENDER_SECTION_TITLE = "HTML render";
 const FILE_EXCERPT_SECTION_TITLE = "File excerpt";
 
 // Matches ReviewCommentContextRecord schema limits in @t3tools/contracts.

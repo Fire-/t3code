@@ -133,6 +133,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
 import {
+  type HtmlRenderCiteTarget,
   type TimelineRowSharedState,
   type TimelineRowActivityState,
   TimelineRowCtx,
@@ -337,6 +338,8 @@ interface MessagesTimelineProps {
     intent?: SideThreadOpenIntent,
   ) => void;
   renderHtmlRender?: TimelineRowSharedState["renderHtmlRender"];
+  /** Where a cite from a published HTML visual goes; its touch chip docks at `citeChipAnchor`. */
+  htmlRenderCite?: Omit<HtmlRenderCiteTarget, "chipAnchor"> | undefined;
   turnItemSource?: TimelineRowSharedState["turnItemSource"];
   /**
    * The thread this one is a subagent or side chat of; `open` is absent when it cannot be
@@ -470,6 +473,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onOpenThread,
   subagentRequests,
   renderHtmlRender,
+  htmlRenderCite,
   turnItemSource,
   parentThreadLink = null,
   workflowOpening = null,
@@ -1549,6 +1553,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenThread,
     subagentRequests,
     renderHtmlRender,
+    htmlRenderCite:
+      htmlRenderCite === undefined ? undefined : { ...htmlRenderCite, chipAnchor: citeChipAnchor },
     turnItemSource,
     workflowOpening,
     onForkFromRun,

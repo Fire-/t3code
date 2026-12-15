@@ -1,5 +1,10 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { FILE_PREVIEW_SCROLL_SCRIPT, readFrameSelection } from "@t3tools/shared/htmlRender";
+import {
+  FILE_PREVIEW_SCROLL_SCRIPT,
+  FRAME_SELECTION_SCRIPT,
+  readFrameSelection,
+} from "@t3tools/shared/htmlRender";
+import { HTML_RENDER_SECTION_TITLE } from "@t3tools/shared/reviewCommentFormat";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
@@ -43,14 +48,17 @@ function pageReady() {
   });
 }
 
-function pageUrl() {
-  const url = URL.createObjectURL(
-    new Blob([pageSource + FILE_PREVIEW_SCROLL_SCRIPT], { type: "text/html" }),
-  );
+/** The page as served with `reporter`: a workspace preview's by default. */
+function pageUrl(reporter = FILE_PREVIEW_SCROLL_SCRIPT) {
+  const url = URL.createObjectURL(new Blob([pageSource + reporter], { type: "text/html" }));
   return { url, [Symbol.dispose]: () => URL.revokeObjectURL(url) };
 }
 
-function Harness(props: { readonly src: string }) {
+function Harness(props: {
+  readonly src: string;
+  readonly filePath?: string;
+  readonly sectionTitle?: string;
+}) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   return (
@@ -66,7 +74,8 @@ function Harness(props: { readonly src: string }) {
       <FileFrameCite
         host={host}
         anchor={dock}
-        filePath="report.html"
+        filePath={props.filePath ?? "report.html"}
+        sectionTitle={props.sectionTitle}
         composerDraftTarget={threadRef}
         environmentId={environmentId}
       />
@@ -174,6 +183,29 @@ describe("FileFrameCite", () => {
     await expect.element(page.getByRole("textbox", { name: "Comment on lines L4" })).toBeVisible();
     // Citing clears the page's selection, as it does for the app's own text.
     await vi.waitFor(() => expect(selection.reports.at(-1)).toBeNull());
+  });
+
+  it("cites a published render under its own section, named after the page", async () => {
+    using _draft = clearsDraft();
+    // A render's page reports selections with the reporter the asset route appends on request.
+    using source = pageUrl(FRAME_SELECTION_SCRIPT);
+    await using _screen = await render(
+      <Harness src={source.url} filePath="Report.html" sectionTitle={HTML_RENDER_SECTION_TITLE} />,
+    );
+    await page.frameLocator(page.getByTitle("Report")).getByText("Neon").dblClick();
+
+    const cite = page.getByRole("button", { name: "Cite selection in composer" });
+    await expect.element(cite).toBeVisible();
+    await cite.click();
+    expect(draftReviewComments()).toEqual([
+      expect.objectContaining({
+        filePath: "Report.html",
+        sectionTitle: "HTML render",
+        rangeLabel: "L4",
+        quote: { exact: "Neon", prefix: "Pass two Caption: ", suffix: " thumbnail sheet" },
+      }),
+    ]);
+    expect(draftReviewComments()[0]?.diff).toContain("<b>Neon</b> thumbnail sheet");
   });
 
   it("refuses text the page wrote that its source does not hold", async () => {

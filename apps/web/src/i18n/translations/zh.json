@@ -8392,6 +8392,7 @@
   "f6297a96d28466a3": ["L", ["start"], " 至 L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "文件评论",
+  "493a04fc0ecab9ed": "HTML 渲染",
   "3abbdc3094b1008f": "审查导览",
   "ceaff808ba0d18b9": ["PR #", ["number"], " 审查"],
   "872ff6a35b52bd14": [["start"], " 至 ", ["end"]],

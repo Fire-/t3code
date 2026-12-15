@@ -9033,6 +9033,7 @@
   "f6297a96d28466a3": ["L", ["start"], " to L", ["end"]],
   "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "File comment",
+  "493a04fc0ecab9ed": "HTML render",
   "3abbdc3094b1008f": "Review guide",
   "ceaff808ba0d18b9": ["PR #", ["number"], " review"],
   "872ff6a35b52bd14": [["start"], " to ", ["end"]],

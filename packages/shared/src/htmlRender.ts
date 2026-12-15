@@ -287,6 +287,8 @@ const KEY_DOWN_METHOD = "t3/notifications/keydown";
 const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 
 export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
+/** Asks the asset route to serve a render with FRAME_SELECTION_SCRIPT, so its text can be cited. */
+export const HTML_RENDER_SELECTION_PARAM = "t3-selection";
 
 // Served with the fullscreen document so previously published pages get the bridge too.
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>

@@ -15,8 +15,10 @@ import {
 } from "@t3tools/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
+  FRAME_SELECTION_SCRIPT,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_SELECTION_PARAM,
 } from "@t3tools/shared/htmlRender";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
 import {
@@ -276,6 +278,7 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
     readonly renderIntent?: "mcp-app" | "file-preview";
     readonly mcpAppDocumentProof?: string;
     readonly forwardHtmlEscape?: boolean;
+    readonly reportSelection?: boolean;
   },
   rangeHeader?: string,
   ifRangeHeader?: string,
@@ -333,21 +336,36 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       );
     }
   }
-  if (
-    asset.forwardHtmlEscape &&
-    !asset.download &&
-    headers["Content-Type"] === "text/html; charset=utf-8"
-  ) {
+  // A published HTML render asks for the selection reporter so the app can cite its text; the
+  // full screen viewer's page also forwards Escape.
+  const framedHtmlTail =
+    !asset.download && headers["Content-Type"] === "text/html; charset=utf-8"
+      ? `${asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : ""}${asset.reportSelection ? FRAME_SELECTION_SCRIPT : ""}`
+      : "";
+  if (framedHtmlTail !== "") {
+    const tail = new TextEncoder().encode(framedHtmlTail);
+    const fs = yield* FileSystem.FileSystem;
+    const info = yield* fs.stat(asset.path);
+    const modifiedAt = Option.getOrUndefined(info.mtime);
+    if (modifiedAt !== undefined) {
+      // The appended scripts are part of the body, so a server whose scripts changed must not
+      // revalidate a cached copy that carries the old ones.
+      const digest = yield* Digest.Digest;
+      const tailHash = yield* digest.digestHex(Digest.sha256, tail);
+      headers.ETag = weakFileEtag(info.size, modifiedAt.getTime(), `${tailHash.slice(0, 12)}-`);
+      if (matchesIfNoneMatch(conditionalHeaders?.ifNoneMatch, headers.ETag)) {
+        return HttpServerResponse.empty({
+          status: 304,
+          headers: { ...headers, Vary: "Accept-Encoding" },
+        });
+      }
+    }
     if (method === "HEAD") {
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
-    const fs = yield* FileSystem.FileSystem;
-    return HttpServerResponse.stream(
-      fs
-        .stream(asset.path)
-        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(HTML_RENDER_ESCAPE_SCRIPT)))),
-      { headers },
-    );
+    return HttpServerResponse.stream(fs.stream(asset.path).pipe(Stream.concat(Stream.make(tail))), {
+      headers,
+    });
   }
   const mediaFile = asset.file;
   const mediaInfo = mediaFile ? yield* statMediaFile(asset.path, mediaFile) : undefined;
@@ -764,7 +782,11 @@ export const layerAssetRoute = HttpRouter.add(
       );
     }
     return yield* assetFileResponse(
-      { ...asset, forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM) },
+      {
+        ...asset,
+        forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
+        reportSelection: url.value.searchParams.has(HTML_RENDER_SELECTION_PARAM),
+      },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],
       request.method === "HEAD" ? "HEAD" : "GET",

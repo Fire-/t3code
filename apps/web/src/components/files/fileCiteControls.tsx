@@ -127,6 +127,8 @@ export function FileCiteControls(props: {
    */
   readonly raiseTouchChip?: boolean | undefined;
   readonly filePath: string;
+  /** The cite's section, when the quoted page is not a file comment's usual file. */
+  readonly sectionTitle?: string | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | undefined;
@@ -162,6 +164,7 @@ export function FileCiteControls(props: {
       text: "",
       contents: open.sourceText,
       quote: { exact: open.quote.text, prefix: open.quote.prefix, suffix: open.quote.suffix },
+      sectionTitle: props.sectionTitle,
     });
     addReviewComment(props.composerDraftTarget, next);
     props.onCited();

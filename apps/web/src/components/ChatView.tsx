@@ -4170,6 +4170,7 @@ export default function ChatView(props: ChatViewProps) {
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   citeChipAnchor={citeChipAnchor}
+                  htmlRenderCite={{ composerDraftTarget, projectId: activeProject?.id }}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
