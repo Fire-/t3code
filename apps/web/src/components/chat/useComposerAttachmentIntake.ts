@@ -51,6 +51,7 @@ import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachment
 import {
   inheritComposerImageThumbnail,
   MAX_COMPRESSIBLE_SOURCE_BYTES,
+  imageOriginalToKeep,
   prepareImageForAttachment,
 } from "../../lib/imageCompression";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -446,7 +447,8 @@ export function useComposerAttachmentIntake(input: {
       pendingInsertion = undefined;
     }
 
-    const compressed: { id: string; file: File }[] = [];
+    const compressed: { id: string; file: File; original?: File }[] = [];
+    const originalsTooLarge: string[] = [];
     // Keyed by image so a failure whose tile was removed (even mid-compression) is not reported.
     const compressionErrors = new Map<string, string>();
     for (const image of preparingImages) {
@@ -477,14 +479,20 @@ export function useComposerAttachmentIntake(input: {
       await inheritComposerImageThumbnail(file, result.file);
       await readComposerImageBytes(result.file);
       rememberComposerImageSource(file, result.file);
-      compressed.push({ id, file: result.file });
+      const kept = imageOriginalToKeep(file, result);
+      if (kept.tooLarge) originalsTooLarge.push(file.name || "image");
+      compressed.push({
+        id,
+        file: result.file,
+        ...(kept.original ? { original: kept.original } : {}),
+      });
     }
     pendingInsertion?.dispose();
     const movedThread = preparingImages.map(movedPreparingImageThread).find(Boolean);
     const completionTargetKey = movedThread ? composerTargetKey(movedThread) : attachmentTargetKey;
     const nextImages: ComposerImageAttachment[] = compressed
       .filter(({ id }) => isPreparingComposerImage(completionTargetKey, id))
-      .map(({ id, file }) => ({
+      .map(({ id, file, original }) => ({
         type: "image",
         id,
         name: file.name || "image",
@@ -492,7 +500,17 @@ export function useComposerAttachmentIntake(input: {
         sizeBytes: file.size,
         previewUrl: URL.createObjectURL(file),
         file,
+        ...(original ? { original } : {}),
       }));
+    if (originalsTooLarge.length > 0) {
+      toastManager.add({
+        type: "info",
+        title: m(msg("Only a smaller copy was attached")),
+        description: m(
+          msg`${{ names: originalsTooLarge.join(", ") }} is over 50 MB, so the full-size original was not kept.`,
+        ),
+      });
+    }
     const unrestoredImageNames: string[] = [];
     const draftStore = useComposerDraftStore.getState();
     const storedImageIds = joinPreparedImagesToDraft(
