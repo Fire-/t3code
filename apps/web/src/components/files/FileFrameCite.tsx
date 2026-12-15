@@ -36,7 +36,7 @@ type LoadedSource = { readonly html: string; readonly projection: HtmlTextProjec
  * its frame has focus, new text needs the reader's recent input, and the quote is matched against
  * the page's source, fetched from the URL the frame loaded.
  */
-export function useFrameCiteSelection(options: {
+function useFrameCiteSelection(options: {
   readonly host: HTMLElement | null;
   readonly onSelection: (selection: FrameCiteSelection) => void;
   readonly onClear: () => void;
@@ -98,7 +98,7 @@ export function useFrameCiteSelection(options: {
 }
 
 /** Asks the page to drop its selection, as a cite does for selections in the app. */
-export function clearFrameSelection(frame: HTMLIFrameElement) {
+function clearFrameSelection(frame: HTMLIFrameElement) {
   const page = frame.contentWindow;
   if (page === null) return;
   postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameClearSelectionMessage());
