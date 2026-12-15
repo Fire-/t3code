@@ -56,6 +56,8 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -2046,6 +2048,74 @@ describe("MessagesTimeline attachments", () => {
       expect(dialog.element().textContent).toContain("-const retries = 1;\n+const retries = 3;"),
     );
   });
+  it("opens a sent file excerpt's file at its first line from the excerpt's details", async () => {
+    const excerpt = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_excerpt"),
+      label: "src/config.ts L2 to L4",
+      sectionId: "file:src/config.ts",
+      sectionTitle: "File excerpt",
+      filePath: "src/config.ts",
+      startIndex: 1,
+      endIndex: 3,
+      rangeLabel: "L2 to L4",
+      text: "",
+      diff: "export default defineConfig({\n  base: '/',\n});",
+      fenceLanguage: "ts",
+    };
+    const props = baseProps();
+    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
+    await using screen = await renderTimeline(
+      [
+        message(`See ${formatComposerContextReference(excerpt)}`, {
+          context: { version: 1, records: [excerpt] },
+        }),
+      ],
+      props,
+    );
+    await click(screen.button(/^File excerpt,.*Show details$/));
+    const open = page.getByRole("dialog").getByRole("button", { name: "Open file" });
+    await expect.element(open).toBeVisible();
+    await open.click();
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
+    expect(panel.isOpen).toBe(true);
+    expect(panel.activeSurfaceId).toBe("file:src/config.ts");
+    expect(panel.surfaces).toContainEqual(
+      expect.objectContaining({ id: "file:src/config.ts", revealLine: 2 }),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("offers no Open file for a cite of a published HTML render, which is no workspace file", async () => {
+    const cite = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_render_cite"),
+      label: "Report.html L4",
+      sectionId: "file:Report.html",
+      sectionTitle: "HTML render",
+      filePath: "Report.html",
+      startIndex: 3,
+      endIndex: 3,
+      rangeLabel: "L4",
+      text: "Too dark",
+      diff: "<p><b>Scarlet</b> Witch</p>",
+      fenceLanguage: "html",
+      quote: { exact: "Scarlet", prefix: "", suffix: " Witch" },
+    };
+    await using screen = await renderTimeline([
+      message(`See ${formatComposerContextReference(cite)}`, {
+        context: { version: 1, records: [cite] },
+      }),
+    ]);
+    await click(screen.button(/^File comment, Report\.html L4: Scarlet\. Show details$/));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Too dark")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Open file" }).query()).toBeNull();
+  });
+
   it("keeps a sent file cite with a quote as a chip labeled by the quote, not an excerpt card", async () => {
     const cite = {
       version: 1 as const,

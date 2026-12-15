@@ -28,6 +28,7 @@ import {
   buildFileReviewComment,
   buildReviewCommentRenderablePatch,
   diffReviewSelectionId,
+  fileReviewCommentLocation,
   formatReviewCommentFence,
   resolveDiffReviewAnchor,
   resolveDiffReviewPosition,
@@ -145,6 +146,22 @@ describe("review comment context parsing", () => {
       expect(payload).toContain("file: Report.html");
       expect(payload).toContain("section: HTML render");
     }
+  });
+
+  it("opens a file cite at its first line, but not a render's cite or a pull request comment", () => {
+    const cite = buildFileReviewComment({
+      id: "comment-open",
+      filePath: "src/server.ts",
+      startLine: 3,
+      endLine: 5,
+      text: "",
+      contents: "1\n2\n3\n4\n5\n",
+    });
+    expect(fileReviewCommentLocation(cite)).toEqual({ path: "src/server.ts", line: 3 });
+    expect(
+      fileReviewCommentLocation({ ...cite, sectionTitle: HTML_RENDER_SECTION_TITLE }),
+    ).toBeNull();
+    expect(fileReviewCommentLocation({ ...cite, sectionId: "pull-request:42" })).toBeNull();
   });
 
   it("formats mixed diff-side selections with the mobile review-comment contract", () => {

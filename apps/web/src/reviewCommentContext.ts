@@ -14,6 +14,7 @@ import {
 } from "@t3tools/shared/diffExcerpt";
 import {
   FILE_COMMENT_SECTION_TITLE,
+  HTML_RENDER_SECTION_TITLE,
   inferReviewCommentFenceLanguage,
   isFileReviewSectionId,
   resolveReviewCommentSectionTitle,
@@ -113,6 +114,22 @@ export function buildFileReviewComment(input: {
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
     ...(input.quote !== undefined ? { quote: input.quote } : {}),
   };
+}
+
+/**
+ * Where a file cite's first line opens in the file panel. Null for a cite that names no
+ * workspace file, such as one from a published HTML render.
+ */
+export function fileReviewCommentLocation(
+  comment: Pick<ReviewCommentContext, "sectionId" | "sectionTitle" | "filePath" | "startIndex">,
+): { readonly path: string; readonly line: number } | null {
+  if (
+    !isFileReviewSectionId(comment.sectionId) ||
+    comment.sectionTitle === HTML_RENDER_SECTION_TITLE
+  ) {
+    return null;
+  }
+  return { path: comment.filePath, line: comment.startIndex + 1 };
 }
 
 function stripTrailingNewline(value: string): string {
