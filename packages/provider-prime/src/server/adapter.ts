@@ -155,7 +155,7 @@ const PRIME_SESSION_ACTIVE_RETRY = Schedule.spaced(Duration.seconds(1)).pipe(
 const PRIME_SESSION_ALREADY_ACTIVE = /Session is already active in (.+?): /;
 
 /**
- * ProviderAdapterV2Error is a closed union in provider-core, so this travels as
+ * ProviderAdapterError is a closed union in provider-core, so this travels as
  * the cause of ProviderAdapterResumeThreadError.
  */
 class PrimeSessionLeaseConflictError extends Schema.TaggedError<PrimeSessionLeaseConflictError>()(
@@ -492,7 +492,7 @@ function compactionTitle(status: PrimeCompactionStatus): string {
 }
 
 interface ActivePrimeTurn {
-  readonly turnInput: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly turnInput: ProviderAdapter.ProviderAdapterTurnInput;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly startedAt: DateTime.Utc;
   readonly itemOrdinals: Map<string, number>;
@@ -602,7 +602,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       ...(payload === undefined ? {} : { payload }),
     });
 
-  return ProviderAdapter.ProviderAdapterV2.of({
+  return ProviderAdapter.ProviderAdapter.of({
     instanceId: options.instanceId,
     driver: PRIME_PROVIDER,
     getCapabilities: Effect.fn("PrimeAdapter.getCapabilities")(function () {
@@ -612,7 +612,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       return Effect.succeed(turnScopedSelectionTransition());
     }),
     openSession: Effect.fn("PrimeAdapterV2.openSession")(function* (
-      input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) {
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
@@ -683,8 +683,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         lastError: null,
       };
       const events = yield* Queue.unbounded<
-        ProviderAdapter.ProviderAdapterV2Event,
-        ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+        ProviderAdapter.ProviderAdapterEvent,
+        ProviderAdapter.ProviderAdapterError | Cause.Done
       >();
       const pendingPrompts = new Map<string, PendingPrimePrompt>();
       const sessionApprovals = new Set<string>();
@@ -763,7 +763,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             }),
           ),
         );
-      const emit = (event: ProviderAdapter.ProviderAdapterV2Event) =>
+      const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
 
       const updateProviderSession =
@@ -2734,7 +2734,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       );
 
       const registerThread = Effect.fnUntraced(function* (
-        threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput,
+        threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
         publish = true,
       ) {
         if (rollbackBarrier !== null)
@@ -2945,7 +2945,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         return { message, images };
       });
 
-      const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+      const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
         instanceId: options.instanceId,
         driver: PRIME_PROVIDER,
         providerSessionId: input.providerSessionId,
@@ -3197,7 +3197,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             ),
         ),
         steerTurn: Effect.fn("PrimeAdapter.steerTurn")(
-          function* (steerInput: ProviderAdapter.ProviderAdapterV2SteerInput) {
+          function* (steerInput: ProviderAdapter.ProviderAdapterSteerInput) {
             const turn = threadState?.activeTurn ?? null;
             if (turn === null || turn.providerTurn.id !== steerInput.providerTurnId) {
               return yield* protocolError(`Prime turn ${steerInput.providerTurnId} is not active`);
@@ -3836,7 +3836,7 @@ function primeExtensionDisplayName(extensionPath: string | undefined): string {
 
 function primeThreadSnapshot(
   providerThread: OrchestrationV2ProviderThread,
-): ProviderAdapter.ProviderAdapterV2ThreadSnapshot {
+): ProviderAdapter.ProviderAdapterThreadSnapshot {
   return { providerThread, messages: [], runtimeRequests: [] };
 }
 

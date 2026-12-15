@@ -87,7 +87,7 @@ const FAKE_SESSION_FILE = "/fake/.prime/agent/sessions/--workspace--/0001_abc.js
 /** Deliberately outside the valid pid range so a group-kill can never land. */
 const FAKE_PID = 999_999_999;
 
-const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: null,
@@ -672,12 +672,12 @@ const openRuntime = Effect.fnUntraced(function* (
     modelSelection: modelSelection(model),
     runtimePolicy: policy,
   });
-  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
   yield* runtime.events.pipe(
     Stream.runForEach((event) => Queue.offer(emitted, event)),
     Effect.forkScoped,
   );
-  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+  const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
     Effect.gen(function* () {
       while (true) {
         const event = yield* Queue.take(emitted);
@@ -726,7 +726,7 @@ const makeAppThread = Effect.fnUntraced(function* (
 });
 
 const startTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
   providerThread: OrchestrationV2ProviderThread,
   model = "default",
   attachments: ReadonlyArray<ChatAttachment> = [],
@@ -1166,7 +1166,7 @@ describe("PrimeAdapterV2", () => {
       yield* fake.emit({ type: "agent_start" });
       yield* Queue.take(offers);
       const requests: Array<
-        Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "runtime_request.updated" }>
+        Extract<ProviderAdapter.ProviderAdapterEvent, { type: "runtime_request.updated" }>
       > = [];
       fake.deferNextModelSelection();
       const starting = yield* startTurn(
@@ -5031,16 +5031,16 @@ describe("PrimeAdapterV2", () => {
 });
 
 describe("Prime settle engine", () => {
-  type AdapterEvent = ProviderAdapter.ProviderAdapterV2Event;
+  type AdapterEvent = ProviderAdapter.ProviderAdapterEvent;
 
   const openTurn = Effect.fnUntraced(function* (
     configure?: (fake: FakePrime) => void,
-    runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"] = "full-access",
+    runtimeMode: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"] = "full-access",
     continuationRequests?: PrimeAdapterV2Options["continuationRequests"],
   ) {
     const fake = yield* makeFakePrime;
     configure?.(fake);
-    const policy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    const policy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       ...runtimePolicy,
       runtimeMode,
     });
@@ -5152,9 +5152,9 @@ describe("Prime settle engine", () => {
   });
 
   describe("live runtime mode changes", () => {
-    type RuntimeMode = ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"];
+    type RuntimeMode = ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"];
     const policyFor = (runtimeMode: RuntimeMode) =>
-      ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({ ...runtimePolicy, runtimeMode });
+      ProviderAdapter.ProviderAdapterRuntimePolicy.make({ ...runtimePolicy, runtimeMode });
     const promptMessages = (fake: FakePrime) =>
       fake
         .allRequests()
@@ -8997,7 +8997,7 @@ describe("Prime settle engine", () => {
 });
 
 describe("Prime tool mapping", () => {
-  type AdapterEvent = ProviderAdapter.ProviderAdapterV2Event;
+  type AdapterEvent = ProviderAdapter.ProviderAdapterEvent;
   type TurnItem = Extract<AdapterEvent, { type: "turn_item.updated" }>["turnItem"];
 
   const openToolTurn = Effect.fnUntraced(function* () {
