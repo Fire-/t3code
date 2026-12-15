@@ -56,6 +56,7 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  isLeadingPinTierKey,
   sortActiveThreadsByOrderKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
@@ -342,6 +343,9 @@ export interface ThreadListItem {
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  /** Renders the pin-tier hairline above this row: the first standard-tier
+      pin when a top-tier pin exists too. */
+  readonly pinTierDivider: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -454,6 +458,7 @@ export function threadListRowsAreEqual(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.pinTierDivider === item.item.pinTierDivider &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -790,6 +795,7 @@ export function buildThreadListItems(input: {
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
         pinned: pinnedThreads.has(thread),
+        pinTierDivider: false,
         wokeAt: slim.has(thread) ? null : resolveThreadListWokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
@@ -862,11 +868,17 @@ export function buildThreadListItems(input: {
         ...shape,
         // A pinned group brings its unpinned members into Pinned.
         pinned: shape.pinned && thread.pinnedAt != null,
+        pinTierDivider: thread === pinTierDividerThread,
         wokeAt: shape.variant !== "slim" ? resolveThreadListWokeAt(thread, { now }) : null,
         isLast: false,
       });
     }
   };
+  const pinTierDividerThread = orderedPinned.some((thread) =>
+    isLeadingPinTierKey(thread.pinOrderKey),
+  )
+    ? (orderedPinned.find((thread) => !isLeadingPinTierKey(thread.pinOrderKey)) ?? null)
+    : null;
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   const builtFolders =
     projectFolders === null
