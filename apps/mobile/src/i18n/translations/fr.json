@@ -5231,6 +5231,46 @@
       }
     ]
   ],
+  "a3d8d15f6646261d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked thread identity ", ["count"], " time"],
+        "other": ["Checked thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "e4947b2dff310397": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check thread identity ", ["count"], " time"],
+        "other": ["Tried to check thread identity ", ["count"], " times"]
+      }
+    ]
+  ],
+  "57c6fe438c1ddc38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Updated ", ["count"], " thread identity"],
+        "other": ["Updated ", ["count"], " thread identities"]
+      }
+    ]
+  ],
+  "90094a22f5a3398e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to update ", ["count"], " thread identity"],
+        "other": ["Tried to update ", ["count"], " thread identities"]
+      }
+    ]
+  ],
   "6e50bccd02e38b4f": [
     [
       "count",
@@ -8118,7 +8158,13 @@
   "82aeb2358dc16045": ["En attente de ", ["groups"]],
   "1bd9dfcadea4c554": ["Exécution de ", ["groups"]],
   "5caab9cd43475707": ["En attente de toi · ", ["kind"]],
-  "ece450a743ee54dc": ["En attente de toi · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "En attente de toi · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Attend ton action",
   "94d9357656f20c22": ["En attente de toi · ", ["tasks"]],
   "d0a56145cb89b208": "En attente d’un sous-agent",
@@ -9744,6 +9790,62 @@
       }
     ]
   ],
+  "15e4cdb8a081db06": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Managed thread identity",
+        "declined": "Declined to manage thread identity",
+        "failed": "Failed to manage thread identity",
+        "inProgress": "Managing thread identity",
+        "other": "Managing thread identity",
+        "stopped": "Stopped managing thread identity"
+      }
+    ]
+  ],
+  "3793c2fd3e91f94c": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read thread identity",
+        "declined": "Declined to read thread identity",
+        "failed": "Failed to read thread identity",
+        "inProgress": "Reading thread identity",
+        "other": "Reading thread identity",
+        "stopped": "Stopped reading thread identity"
+      }
+    ]
+  ],
+  "8f5eabcaabf58f18": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Set thread identity",
+        "declined": "Declined to set thread identity",
+        "failed": "Failed to set thread identity",
+        "inProgress": "Setting thread identity",
+        "other": "Setting thread identity",
+        "stopped": "Stopped setting thread identity"
+      }
+    ]
+  ],
+  "e1cfb2d4cd673e83": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Cleared thread identity",
+        "declined": "Declined to clear thread identity",
+        "failed": "Failed to clear thread identity",
+        "inProgress": "Clearing thread identity",
+        "other": "Clearing thread identity",
+        "stopped": "Stopped clearing thread identity"
+      }
+    ]
+  ],
   "4324218013bcca9f": [
     [
       "status",
@@ -10327,6 +10429,10 @@
   "5f92fd5ae0997594": "Lire les transferts de fil",
   "51dba0dc3fafe4af": "Organiser un fil",
   "aabc7679b1936396": "Mettre à jour les métadonnées d’un fil T3",
+  "d31e6f7211284a09": "Manage thread identity",
+  "89a7145c830956d1": "Read thread identity",
+  "e1aa63ae918983d5": "Set thread identity",
+  "4992c50a8ad2fe01": "Clear thread identity",
   "bfe15d7f26aa7012": "Lister les branches de l’espace de travail",
   "509b376752a0aaac": "Lister les onglets d’aperçu",
   "289a225a6b746ff3": "Fermer un onglet d’aperçu",
@@ -13671,7 +13777,14 @@
   "9f93cd2411723c4a": "Appuyez longuement sur un fil. Choisissez « Plus » → « Ajouter au groupe » ou, s’il est déjà groupé, « Plus » → « Groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "3842b7c563d94e76": "Appuyez longuement sur un fil. Dans « Plus » puis « Organiser » si présent, choisissez « Ajouter au groupe » ou « Déplacer vers le groupe ». Les forks et les fils lancés par l’agent rejoignent automatiquement le groupe. Les sous-agents restent à part.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " fil"], "other": [["shown"], " fils"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " fil"],
+        "other": [["shown"], " fils"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests : ", ["count"]],
   "3e9a8eef15d24479": "Affiche les fils du groupe.",

@@ -48,4 +48,39 @@ describe("resolveT3McpSummaryAction", () => {
     );
     expect(resolveT3McpSummaryAction("delegate_task", { task: "x" })).toBe("delegate");
   });
+
+  it("recognizes t3_thread_identity and distinguishes read, set, and clear actions", () => {
+    expect(T3_MCP_TOOL_NAMES.has("t3_thread_identity")).toBe(true);
+    expect(resolveT3McpToolPresentation("t3_thread_identity")?.displayName).toBe(
+      "Manage thread identity",
+    );
+    expect(
+      resolveT3McpToolPresentation("mcp__t3-code__t3_thread_identity", { action: "get" })
+        ?.displayName,
+    ).toBe("Read thread identity");
+    expect(
+      resolveT3McpToolPresentation("t3_thread_identity", { action: "set", name: "Lark" })
+        ?.displayName,
+    ).toBe("Set thread identity");
+    expect(
+      resolveT3McpToolPresentation("t3_thread_identity", { action: "clear" })?.displayName,
+    ).toBe("Clear thread identity");
+    expect(resolveT3McpSummaryAction("t3_thread_identity", { action: "get" })).toBe(
+      "thread-identity-read",
+    );
+    expect(resolveT3McpSummaryAction("t3_thread_identity", { action: "set", name: "Lark" })).toBe(
+      "thread-identity-update",
+    );
+    expect(resolveT3McpSummaryAction("t3_thread_identity", { action: "clear" })).toBe(
+      "thread-identity-update",
+    );
+  });
+
+  it("falls back to the generic thread identity label for unknown actions", () => {
+    for (const action of ["toString", "constructor", "rename"]) {
+      expect(resolveT3McpToolPresentation("t3_thread_identity", { action })?.displayName).toBe(
+        "Manage thread identity",
+      );
+    }
+  });
 });
