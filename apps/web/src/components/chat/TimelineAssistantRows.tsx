@@ -186,6 +186,7 @@ function hasSubstantialReplyText(text: string): boolean {
     /^#{1,6}[ \t]/m.test(trimmed)
   );
 }
+
 /** Text an agent sent with `send_to_user`, shown as its own words. */
 export function SentMessageTimelineRow({
   row,
