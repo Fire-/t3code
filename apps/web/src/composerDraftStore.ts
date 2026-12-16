@@ -324,6 +324,8 @@ export type PersistedComposerImageAttachment = typeof PersistedComposerImageAtta
 export interface ComposerImageAttachment extends Omit<ChatImageAttachment, "previewUrl"> {
   previewUrl: string;
   file: File;
+  /** The picked file, kept in memory when `file` is a shrunk copy of it. */
+  original?: File;
 }
 
 export interface ComposerFileAttachment extends Omit<ChatFileAttachment, "previewUrl"> {
@@ -765,7 +767,12 @@ interface ComposerDraftStoreState {
   ) => string[];
   removeImage: (threadRef: ComposerThreadTarget, imageId: string) => void;
   /** Swaps an image's bytes in place, keeping its id so references and position hold. */
-  replaceImageFile: (threadRef: ComposerThreadTarget, imageId: string, file: File) => boolean;
+  replaceImageFile: (
+    threadRef: ComposerThreadTarget,
+    imageId: string,
+    file: File,
+    original?: File,
+  ) => boolean;
   /** `addedIds` lists appended files; `committedIds` also lists re-picks that replaced a marker. */
   addFiles: (
     threadRef: ComposerThreadTarget,
@@ -3915,13 +3922,15 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        replaceImageFile: (threadRef, imageId, file) => {
+        replaceImageFile: (threadRef, imageId, file, original) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
           const existing = get().draftsByThreadKey[threadKey];
-          const previous = existing?.images.find((image) => image.id === imageId);
-          if (!existing || !previous) return false;
+          const found = existing?.images.find((image) => image.id === imageId);
+          if (!existing || !found) return false;
+          const { original: _staleOriginal, ...previous } = found;
           const replacement: ComposerImageAttachment = {
             ...previous,
+            ...(original ? { original } : {}),
             name: file.name,
             mimeType: file.type,
             sizeBytes: file.size,
