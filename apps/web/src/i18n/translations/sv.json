@@ -7958,6 +7958,16 @@
   ],
   "2f664754d005d9a7": "Inga aktiva trådar hittades.",
   "6095e59daf8ac2d6": "Länkad",
+  "fae1a8b4b51e90f4": [["child"], " needs your approval."],
+  "89b45c267adf07fe": [
+    ["child"],
+    " needs your approval. ",
+    ["parent"],
+    " recommends ",
+    ["recommendation"],
+    ": ",
+    ["why"]
+  ],
   "957f597e50409e51": "Tråden slutfördes",
   "641b628eee739c41": "Godkännande behövs",
   "c49b9856256d0529": "Tråden misslyckades",
@@ -8322,7 +8332,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäran", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "ändringsbegäran",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8331,7 +8345,11 @@
           [
             "term",
             "select",
-            { "cr": "ändringsbegäranden", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "ändringsbegäranden",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -9324,6 +9342,11 @@
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
   "d982aa7a55f924d6": [["minutes"], " min"],
   "288031dec53431e0": [["hours"], " h"],
+  "4073dc3dcfec5f22": [["name"], "'s recommendation"],
+  "8a6f01fba0780d11": "Delegating thread's recommendation",
+  "d6ea46d57717b573": "Delegating thread:",
+  "95c733a082d87652": "Recommends approving.",
+  "b9b32ed9ee916694": "Recommends denying.",
   "f1a84eb2e1519fa6": [
     [
       "count",
@@ -13531,7 +13554,17 @@
   "ec4bf0bce12d6b9c": "Länkar...",
   "3e42814d5a07cf27": "Länka",
   "2fa87a620c5db1e0": "Länka pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " vill merga in i ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " vill merga in i ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Kunde inte spara underhållaråtkomst",
   "0132728080519974": [
     "Kunde inte kopiera länken till ",
@@ -15182,7 +15215,14 @@
   "90084d8fffa782d8": "Länkad av dig",
   "d7ed527e069220cf": "Skapad från den här tråden",
   "8f6d43742110dd63": "Länkad av agenten",
-  "a3d03da7c8b9912e": ["länkad", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Hittad i stacken",
   "edd5611a96a67013": "Avfärdad",
   "3d6039f3e56f6448": "Väntar på värdens status",
@@ -15214,10 +15254,24 @@
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " länkad"], "other": [["count"], " länkade"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " öppen"], "other": [["count"], " öppna"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
@@ -15896,7 +15950,16 @@
   "e05df18a60c4310e": "Delad policy",
   "1a242d5421628927": "Styr om bakgrundsarbete får köras efter att ett prenumererat intervall har utlösts.",
   "77fdf9a4e5c0285d": "Uppdatera status för fjärrgrenar i bakgrunden.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "sekund", "other": "sekunder" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "sekund",
+        "other": "sekunder"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall för leverantörshälsa",
   "bae66b38e31db722": "Uppdatera leverantörernas tillgänglighet, versioner och autentiseringsstatus. Uppdateringar av modellkatalogen följer leverantörens uppdateringskontroller.",
   "4105164e21ea3baf": "Strömövervakning av värd",

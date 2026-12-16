@@ -1519,6 +1519,34 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     });
   });
 
+  it("uses a Bash call's description as the reason, ahead of the CLI's reason", () => {
+    const base = { permissionMode: "default" as const, prompt: "make build" };
+    assert.deepEqual(
+      ClaudeAdapter.claudeApprovalPresentation({
+        ...base,
+        toolDescription: " Build the app ",
+        callbackOptions: {},
+      }),
+      { reason: "Build the app" },
+    );
+    assert.deepEqual(
+      ClaudeAdapter.claudeApprovalPresentation({
+        ...base,
+        toolDescription: "Build the app",
+        callbackOptions: { decisionReason: "Matches an ask rule" },
+      }),
+      { reason: "Build the app (Matches an ask rule)" },
+    );
+    assert.deepEqual(
+      ClaudeAdapter.claudeApprovalPresentation({
+        ...base,
+        toolDescription: "make build",
+        callbackOptions: {},
+      }),
+      {},
+    );
+  });
+
   // regression: #15892 #27854 explicit refusals stay user_reject and preserve user feedback
   it("keeps explicit user refusals as user_reject and scopes session permission updates", () => {
     const plain = ClaudeAdapter.permissionResultFromDecision({
