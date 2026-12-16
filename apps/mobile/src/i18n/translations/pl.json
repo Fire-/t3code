@@ -7883,6 +7883,8 @@
   "01072a167f10eb08": "Kompaktowanie…",
   "cd7b04b6cf312a8e": "Automatycznie skompaktowano przed wygaśnięciem cache",
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
   "b4dc01021faf4127": "Połącz to środowisko z T3 Connect, aby uzyskać publiczny URL.",
   "c197c95f5ed66584": "Tylko ten komputer może wywołać ten adres. Połącz T3 Connect, aby uzyskać publiczny URL.",
   "656bc2938fa43ab7": "Działa wszędzie tam, gdzie adres tego środowiska jest osiągalny, na przykład przez Tailscale lub własny proxy. Połącz T3 Connect, aby uzyskać publiczny URL.",
@@ -8819,7 +8821,13 @@
   "82aeb2358dc16045": ["Oczekiwanie na ", ["groups"]],
   "1bd9dfcadea4c554": ["Uruchomiono ", ["groups"]],
   "5caab9cd43475707": ["Czeka na ciebie · ", ["kind"]],
-  "ece450a743ee54dc": ["Czeka na ciebie · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Czeka na ciebie · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Czeka na ciebie",
   "94d9357656f20c22": ["Czeka na ciebie · ", ["tasks"]],
   "d0a56145cb89b208": "Oczekiwanie na subagenta",
@@ -14176,8 +14184,8 @@
     ]
   ],
   "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
-  "270bc6ec122a3a2f": "Sterowanie czeka, aż agent je odczyta po zakończeniu działającego polecenia",
-  "f79d0bbc0cdc88f6": "Steruj",
+  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+  "7aed2deab99c1f43": "Steer",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
   "90005ecaf617a07c": "Początkowo w kolejce, potem podniesione do sterowania bieżącą wymianą",
   "94e2249f07c5618b": "Szczegóły konfiguracji worktree",

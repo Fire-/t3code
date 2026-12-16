@@ -3742,6 +3742,55 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect("retakes a stranded steer after a failed cancel, then reports it dropped", () =>
+    Effect.gen(function* () {
+      const cancel = out("session.inbox.cancel", { sessionID: SESSION, inboxID: STEER_ID });
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        execStart(),
+        ...steerSeq(STEER_ID, "Also say STEERED."),
+        ...interruptSeq(),
+        execInt(),
+        cancel,
+        reply("session.inbox.cancel", {
+          status: 500,
+          body: { _tag: "UnknownError", message: "busy" },
+        }),
+        ...promptSeq(),
+        execStart(),
+        execOk(),
+        cancel,
+        reply("session.inbox.cancel", null),
+        ...promptSeq(),
+        execStart(),
+        execOk(),
+      ]);
+      const first = yield* thread.startTurn("hi");
+      const messageId = yield* first.steer("Also say STEERED.");
+      yield* first.interrupt();
+      assert.equal((yield* first.awaitTerminal()).status, "interrupted");
+      assert.equal(
+        (yield* (yield* thread.startTurn("second")).awaitTerminal()).status,
+        "completed",
+      );
+      assert.equal((yield* (yield* thread.startTurn("third")).awaitTerminal()).status, "completed");
+      assert.deepEqual(
+        harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn.terminal"
+              ? ["terminal"]
+              : event.type === "steer.discarded"
+                ? [`discarded:${event.threadId} ${event.messageId}`]
+                : [],
+          )
+          .slice(0, 3),
+        ["terminal", "terminal", `discarded:${threadId} ${messageId}`],
+      );
+      assert.lengthOf(harness.eventsOf("steer.discarded"), 1);
+    }),
+  );
+
   it.effect("reports shared session status only when it changes", () =>
     Effect.gen(function* () {
       const OTHER = "ses_f148ca2deffeOtherSession000";
