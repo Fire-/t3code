@@ -19,7 +19,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as ServerConfig from "../config.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
