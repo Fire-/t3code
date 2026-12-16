@@ -6,6 +6,12 @@ import {
   resolveMarkdownFileLinkTarget,
 } from "./markdownLinks.ts";
 
+it("keeps a windows drive path absolute when the cwd is windows", () => {
+  expect(resolveMarkdownFileLinkTarget(String.raw`C:\repo\rivals\compare`, "C:\\repo")).toBe(
+    String.raw`C:\repo\rivals\compare`,
+  );
+});
+
 import {
   INLINE_CODE_FILE_LINK_REGEX,
   absoluteFilePathMatches,
@@ -62,6 +68,18 @@ describe("inlineCodeFilePathCandidate", () => {
     ["$HOME/.zshrc", null],
     ["$XDG_CONFIG_HOME/app/config.toml", null],
     ["routes/$threadId.tsx", "routes/$threadId.tsx"],
+    // A root-level name with a line position reads as a slash command argument, not a file.
+    ["/x:40", null],
+    ["/gpu:2", null],
+    ["/x:40:2", null],
+    ["/x#L40", null],
+    ["/tmp/a.txt:3", "/tmp/a.txt:3"],
+    ["/etc/hosts:2", "/etc/hosts:2"],
+    ["/x.ts:40", "/x.ts:40"],
+    ["/Makefile:3", "/Makefile:3"],
+    ["~/notes.md:4", "~/notes.md:4"],
+    // No position: still a candidate; the web resolver drops names no filesystem path shape keeps.
+    ["/gpu", "/gpu"],
   ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
   });
