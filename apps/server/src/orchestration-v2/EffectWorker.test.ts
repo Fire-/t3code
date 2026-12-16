@@ -3,6 +3,9 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
   ProviderThreadId,
   RunId,
   ThreadId,
@@ -19,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as SqlError from "effect/sql/SqlError";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
@@ -29,6 +33,7 @@ import * as CheckpointService from "./CheckpointService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
@@ -36,8 +41,10 @@ import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import { makePersistenceLayers } from "../../testkit/PersistenceFixtures.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const threadId = ThreadId.make("thread:effect-worker-restart");
+const oldSessionId = ProviderSessionId.make("provider-session:effect-worker-restart:old");
 const providerThreadId = ProviderThreadId.make("provider-thread:effect-worker-restart");
 const runId = RunId.make("run:effect-worker-restart");
 const { layerAll: layerPersistence } = makePersistenceLayers();
@@ -48,6 +55,7 @@ function makeExecutorLayer(input: {
   readonly decorateThreads: (
     threads: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
+  readonly sessionRuntime?: ProviderAdapter.ProviderAdapterSessionRuntime;
 }) {
   const layerDatabase = SqlitePersistence.layerMemory;
   const baseRuntime = ProviderReplayHarness.layerWithRegistry(
@@ -77,6 +85,25 @@ function makeExecutorLayer(input: {
       Layer.provide(baseRuntime),
     ),
     Layer.succeed(
+      ProviderSessionManager.ProviderSessionManagerV2,
+      ProviderSessionManager.ProviderSessionManagerV2.of({
+        shutdown: Effect.void,
+        checkCompatible: () => Effect.void,
+        open: () => Effect.die("unused open"),
+        get: () => Effect.succeed(Option.fromUndefinedOr(input.sessionRuntime)),
+        isLive: () => Effect.succeed(false),
+        close: () => Effect.void,
+        closeInstance: () => Effect.void,
+        release: () => Effect.void,
+        detach: () => Effect.void,
+        otherWorkingThreads: () => Effect.succeed([]),
+        releaseUnlessBusy: () => Effect.succeed(true),
+        forgetLoadedProviderThread: () => Effect.void,
+        holdForTurnStart: (_input, effect) => effect,
+        subscribePromptSuggestion: () => Stream.empty,
+      }),
+    ),
+    Layer.succeed(
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
         failStartingRun: () => Effect.void,
@@ -102,6 +129,75 @@ function makeExecutorLayer(input: {
     Layer.provide(Layer.merge(baseRuntime, overrides)),
   );
 }
+
+it.effect("hands a runtime mode change to the live session and tolerates its failure", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const events = yield* Ref.make<ReadonlyArray<string>>([]);
+    const providerThread = {
+      id: providerThreadId,
+      driver: ProviderDriverKind.make("droid"),
+      providerInstanceId: ProviderInstanceId.make("droid"),
+      providerSessionId: oldSessionId,
+      appThreadId: threadId,
+      ownerNodeId: null,
+      nativeThreadRef: null,
+      nativeConversationHeadRef: null,
+      status: "active" as const,
+      firstRunOrdinal: 1,
+      lastRunOrdinal: 1,
+      handoffIds: [],
+      forkedFrom: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const execute = (runtimeMode: "auto" | "full-access") =>
+      Effect.gen(function* () {
+        const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+        yield* executor.execute({
+          id: "effect:runtime-mode",
+          commandId: CommandId.make("command:runtime-mode"),
+          threadId,
+          request: {
+            type: "provider-session.runtime-mode.set",
+            providerSessionId: oldSessionId,
+            providerThreadId,
+            runtimeMode,
+          },
+          status: "running",
+          attemptCount: 1,
+          availableAt: DateTime.formatIso(now),
+          leaseOwner: "test-worker",
+          createdAt: DateTime.formatIso(now),
+          updatedAt: DateTime.formatIso(now),
+          completedAt: null,
+          lastError: null,
+        });
+      }).pipe(
+        Effect.provide(
+          makeExecutorLayer({
+            decorateThreads: (threads) => ({
+              ...threads,
+              getThreadRecords: () =>
+                Effect.succeed({ providerThreads: [providerThread] } as never),
+            }),
+            sessionRuntime: {
+              setRuntimeMode: (input: { providerThread: { id: string }; runtimeMode: string }) =>
+                input.runtimeMode === "auto"
+                  ? Effect.fail(new Error("session rejected the mode") as never)
+                  : Ref.update(events, (current) => [
+                      ...current,
+                      `${input.providerThread.id}:${input.runtimeMode}`,
+                    ]),
+            } as unknown as ProviderAdapter.ProviderAdapterSessionRuntime,
+          }),
+        ),
+      );
+    yield* execute("full-access");
+    yield* execute("auto");
+    assert.deepEqual(yield* Ref.get(events), [`${providerThreadId}:full-access`]);
+  }),
+);
 
 const lockedIndexMessage =
   "Git's index is locked. Wait for other Git operations to finish, then try again.";

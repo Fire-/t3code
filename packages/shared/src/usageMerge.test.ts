@@ -306,6 +306,24 @@ describe("mergeUsage", () => {
     expect(merged.contractMismatches).toEqual([]);
   });
 
+  it("skips access requests for a provider this client does not know", () => {
+    const known = summary([bucket()], [{ provider: "claude", hostId: "mac", homePath: "/a" }]);
+    const claudeRequest = {
+      instanceId: "claude",
+      driver: "claude",
+      provider: "claude",
+      paths: ["/a"],
+    };
+    const decoded = decodeSummary({
+      ...known,
+      accessRequests: [
+        claudeRequest,
+        { instanceId: "future", driver: "future", provider: "future-provider", paths: [] },
+      ],
+    });
+    expect(decoded.accessRequests).toEqual([claudeRequest]);
+  });
+
   it("keeps two machines apart when hostname and home path collide", () => {
     const shape = { provider: "claude" as const, hostId: "mac", homePath: "/Users/theo/.claude" };
     const merged = mergeUsage(
