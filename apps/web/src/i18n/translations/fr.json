@@ -6654,6 +6654,7 @@
   "34fd3a406e968395": ["Revue : ", ["label"]],
   "696b026b87e24dcc": "La zone de saisie n’est pas prête",
   "01988d83c978dcb0": "Réessayez de citer la sélection une fois la connexion ou la saisie en attente résolue.",
+  "2c5552e59ccca5a9": "Try citing the task after the connection or pending input is resolved.",
   "b10f802fa3f8a882": "Réessayez de répondre une fois la connexion ou la saisie en attente résolue.",
   "837993cecee361ca": "Conversation",
   "8199deb7ae65312b": "Fil parent",
@@ -8431,7 +8432,11 @@
           [
             "term",
             "select",
-            { "cr": "demande de modification", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "demande de modification",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -8440,7 +8445,11 @@
           [
             "term",
             "select",
-            { "cr": "demandes de modification", "mr": "merge requests", "other": "pull requests" }
+            {
+              "cr": "demandes de modification",
+              "mr": "merge requests",
+              "other": "pull requests"
+            }
           ]
         ]
       }
@@ -8558,6 +8567,9 @@
       }
     ]
   ],
+  "db24dc289b937f4f": [["name"], ". Edit comment"],
+  "7cb1cc98bbf0017c": "Edit file comment",
+  "88d897a0d393c337": "Add file comment",
   "293377eb25ebdf48": "Annotation de l’aperçu",
   "9ffc2b5860b3aaa4": "échec de l’envoi",
   "5b472f57107b9a40": "joindre à nouveau",
@@ -9030,7 +9042,9 @@
   "28d98f7503ffc06c": ["L", ["start"], " (avant)"],
   "f5891060a52467c2": ["L", ["start"], " à L", ["end"], " (avant)"],
   "f6297a96d28466a3": ["L", ["start"], " à L", ["end"]],
+  "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "Commentaire de fichier",
+  "493a04fc0ecab9ed": "HTML render",
   "3abbdc3094b1008f": "Guide de revue",
   "ceaff808ba0d18b9": ["Revue de la PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " à ", ["end"]],
@@ -9448,9 +9462,16 @@
   "f0dee97ffafeeb7d": ["Voir le texte cité de l’assistant : ", ["label"]],
   "df82478034ae69c6": "Modifier le commentaire de la citation",
   "5eeb203080dd342c": "Ajouter un commentaire à la citation",
+  "4e42eb6ed81425f0": "Yes",
+  "c8a4ba4fa122261a": "No",
+  "50cea9ac79fd2768": "Rec",
+  "88b4f0eb68216181": "Go with your recommendation",
+  "c1094e0f4c51d091": "Rec: go with your recommendation",
+  "41460e97488fa801": "Later",
   "8203f2f0724e25c3": "Commenter le texte sélectionné",
   "392f151cfaf9c7cc": "Enter pour enregistrer le commentaire de la citation ; Command/Ctrl+Enter pour enregistrer et envoyer ; Shift+Enter pour une nouvelle ligne.",
   "719979312f837062": "Ajoutez un commentaire facultatif...",
+  "da4e7199489c134f": "Quick replies",
   "5faaba2f94d48413": "Raccourcir le commentaire",
   "49e356fb6a8bc6f1": ["Enregistrer dans le brouillon (", ["shortcut"], ")"],
   "b667ece21d884a48": ["Enregistrer et envoyer (", ["shortcut"], ")"],
@@ -9472,6 +9493,7 @@
   "6d81f52fa8882a54": "Le texte cité a changé",
   "e6314752a98ebf43": "Affichage de la réponse source. La citation enregistrée n’a pas changé.",
   "ffabe82493bb2edc": "Sélection trop longue pour être citée",
+  "e3a12b1c915955c7": "Cite selection",
   "9e1e62e0dcb6c4a6": "Citer la sélection dans la zone de saisie",
   "3f14c9a413fb5094": "Raccourcir la sélection",
   "66181bbbc33b88fc": "Citer",
@@ -10482,6 +10504,17 @@
   "bfec903268f98568": "en échec",
   "f89100d54ae622a7": "annulé",
   "80c1884a08d542b2": "interrompu",
+  "712cf86e58be5b11": "Task is no longer in the current list",
+  "02e41ea10f5480d1": "Task changed since it was cited",
+  "c22691b3e4af01a9": ["Task: ", ["label"]],
+  "eb781b5c1d78c705": ["#", ["index"], " of ", ["total"]],
+  "e5ce49160a08a3ac": "Done",
+  "cabace0271f7e6d1": "In progress",
+  "1e22e813c4615705": "Not started",
+  "aa07fcb5e722141b": "Edit task cite comment",
+  "f4dfa403d30ac8d8": "Add comment to task cite",
+  "7e11d11a27ffa14f": "Comment on the cited task",
+  "0566dabaccae369c": ["Cited task: ", ["label"]],
   "a004925201ea5f96": ["Extrait du terminal, ", ["label"]],
   "f983c86e40757526": ["Ligne ", ["lineStart"]],
   "5ab46cb99970414f": "Sortie du terminal capturée",
@@ -10497,6 +10530,7 @@
   "80de5b45f1bfe113": "Échec de la reprise de l’objectif.",
   "7fd704ecd22e0262": "Échec de l’effacement de l’objectif.",
   "ec4a8e73f4673cde": "Ignorer l’avis de changement de branche",
+  "c40e563d59e402b4": ["Waiting (", ["count"], ")"],
   "c186a804cc67f057": "Ouvrir l’approbation",
   "f7a70ef48552c98f": "Ouvrir la question",
   "9ac6bebc42b426de": "Reprendre",
@@ -10987,8 +11021,10 @@
   "2eb5dc55455e0d27": "(réponse vide)",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
   "11fc20f20336b19a": "Répondre à cette réponse",
+  "88eeee5d4dc8ff5d": "Cite items",
   "f6958f38dc87c712": "Créer un fork depuis cette réponse",
   "72f8e14b1246d224": "Répondre à cette réponse",
+  "c57bb65ff5137a0e": "Tap a paragraph or list item to cite it",
   "b4d65967585aebbc": ["Aller au message : ", ["text"]],
   "2e428efbedf8ca48": "Tour précédent",
   "97997b64983b4f64": "Tour suivant",
@@ -11223,6 +11259,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Annotation de l’aperçu, ", ["label"]],
+  "f6725a89e6496b8d": "Open file",
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "9a96cfddf03ad9f6": "Image de sortie de l’outil",
   "518ab3d00c796a64": "Résultat de recherche",
@@ -12661,6 +12698,8 @@
   "3923e90b159dc12f": "Le décodage de cette image a pris trop de temps.",
   "2f6d3ddf55da6c24": "Impossible de charger le décodeur d’images.",
   "a807787449ddd55c": "Impossible de décoder cette image.",
+  "1fcb6114739e3770": "Not in the page source",
+  "74ca2e5829fb68c4": "Only text in the page source can be cited",
   "59543fcececb5132": ["L", ["start"], " à L", ["end"]],
   "edd2ca03885c8c63": "Le chemin est un dossier ou un fichier spécial, pas un fichier ordinaire.",
   "a2351e890e06560d": "Le fichier est binaire et ne peut pas être affiché comme du texte.",
@@ -13671,7 +13710,17 @@
   "ec4bf0bce12d6b9c": "Association...",
   "3e42814d5a07cf27": "Associer",
   "2fa87a620c5db1e0": "Associer une pull request",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " veut fusionner dans ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " veut fusionner dans ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Impossible d’enregistrer l’accès des mainteneurs",
   "0132728080519974": [
     "Impossible de copier le lien de la ",
@@ -15323,7 +15372,14 @@
   "90084d8fffa782d8": "Associée par vous",
   "d7ed527e069220cf": "Créée depuis ce fil",
   "8f6d43742110dd63": "Associée par l’agent",
-  "a3d03da7c8b9912e": ["associée", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "associée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Trouvée dans la pile",
   "edd5611a96a67013": "Écartée",
   "3d6039f3e56f6448": "En attente de l’état de l’hôte",
@@ -15356,10 +15412,24 @@
   "5f029a6440de2840": "Éléments associés indisponibles",
   "f4c3f09d10b451b3": "L’environnement du fil n’est pas disponible.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " associée"], "other": [["count"], " associées"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " associée"],
+        "other": [["count"], " associées"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " ouverte"], "other": [["count"], " ouvertes"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ouverte"],
+        "other": [["count"], " ouvertes"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Surveillance : l’agent se réveille quand les checks se terminent, que quelqu’un commente ou que la branche entre en conflit",
   "15a560968264b0ed": "Ouvrir",
@@ -16052,7 +16122,16 @@
   "e05df18a60c4310e": "Politique partagée",
   "1a242d5421628927": "Détermine si le travail en arrière-plan peut s’exécuter après le déclenchement d’un intervalle abonné.",
   "77fdf9a4e5c0285d": "Actualiser l’état des branches distantes en arrière-plan.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "seconde", "other": "secondes" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "seconde",
+        "other": "secondes"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervalle de santé des fournisseurs",
   "bae66b38e31db722": "Actualise la disponibilité, les versions et l’état d’authentification des fournisseurs. Les mises à jour du catalogue de modèles suivent les vérifications de mise à jour des fournisseurs.",
   "4105164e21ea3baf": "Moniteur d’alimentation de l’hôte",

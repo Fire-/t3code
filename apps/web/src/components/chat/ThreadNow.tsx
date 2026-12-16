@@ -4,7 +4,9 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { threadSyncLabel, type ThreadSyncPhase } from "../../threadSync";
 import { cn } from "~/lib/utils";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { ComposerBanner } from "./ComposerBanner";
 
 /** A line of thread state for the end of the timeline. */
 export interface ThreadNowItem {
@@ -12,6 +14,8 @@ export interface ThreadNowItem {
   readonly icon: ReactNode;
   readonly title: ReactNode;
   readonly description?: ReactNode;
+  /** Opens from the title and detail, for state that does not fit on one line. */
+  readonly details?: ReactNode;
   readonly actions?: ReactNode;
 }
 
@@ -33,15 +37,33 @@ function ThreadNowLine({
   readonly announce?: boolean;
 }) {
   const textRef = useRef<HTMLSpanElement>(null);
+  const detailsTextRef = useRef<HTMLButtonElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only layout knows whether the text fits, and new text can overflow without a resize; actions that only repeat the text show when it does not fit
   useLayoutEffect(() => {
-    const text = textRef.current;
-    if (!text) return;
+    const element = textRef.current ?? detailsTextRef.current;
+    if (!element) return;
     const measure = () =>
-      text.parentElement?.toggleAttribute("data-text-cut-off", text.scrollWidth > text.clientWidth);
+      element.parentElement?.toggleAttribute(
+        "data-text-cut-off",
+        element.scrollWidth > element.clientWidth,
+      );
     measure();
-    return observeResize(text, measure);
+    return observeResize(element, measure);
   });
+  const gt = useGT();
+  const text = (
+    <>
+      {item.title}
+      {item.description ? (
+        <>
+          {" "}
+          <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
+            {item.description}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
   return (
     <div
       role={announce ? "alert" : undefined}
@@ -51,17 +73,36 @@ function ThreadNowLine({
       <span aria-hidden className="flex size-3.5 shrink-0 self-center items-center justify-center">
         {item.icon}
       </span>
-      <span ref={textRef} className="min-w-0 truncate">
-        {item.title}
-        {item.description ? (
-          <>
-            {" "}
-            <span className="ms-0.5 text-muted-foreground/60 light:text-muted-foreground/80">
-              {item.description}
-            </span>
-          </>
-        ) : null}
-      </span>
+      {item.details ? (
+        <Popover>
+          <PopoverTrigger
+            openOnHover
+            render={
+              <button
+                ref={detailsTextRef}
+                type="button"
+                className="min-w-0 cursor-pointer truncate text-start hover:text-foreground"
+              />
+            }
+          >
+            {text}
+          </PopoverTrigger>
+          <PopoverPopup
+            aria-label={typeof item.title === "string" ? item.title : gt`Details`}
+            tooltipStyle
+            side="top"
+            className="max-w-[min(30rem,calc(100vw-2rem))] whitespace-normal wrap-anywhere"
+          >
+            <ComposerBanner.Scroll className="max-h-[min(var(--available-height),24rem,40dvh)]">
+              {item.details}
+            </ComposerBanner.Scroll>
+          </PopoverPopup>
+        </Popover>
+      ) : (
+        <span ref={textRef} className="min-w-0 truncate">
+          {text}
+        </span>
+      )}
       {item.actions ? (
         <span className="ms-1.5 flex shrink-0 items-baseline gap-2.5">{item.actions}</span>
       ) : null}
@@ -85,22 +126,25 @@ export function ThreadSyncStatus({ phase }: { readonly phase: ThreadSyncPhase })
 
 /**
  * What the thread is doing now, at the end of the timeline: what needs you, background work,
- * then the goal.
+ * then the agent's tasks and goal.
  */
 export function ThreadNow({
   attention,
   work,
+  tasks,
   goal,
 }: {
   /** Something that needs you elsewhere, such as a subagent's question. */
   readonly attention: ThreadNowItem | null;
   readonly work: ThreadNowItem | null;
+  readonly tasks: ThreadNowItem | null;
   readonly goal: ThreadNowItem | null;
 }): ReactNode {
   return (
     <>
       {attention ? <ThreadNowLine item={attention} announce /> : null}
       {work ? <ThreadNowLine item={work} /> : null}
+      {tasks ? <ThreadNowLine item={tasks} /> : null}
       {goal ? <ThreadNowLine item={goal} /> : null}
     </>
   );

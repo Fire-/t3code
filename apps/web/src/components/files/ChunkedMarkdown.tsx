@@ -15,6 +15,7 @@ import {
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { Spinner } from "~/components/ui/spinner";
 import { useClientSettings } from "~/hooks/useSettings";
+import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { type MarkdownExtensions, wordsHast } from "~/markdown/wordsHast";
 import {
@@ -454,6 +455,9 @@ export function ChunkedMarkdown(props: {
   readonly relativePath: string;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceMutationId: string | null;
+  /** Receives the root that holds every piece; the list's scroller is its first child. */
+  readonly rootRef?: ((node: HTMLDivElement | null) => void) | undefined;
+  readonly contentClassName?: string | undefined;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
@@ -634,6 +638,7 @@ export function ChunkedMarkdown(props: {
       ref={(node) => {
         containerRef.current = node;
         setContainer(node);
+        props.rootRef?.(node);
         if (!node) return;
         // Native Select All selects the whole page, so the copy event fires outside the preview.
         const { ownerDocument } = node;
@@ -642,6 +647,7 @@ export function ChunkedMarkdown(props: {
         ownerDocument.addEventListener("copy", copyWholeFile);
         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
       }}
+      data-markdown-list-root="true"
       className="flex min-h-0 flex-1 flex-col"
       onClickCapture={handleFragmentClickCapture}
       onKeyDown={selectRenderedContentOnSelectAll}
@@ -678,7 +684,7 @@ export function ChunkedMarkdown(props: {
         data-workspace-focus-default
         data-file-content-focus
         className="h-full scrollbar-gutter-both outline-none"
-        contentContainerClassName="py-5"
+        contentContainerClassName={cn("py-5", props.contentClassName)}
         ListFooterComponent={props.loading ? spinner : null}
         renderItem={({ item }) => {
           if (item.kind === "footnotes") {
@@ -731,6 +737,7 @@ export function ChunkedMarkdown(props: {
                 workspaceMutationId={props.workspaceMutationId}
                 className="mx-auto max-w-4xl px-6"
                 extensions={chunkExtensions(prepared.footnotesMode)}
+                sourceOffset={item.start - prepared.offsetShift}
                 onTaskListChange={
                   onTaskListChange &&
                   ((input) =>
