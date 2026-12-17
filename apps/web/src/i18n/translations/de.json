@@ -8715,6 +8715,8 @@
   "b0ee53f27b5d15c8": ["Neuer Thread auf ", ["branch"]],
   "b57c98da94af259e": "Thread loslösen",
   "2d8ddf92810b7fc5": "Thread anheften",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "f3d6329e49155a25": "Erledigt aufheben",
   "62430a10261a50af": "Thread erledigen",
   "b4ed06cfd051c3f4": "Thread wecken",
@@ -13763,7 +13765,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15335,7 +15347,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15364,10 +15383,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16064,7 +16097,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
