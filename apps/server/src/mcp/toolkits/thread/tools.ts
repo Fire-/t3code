@@ -157,8 +157,9 @@ const question = Schema.Struct({
 });
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
+  dependencies: [...commandTool.dependencies, ...associationDependencies],
   description:
-    "Pending questions and approvals in a thread. Omit `threadId` for this thread. list: their ids. read: one by `requestId`. respond: answer a question with `answers`. For an approval in a task you delegated: deny with a `note` the child reads as the reason, or escalate to the user with `recommendation` and `why`. Only the user can approve.",
+    "Pending questions and approvals in a thread. Omit `threadId` for this thread. list: their ids. read: one by `requestId`. respond: answer a question with `answers`. For an approval in a task you delegated or a thread you supervise: deny with a `note` the thread reads as the reason, or escalate to the user with `recommendation` and `why`. Only the user can approve.",
   parameters: Schema.Struct({
     action: Schema.Literals(["list", "read", "respond", "deny", "escalate"]),
     environmentId: OrchestratorMcpEnvironmentTarget,

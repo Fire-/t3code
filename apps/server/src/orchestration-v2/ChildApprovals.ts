@@ -10,8 +10,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type * as Orchestrator from "./Orchestrator.ts";
+import * as ThreadAssociations from "./ThreadAssociations.ts";
 
-/** What a delegating thread may do with its child's approval. Approving is the user's alone. */
+/**
+ * What a delegating or supervising thread may do with another thread's approval. Approving is
+ * the user's alone.
+ */
 export type ChildApprovalAction =
   | { readonly type: "deny"; readonly note: string }
   | {
@@ -31,9 +35,9 @@ export interface ChildApprovalThreads<E> {
 }
 
 const NOT_PARENT =
-  "Only the thread that delegated this task can answer its approvals. Ask the user instead.";
+  "Only the thread that delegated this thread, or the one that supervises it, can answer its approvals. Ask the user instead.";
 const APPROVE_REFUSED =
-  "Only the user can approve a delegated task's request. Deny it with a note, or escalate it to the user with your recommendation.";
+  "Only the user can approve this request. Deny it with a note, or escalate it to the user with your recommendation.";
 
 const refuse = (message: string) => new ChildApprovalRefused({ message });
 
@@ -51,6 +55,8 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
     readonly commandId: CommandId;
     /** The thread whose agent asks; it comes from the MCP session, never from tool input. */
     readonly callerThreadId: ThreadId | undefined;
+    /** The child's supervisor from the thread associations file, never from tool input. */
+    readonly supervisorThreadId?: ThreadId | undefined;
     readonly childThreadId: ThreadId;
     readonly requestId: RuntimeRequestId;
     readonly action: ChildApprovalAction;
@@ -58,12 +64,14 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
 ) {
   const readChild = threads
     .getThreadRecords(input.childThreadId, ["runtimeRequests", "runs"])
-    .pipe(Effect.mapError(() => refuse("The child thread was not found.")));
+    .pipe(Effect.mapError(() => refuse("The thread was not found.")));
   const child = yield* readChild;
-  if (
-    input.callerThreadId === undefined ||
-    child.thread.lineage.parentThreadId !== input.callerThreadId
-  ) {
+  if (input.callerThreadId === undefined) return yield* refuse(NOT_PARENT);
+  const asSupervisor =
+    child.thread.lineage.parentThreadId !== input.callerThreadId &&
+    ThreadAssociations.delegatingParentOf(child.thread) === null &&
+    input.supervisorThreadId === input.callerThreadId;
+  if (child.thread.lineage.parentThreadId !== input.callerThreadId && !asSupervisor) {
     return yield* refuse(NOT_PARENT);
   }
   const action = input.action as { readonly type: string };
@@ -72,7 +80,7 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
   }
   const request = child.runtimeRequests.find((candidate) => candidate.id === input.requestId);
   if (request === undefined || !isApprovalRequestKind(request.kind)) {
-    return yield* refuse("No approval request has that requestId in the child thread.");
+    return yield* refuse("No approval request has that requestId in that thread.");
   }
   const alreadyAnswered = (status: string) =>
     refuse(
@@ -120,8 +128,10 @@ export const answerChildApproval = Effect.fn("ChildApprovals.answerChildApproval
   }
 
   const note = input.action.note.trim();
-  if (!note) return yield* refuse("Deny needs a `note` telling the child what to do instead.");
-  const reason = `Denied by the thread that delegated this task: ${note}`;
+  if (!note) return yield* refuse("Deny needs a `note` telling the thread what to do instead.");
+  const reason = asSupervisor
+    ? `Denied by the thread that supervises this one: ${note}`
+    : `Denied by the thread that delegated this task: ${note}`;
   const nativeFeedback =
     request.responseCapability.type === "live" &&
     request.responseCapability.supportsFeedback === true;

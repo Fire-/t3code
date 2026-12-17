@@ -475,9 +475,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         if (input.action === "deny" || input.action === "escalate") {
           const requestId = yield* required(input.requestId, "requestId");
           const { threads, scope, projection } = yield* readThread(input.threadId);
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const supervisorThreadId =
+            ThreadAssociations.delegatingParentOf(projection.thread) === null
+              ? yield* ThreadAssociations.supervisorOf(stateDir, projection.thread.id).pipe(
+                  Effect.mapError(associationsUnavailable),
+                )
+              : undefined;
           return yield* ChildApprovals.answerChildApproval(threads, {
             commandId: yield* newCommandId(),
             callerThreadId: scope.thread?.threadId,
+            supervisorThreadId,
             childThreadId: projection.thread.id,
             requestId,
             action:

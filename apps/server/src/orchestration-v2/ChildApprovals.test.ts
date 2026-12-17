@@ -368,10 +368,12 @@ it.effect("lets only the direct parent deny, never approve, and the first answer
       callerThreadId: ThreadId | undefined,
       action: ChildApprovals.ChildApprovalAction,
       id: string,
+      supervisorThreadId?: ThreadId,
     ) =>
       ChildApprovals.answerChildApproval(orchestrator, {
         commandId: CommandId.make(id),
         callerThreadId,
+        supervisorThreadId,
         childThreadId,
         requestId,
         action,
@@ -382,6 +384,12 @@ it.effect("lets only the direct parent deny, never approve, and the first answer
 
     assert.include(
       yield* answer(ThreadId.make("thread:stranger"), { type: "deny", note: "no" }, "a"),
+      "Only the thread that delegated",
+    );
+    // A delegated child's approvals belong to its parent, whatever supervisor it was given.
+    const stranger = ThreadId.make("thread:stranger");
+    assert.include(
+      yield* answer(stranger, { type: "deny", note: "no" }, "a2", stranger),
       "Only the thread that delegated",
     );
     assert.include(
@@ -418,6 +426,84 @@ it.effect("lets only the direct parent deny, never approve, and the first answer
     assert.include(
       yield* answer(parentThreadId, { type: "deny", note: "again" }, "e"),
       "already answered",
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("lets the supervisor of a thread nobody delegated deny or escalate, never approve", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { leadThreadId, supervisedThreadId, requestId } =
+      yield* setupSupervised("supervised-answer");
+    const answer = (
+      callerThreadId: ThreadId,
+      supervisorThreadId: ThreadId | undefined,
+      action: ChildApprovals.ChildApprovalAction,
+      id: string,
+    ) =>
+      ChildApprovals.answerChildApproval(orchestrator, {
+        commandId: CommandId.make(id),
+        callerThreadId,
+        supervisorThreadId,
+        childThreadId: supervisedThreadId,
+        requestId,
+        action,
+      });
+    const refusal = (...args: Parameters<typeof answer>) =>
+      answer(...args).pipe(
+        Effect.flip,
+        Effect.map((error) => error.message),
+      );
+
+    assert.include(
+      yield* refusal(
+        ThreadId.make("thread:stranger"),
+        leadThreadId,
+        { type: "deny", note: "no" },
+        "s-a",
+      ),
+      "or the one that supervises it",
+    );
+    assert.include(
+      yield* refusal(leadThreadId, undefined, { type: "deny", note: "no" }, "s-b"),
+      "or the one that supervises it",
+    );
+    assert.include(
+      yield* refusal(leadThreadId, leadThreadId, { type: "approve" } as never, "s-c"),
+      "Only the user can approve",
+    );
+
+    const escalated = yield* answer(
+      leadThreadId,
+      leadThreadId,
+      { type: "escalate", recommendation: "deny", why: "Formatting can wait for review." },
+      "s-escalate",
+    );
+    assert.equal(escalated.status, "escalated");
+    const pending = (yield* projections.getThreadRecords(supervisedThreadId, ["runtimeRequests"]))
+      .runtimeRequests[0]!;
+    assert.equal(pending.status, "pending");
+    assert.deepInclude(pending.escalation, { byThreadId: leadThreadId, byTitle: "Lead" });
+
+    const denied = yield* answer(
+      leadThreadId,
+      leadThreadId,
+      { type: "deny", note: "Run the formatter in CI instead." },
+      "s-deny",
+    );
+    assert.equal(denied.status, "denied");
+    const supervised = yield* projections.getThreadRecords(supervisedThreadId, [
+      "runtimeRequests",
+      "messages",
+    ]);
+    assert.equal(supervised.runtimeRequests[0]!.decision, "decline");
+    assert.isTrue(
+      supervised.messages.some(
+        (message) =>
+          message.text ===
+          "Denied by the thread that supervises this one: Run the formatter in CI instead.",
+      ),
     );
   }).pipe(Effect.provide(layerTest)),
 );
