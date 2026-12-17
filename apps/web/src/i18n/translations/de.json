@@ -20391,6 +20391,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "Ausweichmodell für Textgenerierung nicht gespeichert",
+  "1eab47c3d6ac691d": "Wird einmal versucht, wenn das Modell einer Textaufgabe nicht verfügbar ist oder fehlschlägt, etwa bei einem Nutzungslimit. Wenn deaktiviert, wird ein anderer bereiter Anbieter nur verwendet, wenn das Modell nicht verfügbar ist.",
+  "77a1443d12e7af31": "Ausweichmodell für Textgenerierung verwenden",
   "97585565390197f6": "Verwerfen",
   "9d751177d2dfe094": "Verbinden",
   "1be0173cb31a7f78": "Verwenden",
@@ -21357,6 +21360,8 @@
   "897996e9c77ad677": "vorher fragen thread chatverlauf",
   "d5a157cc8a5c372f": "bestätigung desktop app beenden direkt halten doppelklick zweimal drücken",
   "2446344cc0192553": "generierte thread-titel versionskontrolle inhalt standard anbieter",
+  "258716cf9de251f7": "Ausweichmodell für Textgenerierung",
+  "3b6ed96e5953e0e2": "ersatz wiederholen nicht verfügbar nutzungslimit titel commit sprache bereinigung",
   "d503b7b5c884e329": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "4a586e2689f2d497": "info nach updates suchen herunterladen installieren upgrade version",
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",

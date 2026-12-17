@@ -14,6 +14,10 @@ Open **Settings → Providers → Text generators → Add generator** (stored pe
 
 Click **Test** beside a model picker to verify the key works, or **Show models** to refresh the catalog. Disabling or removing a generator falls back to the environment's default text generation model.
 
+## Fallback model
+
+Turn on **Settings → Threads → Text generation → Fallback text generation model** to name one model that every text task tries once when its own model is unavailable or fails, for example at a usage limit, when a generator's server is down, or after a timeout. A reply that is not valid output is not retried. With the fallback off, T3 Code moves a task to another ready provider only when its model is disabled, not installed, signed out, or out of usage before the request starts.
+
 ## Limitations
 
 - **Review guides** always require a coding agent (Codex or Claude), not a text generator—choose one under **Settings → Source control & issues → Review guide model**.

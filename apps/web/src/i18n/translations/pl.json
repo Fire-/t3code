@@ -21834,6 +21834,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "Nie zapisano zapasowego modelu generowania tekstu",
+  "1eab47c3d6ac691d": "Próbowany raz, gdy model zadania tekstowego jest niedostępny lub zawiedzie, na przykład po osiągnięciu limitu użycia. Gdy wyłączone, inny gotowy dostawca jest używany tylko wtedy, gdy model jest niedostępny.",
+  "77a1443d12e7af31": "Użyj zapasowego modelu generowania tekstu",
   "97585565390197f6": "Odrzuć",
   "9d751177d2dfe094": "Połącz",
   "1be0173cb31a7f78": "Użyj tego",
@@ -22827,6 +22830,8 @@
   "897996e9c77ad677": "pytaj przed wątkiem historia czatu",
   "d5a157cc8a5c372f": "potwierdzenie aplikacja desktopowa wyjście bezpośrednie przytrzymaj podwójne kliknięcie naciśnij dwukrotnie",
   "2446344cc0192553": "generowane tytuły wątków kontrola wersji treść domyślny dostawca",
+  "258716cf9de251f7": "Zapasowy model generowania tekstu",
+  "3b6ed96e5953e0e2": "zapasowy ponów niedostępny limit użycia tytuły commit głos czyszczenie",
   "d503b7b5c884e329": "generowane tytuły wątków prompt własny styl nazewnictwo zmień nazwę wygeneruj ponownie",
   "4a586e2689f2d497": "o programie sprawdź aktualizacje pobierz zainstaluj uaktualnij wydanie",
   "44d8a71d6a8af6ff": "kanał wydań stable najnowszy nightly przedpremierowy",

@@ -20212,6 +20212,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "Reservmodellen för textgenerering sparades inte",
+  "1eab47c3d6ac691d": "Provas en gång när modellen för en textuppgift inte är tillgänglig eller misslyckas, till exempel vid en användningsgräns. När den är inaktiverad används en annan redo leverantör bara när modellen inte är tillgänglig.",
+  "77a1443d12e7af31": "Använd en reservmodell för textgenerering",
   "97585565390197f6": "Kasta",
   "9d751177d2dfe094": "Anslut",
   "1be0173cb31a7f78": "Använd den",
@@ -21169,6 +21172,8 @@
   "897996e9c77ad677": "fråga före tråd chatthistorik",
   "d5a157cc8a5c372f": "bekräftelse skrivbordsapp avsluta direkt håll dubbelklicka tryck två gånger",
   "2446344cc0192553": "genererade trådtitlar versionshantering innehåll standardleverantör",
+  "258716cf9de251f7": "Reservmodell för textgenerering",
+  "3b6ed96e5953e0e2": "reserv försök igen otillgänglig användningsgräns titlar commit röst rensning",
   "d503b7b5c884e329": "genererade trådtitlar prompt anpassad stil namngivning byt namn generera om",
   "4a586e2689f2d497": "om sök efter uppdateringar ladda ner installera uppgradera version",
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",
