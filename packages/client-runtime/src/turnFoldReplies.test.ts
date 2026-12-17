@@ -147,7 +147,9 @@ describe("turnFoldReplies", () => {
       expect(retained(longAnswer, edit)).toEqual(["answer"]);
       // Server paging sees a long reply as this placeholder and must agree.
       expect(retained({ ...answer, text: "x".repeat(400) }, edit)).toEqual(["answer"]);
-      expect(retained(longAnswer, edit, edit)).toEqual([]);
+      expect(retained({ ...answer, text: "x".repeat(400) }, edit, edit)).toEqual([]);
+      // A long structured reply stays visible however much work follows it.
+      expect(retained(longAnswer, edit, edit)).toEqual(["answer"]);
       expect(retained(answer, edit)).toEqual([]);
     });
     it("excludes delivery=async messages from terminal selection and keeps them inline", () => {
