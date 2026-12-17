@@ -101,7 +101,8 @@ const formatPendingPrimaryActionLabel = (
 };
 
 const STOP_PENDING_MAX_MS = 10_000;
-// The action that takes Stop's place ignores clicks this long, so repeat Stop clicks can't resume.
+// Whichever of Stop and Send/Resume takes the other's place ignores clicks this long, so a repeat
+// tap can't resume a stopped run or stop the run it just sent, steered, or resumed.
 const STOP_LANDED_CLICK_GUARD_MS = 500;
 
 const messageActionPillClassName =
@@ -111,7 +112,7 @@ const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
 };
 
-type StopPhase = "pending" | "timedOut" | "landed" | null;
+type StopPhase = "pending" | "timedOut" | "landed" | "appeared" | null;
 
 /** Lets the stop shortcut go through the same pending Stop state as a click. */
 export interface ComposerStopHandle {
@@ -122,30 +123,40 @@ function useStopPhase(input: {
   runId: string | null;
   canInterrupt: boolean;
   canOperateThread: boolean;
+  /** Something else (a draft, a queued edit) holds Stop's place while the turn can be stopped. */
+  stopHidden: boolean;
   onInterrupt: () => void;
   stopRef: Ref<ComposerStopHandle | null> | undefined;
 }) {
-  const { runId, canInterrupt, canOperateThread, onInterrupt, stopRef } = input;
+  const { runId, canInterrupt, canOperateThread, stopHidden, onInterrupt, stopRef } = input;
   const [stopPhase, setStopPhase] = useState<StopPhase>(null);
   // Only a clicked Stop needs the landed guard; a shortcut leaves no pointer over the swapped-in action.
   const [stopClicked, setStopClicked] = useState(false);
   const [stopRunId, setStopRunId] = useState(runId);
+  const stopShown = canInterrupt && !stopHidden;
+  const [stopWasShown, setStopWasShown] = useState(stopShown);
+  let nextPhase = stopPhase;
   if (runId !== null && stopRunId !== runId) {
     setStopRunId(runId);
-    setStopPhase(null);
+    nextPhase = null;
   } else if (canOperateThread) {
     // Losing permission also clears canInterrupt; it does not acknowledge the stop.
     if ((stopPhase === "pending" || stopPhase === "timedOut") && !canInterrupt)
-      setStopPhase(stopClicked ? "landed" : null);
-    else if (stopPhase === "landed" && canInterrupt) setStopPhase(null);
+      nextPhase = stopClicked ? "landed" : null;
+    else if (stopPhase === "landed" && canInterrupt) nextPhase = null;
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timers that re-enable an unsettled Stop and end the landed click guard
+  if (stopWasShown !== stopShown) {
+    setStopWasShown(stopShown);
+    if (stopShown && nextPhase === null) nextPhase = "appeared";
+  }
+  if (nextPhase !== stopPhase) setStopPhase(nextPhase);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timers that re-enable an unsettled Stop and end the click guards
   useEffect(() => {
     if (stopPhase === "pending") {
       const timeout = setTimeout(() => setStopPhase("timedOut"), STOP_PENDING_MAX_MS);
       return () => clearTimeout(timeout);
     }
-    if (stopPhase === "landed") {
+    if (stopPhase === "landed" || stopPhase === "appeared") {
       const timeout = setTimeout(() => setStopPhase(null), STOP_LANDED_CLICK_GUARD_MS);
       return () => clearTimeout(timeout);
     }
@@ -188,7 +199,10 @@ function StopGenerationButton({
           )}
           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
           disabled={!canOperateThread || isStopDisabled}
-          onClick={onStop}
+          onClick={() => {
+            if (stopPhase === "appeared") return;
+            onStop();
+          }}
           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
         />
       }
@@ -233,6 +247,7 @@ export function CollapsedComposerStopAction({
     runId,
     canInterrupt,
     canOperateThread,
+    stopHidden: hasSendableContent || isEditingQueuedMessage,
     onInterrupt,
     stopRef,
   });
@@ -307,6 +322,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     runId,
     canInterrupt,
     canOperateThread,
+    stopHidden: !pendingAction && (hasSendableContent || isEditingQueuedMessage),
     onInterrupt,
     stopRef,
   });
