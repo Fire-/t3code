@@ -31,6 +31,7 @@ import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
+import * as TurnTimeLine from "../../src/orchestration-v2/TurnTimeLine.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
 import { makeProviderOps, type ProviderOps } from "./ProviderOps.ts";
@@ -57,6 +58,8 @@ export interface StoryOptions extends Pick<
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  /** The server's zone for prompt time lines; unset sends prompts as written. */
+  readonly timeZone?: string;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -78,6 +81,7 @@ const run = Effect.fn("Story.run")(function* (
   {
     name,
     defaultModel,
+    timeZone,
     providers,
     settings,
     ...harnessOptions
@@ -126,7 +130,13 @@ const run = Effect.fn("Story.run")(function* (
         },
       ),
     ).pipe(Layer.provide(Layer.succeed(Quiescence.Quiescence, quiescence.tracker))),
-  ).pipe(Effect.orDie);
+  ).pipe(
+    Effect.provideService(
+      TurnTimeLine.TurnTimeZone,
+      timeZone === undefined ? undefined : Effect.succeed(timeZone),
+    ),
+    Effect.orDie,
+  );
   const orchestrator = Context.get(runtime, Orchestrator.OrchestratorV2);
   const eventSink = Context.get(runtime, EventSink.EventSinkV2);
   const worker = Context.get(runtime, EffectWorker.OrchestrationEffectWorkerV2);
