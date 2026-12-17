@@ -2566,10 +2566,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     expect(
       getComputedStyle(screen.getByLabelText("Command", { exact: true }).element()).userSelect,
     ).toBe("text");
-    expect(
-      getComputedStyle(screen.getByText("Needs permission to run the command").element())
-        .userSelect,
-    ).toBe("text");
+    const reason = getComputedStyle(
+      screen.getByText("Needs permission to run the command").element(),
+    );
+    expect(reason.userSelect).toBe("text");
+    expect(reason.whiteSpace).toBe("pre-wrap");
   });
   await expect.element(screen.getByText("Safari", { exact: true })).toBeVisible();
   await click(screen.button("Why am I being asked this?"));
