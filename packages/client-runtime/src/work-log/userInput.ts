@@ -3,6 +3,7 @@ import {
   type OrchestrationV2UserInputQuestion,
   type UserInputAttachmentAnswerPayload,
 } from "@t3tools/contracts";
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { composerContextProviderTextForDisplay } from "@t3tools/shared/composerContextReferences";
 import { mSource, msg, type M } from "gt-i18n";
 
@@ -38,6 +39,29 @@ export function getQuestionAnswerText(
   return nested ? getQuestionAnswerText(nested.answers, question) : "";
 }
 
+// Short, so the user's own words after a quote stay on the one-line preview.
+const PREVIEW_QUOTE_LENGTH = 24;
+
+function previewQuote(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const characters = Array.from(flat);
+  if (characters.length <= PREVIEW_QUOTE_LENGTH) return flat;
+  const cut = characters.slice(0, PREVIEW_QUOTE_LENGTH).join("");
+  const wordEnd = cut.lastIndexOf(" ");
+  return `${(wordEnd > 0 ? cut.slice(0, wordEnd) : cut).trimEnd()}…`;
+}
+
+function citationsAsPreviewText(text: string): string {
+  let result = "";
+  let cursor = 0;
+  for (const { citation, start, end } of collectAssistantCitations(text)) {
+    result += `${text.slice(cursor, start)}“${previewQuote(citation.text)}”`;
+    if (citation.comment) result += ` ${citation.comment}`;
+    cursor = end;
+  }
+  return result + text.slice(cursor);
+}
+
 export function getQuestionAnswerHistory(
   answer: UserInputAttachmentAnswerPayload,
   questions: ReturnType<typeof userInputRequestQuestions>,
@@ -63,7 +87,7 @@ export function getQuestionAnswerHistory(
   });
   const preview =
     entries
-      .map((entry) => entry.text)
+      .map((entry) => citationsAsPreviewText(entry.text))
       .filter(Boolean)
       .join(" · ") ||
     entries.flatMap((entry) => entry.attachments.map((file) => file.name)).join(", ");
