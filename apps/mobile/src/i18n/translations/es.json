@@ -7156,6 +7156,8 @@
   "01072a167f10eb08": "Compactando…",
   "cd7b04b6cf312a8e": "Compactado automáticamente antes de que caducara la caché",
   "29996e99c60908c9": "Contexto compactado antes de enviar",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
   "b4dc01021faf4127": "Vincula este entorno a T3 Connect para tener una URL pública.",
   "c197c95f5ed66584": "Solo este equipo puede llamar a esta dirección. Vincula T3 Connect para tener una URL pública.",
   "656bc2938fa43ab7": "Funciona donde se pueda acceder a la dirección de este entorno, por ejemplo a través de Tailscale o de tu propio proxy. Vincula T3 Connect para tener una URL pública.",
@@ -8078,7 +8080,13 @@
   "82aeb2358dc16045": ["Esperando a ", ["groups"]],
   "1bd9dfcadea4c554": ["Ejecutando ", ["groups"]],
   "5caab9cd43475707": ["Esperándote · ", ["kind"]],
-  "ece450a743ee54dc": ["Esperándote · ", { "i": 1, "v": "v" }],
+  "ece450a743ee54dc": [
+    "Esperándote · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3e1325a7c4923f84": "Te necesita",
   "94d9357656f20c22": ["Esperándote · ", ["tasks"]],
   "d0a56145cb89b208": "Esperando a un subagente",
@@ -13131,8 +13139,8 @@
     ]
   ],
   "5661986afecc9e5e": "Redirección · esperando a que se lea",
-  "270bc6ec122a3a2f": "Redirección esperando a que el agente la lea cuando termine el comando en ejecución",
-  "f79d0bbc0cdc88f6": "Redirigido",
+  "2f61fd8d7d7dc60d": "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+  "7aed2deab99c1f43": "Steer",
   "ad7ed8b0d622f0f2": "Redirigió el turno activo",
   "90005ecaf617a07c": "Se puso en cola y luego se promovió para redirigir el turno activo",
   "94e2249f07c5618b": "Detalles de la configuración del worktree",
@@ -13643,7 +13651,14 @@
   "9f93cd2411723c4a": "Mantén pulsado un hilo. Elige «Más» → «Añadir al grupo» o, si ya está agrupado, «Más» → «Grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "3842b7c563d94e76": "Mantén pulsado un hilo. En «Más» y luego «Organizar» si aparece, elige «Añadir al grupo» o «Mover al grupo». Las bifurcaciones y los hilos iniciados por el agente se añaden automáticamente. Los subagentes quedan aparte.",
   "47cd1f3aafc890ef": [
-    ["count", "plural", { "one": [["shown"], " hilo"], "other": [["shown"], " hilos"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["shown"], " hilo"],
+        "other": [["shown"], " hilos"]
+      }
+    ]
   ],
   "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Muestra los hilos del grupo.",

@@ -11,6 +11,7 @@ import {
   isDelegatedAppThread,
   ProviderDriverKind,
   type ChatAttachment,
+  type MessageId,
   type ModelSelection,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderFailure,
@@ -25,9 +26,9 @@ import {
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
   type ProviderInstanceId,
-  type MessageId,
   type OrchestrationV2ProviderTurnTokenUsage,
   type TurnTokenUsage,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -393,6 +394,7 @@ interface PiPromptSend {
   readonly kind: "turn_start" | "steer";
   readonly record: PiRpcRecord;
   readonly messageId?: MessageId;
+  readonly steer?: { readonly threadId: ThreadId; readonly messageId: MessageId };
 }
 
 interface PiThreadState {
@@ -743,6 +745,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
 
       const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
+      const reportDiscardedSteer = (prompt: PiPromptSend | undefined) =>
+        prompt?.steer === undefined
+          ? Effect.void
+          : emit({ type: "steer.discarded", driver: PI_PROVIDER, ...prompt.steer });
 
       const emitSteerStatus = (
         turn: ActivePiTurn,
@@ -2938,6 +2944,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               });
               if (consumedInputIsIdleCandidate && responseTurn !== null)
                 yield* scheduleSettleProbe(responseTurn, responseTurn.settleWhenIdle);
+              yield* reportDiscardedSteer(pendingPrompt);
               return;
             }
             const failedTurn =
@@ -3083,8 +3090,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                     turn?.providerTurn.id !== held.providerTurnId ||
                     turn.interrupted ||
                     stopRequested
-                  )
+                  ) {
+                    yield* reportDiscardedSteer(held);
                     continue;
+                  }
                   yield* sendPrompt(held);
                   releasedPromptTurnId = held.providerTurnId;
                 }
@@ -3133,6 +3142,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                   protocolError("Pi transport closed during rollback"),
                 );
               pendingWake = null;
+              for (const held of heldPrompts.splice(0)) yield* reportDiscardedSteer(held);
               const interrupted = state?.activeTurn?.interrupted === true;
               if (state?.activeTurn != null) {
                 state.activeTurn.failure = interrupted
@@ -4432,6 +4442,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                       message: payload.message,
                       streamingBehavior: "steer",
                       ...(payload.images.length === 0 ? {} : { images: payload.images }),
+                    },
+                    steer: {
+                      threadId: steerInput.threadId,
+                      messageId: steerInput.message.messageId,
                     },
                   });
                 }
