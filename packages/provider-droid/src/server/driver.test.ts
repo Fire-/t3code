@@ -39,7 +39,7 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type { DroidSettings } from "../settings.ts";
 import { DroidDriver } from "./driver.ts";
-import { DROID_HOOKS_OFF_SETTINGS } from "./hooksOffSettings.ts";
+import { DROID_ONE_SHOT_SETTINGS } from "./hooksOffSettings.ts";
 import { makeRpcMockAgent } from "./rpcMockAgent.testkit.ts";
 import { DROID_PRESENTATION } from "./status.ts";
 
@@ -477,7 +477,7 @@ it.layer(layerTest)("DroidDriver", (it) => {
           assert.equal(command.options.cwd, workingDirectory);
           assert.isTrue(path.relative("/machine/project", workingDirectory ?? "").startsWith(".."));
           assert.notInclude(command.args, "/machine/project");
-          assert.equal(settings, DROID_HOOKS_OFF_SETTINGS);
+          assert.equal(settings, DROID_ONE_SHOT_SETTINGS);
           assert.equal(command.options.env?.T3_DROID_TEST, "instance-value");
         }
         // Nothing here talks to a thread's stream-jsonrpc process: no launch opens one, and
