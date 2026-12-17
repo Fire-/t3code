@@ -5,8 +5,8 @@ import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { formatFilePathForClipboard } from "@t3tools/client-runtime/media-actions";
 import { resolveWorkspaceFilePath } from "@t3tools/shared/path";
+import { namedClipboardTarget, writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import {
   type DeviceServiceState,
   type ScopedThreadRef,
@@ -331,15 +331,20 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     const clipboardPath = formatFilePathForClipboard(
       cwd ? resolveWorkspaceFilePath(relativePath, cwd) : relativePath,
     );
-    void writeTextToClipboard(clipboardPath).then(undefined, (error) => {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: m(msg("Failed to copy path")),
-          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-        }),
-      );
-    });
+    // writeTextToClipboard falls back to execCommand so remote pages served
+    // over plain HTTP (LAN/tailnet origins without a secure context) can copy.
+    void writeTextToClipboard(clipboardPath, namedClipboardTarget("file path")).then(
+      undefined,
+      (error) => {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Failed to copy path")),
+            description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+          }),
+        );
+      },
+    );
   };
   const copyRightPanelFilePathStable = useStableCallback(copyRightPanelFilePath);
   const addPullRequestSurface = () => {

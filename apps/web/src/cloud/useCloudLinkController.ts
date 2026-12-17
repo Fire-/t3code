@@ -16,6 +16,7 @@ import { toastManager } from "../components/ui/toast";
 
 import { stackedThreadToast } from "../components/ui/toastHelpers";
 import { relayFailureReason } from "./relayFailureReason";
+import { namedClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { relayEnvironmentDiscovery } from "../state/relay";
 import {
   readEnvironmentCanConfigureRelay,
@@ -90,7 +91,11 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
           ? {
               actionProps: {
                 children: m(msg("Copy trace ID")),
-                onClick: () => void navigator.clipboard?.writeText(traceId),
+                onClick: () => {
+                  void writeTextToClipboard(traceId, namedClipboardTarget("trace ID")).catch(
+                    () => undefined,
+                  );
+                },
               },
               actionVariant: "outline",
             }
