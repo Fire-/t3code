@@ -42,7 +42,9 @@ import {
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -54,6 +56,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -3025,6 +3028,137 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     input.runId === childRunId
                       ? Deferred.succeed(prepared, undefined)
                       : Effect.void,
+                }),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect(
+    "retrying an accepted driver-only delegation replays even after the project disables every candidate",
+    () =>
+      Effect.gen(function* () {
+        const altInstanceId = ProviderInstanceId.make("codex-alt");
+        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const accepted = yield* Ref.make(false);
+        const everyCandidateDisabled = yield* Ref.make(false);
+        const identity = { name: "Wren" };
+        const renamed = { name: "Lark" };
+        const observed: Array<ThreadIdentity.ThreadIdentity | undefined> = [];
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        // The dispatcher hook below runs outside this effect, so it carries its own
+        // file system services.
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const task = makeSubagent({
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          providerInstanceId: codexInstanceId,
+          childThreadId,
+          prompt: "Summarize the diff.",
+          model: "gpt-5.4",
+          status: "running",
+        });
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const first = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { driverKind: ProviderDriverKind.make("codex") },
+            mode: "async",
+            clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
+          });
+          assert.equal(first.status, "running");
+          const firstCommand = (yield* Ref.get(dispatched))[0] as { commandId: CommandId };
+          yield* ThreadIdentity.set(
+            stateDir,
+            IdAllocator.derive.delegatedTaskThread({ commandId: firstCommand.commandId }),
+            renamed,
+          ).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+
+          yield* Ref.set(everyCandidateDisabled, true);
+
+          const retry = yield* service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { driverKind: ProviderDriverKind.make("codex") },
+            mode: "async",
+            clientRequestId: "delegate-driver-retry-after-disable-1",
+            identity,
+          });
+          assert.equal(retry.status, "running");
+
+          const commands = yield* Ref.get(dispatched);
+          assert.equal(commands.length, 2);
+          const retryCommand = commands[1] as {
+            modelSelection: { instanceId: string; model: string };
+          };
+          assert.equal(retryCommand.modelSelection.instanceId, codexInstanceId);
+          assert.deepEqual(observed, [identity, renamed]);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+                providerSnapshot({
+                  instanceId: altInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId, altInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  getThreadRecords: (threadId) =>
+                    Ref.get(accepted).pipe(
+                      Effect.map((isAccepted) =>
+                        threadId === parentThreadId
+                          ? parentProjection(isAccepted ? [task] : [])
+                          : childProjection,
+                      ),
+                    ),
+                  hasReceipt: () => Ref.get(accepted),
+                  isProviderInstanceEnabledForProject: () =>
+                    Ref.get(everyCandidateDisabled).pipe(Effect.map((disabled) => !disabled)),
+                  assertProviderInstanceEnabled: ({ projectId, instanceId }) =>
+                    Effect.all([Ref.get(accepted), Ref.get(everyCandidateDisabled)]).pipe(
+                      Effect.flatMap(([isAccepted, disabled]) =>
+                        isAccepted || !disabled
+                          ? Effect.void
+                          : Effect.fail(
+                              new ThreadManagementService.ThreadManagementProviderInstanceDisabledError(
+                                { projectId, instanceId },
+                              ),
+                            ),
+                      ),
+                    ),
+                  dispatch: (command) =>
+                    ThreadIdentity.get(
+                      stateDir,
+                      IdAllocator.derive.delegatedTaskThread({ commandId: command.commandId }),
+                    ).pipe(
+                      Effect.tap((stored) => Effect.sync(() => observed.push(stored))),
+                      Effect.orDie,
+                      Effect.andThen(Ref.update(dispatched, (commands) => [...commands, command])),
+                      Effect.andThen(Ref.set(accepted, true)),
+                      Effect.as({
+                        sequence: 1,
+                        storedEvents: [subagentUpdatedEvent(1, task)],
+                      }),
+                      Effect.provideService(FileSystem.FileSystem, fileSystem),
+                      Effect.provideService(Path.Path, path),
+                    ),
                 }),
             }),
           ),
