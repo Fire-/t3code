@@ -1055,6 +1055,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
                 requestKind: kind.request.requestKind,
                 ...(kind.request.prompt === undefined ? {} : { prompt: kind.request.prompt }),
                 ...(kind.request.reason === undefined ? {} : { reason: kind.request.reason }),
+                ...(kind.request.appName === undefined ? {} : { appName: kind.request.appName }),
                 options: kind.request.options,
               }
             : {

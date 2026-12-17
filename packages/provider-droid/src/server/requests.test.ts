@@ -24,11 +24,34 @@ const EXEC_PARAMS = {
   ],
 };
 
+/** A `git push` Droid Shield flagged, as droid 1.35.0 sent it; Droid masks the secrets itself. */
+const SHIELD_FINDINGS =
+  "Droid-Shield detected potential secrets in 3 location(s):\n\nFiles affected:\n  - app.env\n  - deploy_key.pem\n\nDetected patterns:\n  - app.env:1: GITHUB_TOKEN=****************************************\n  - app.env:2: API_SECRET=******************************************\n  - deploy_key.pem:1: *******************************";
+const shieldParams = (reason: string) => ({
+  toolUses: [
+    {
+      toolUse: {
+        type: "tool_use",
+        id: "droid-shield-call_cd0d3b6fc5bb1cd8_0",
+        name: "Execute",
+        input: { command: "git push origin main" },
+      },
+      confirmationType: "droid_shield_violation",
+      details: { type: "droid_shield_violation", command: "git push origin main", reason },
+    },
+  ],
+  options: [
+    { label: "Proceed anyway", value: "proceed_once", selectedColor: "#d75f5f" },
+    { label: "Cancel", value: "cancel", selectedColor: "#d75f5f", selectedPrefix: "✕ " },
+  ],
+});
+
 describe("droidApprovalRequest", () => {
   it("[VAL-REQ-005] an exec permission is a command request built from Droid's own options", () => {
     const request = droidApprovalRequest(EXEC_PARAMS);
     assert.strictEqual(request.requestKind, "command");
     assert.strictEqual(request.title, "Execute");
+    assert.isUndefined(request.appName);
     assert.strictEqual(request.prompt, "ls -la /tmp");
     assert.deepStrictEqual(request.toolUseIds, ["tool-1"]);
     assert.deepStrictEqual(request.options, [
@@ -78,6 +101,25 @@ describe("droidApprovalRequest", () => {
     const long = promptFor("x".repeat(5_000), "exec");
     assert.strictEqual(long?.length, 2_001);
     assert.isTrue(long?.endsWith("…"));
+  });
+
+  it("a Droid Shield prompt says it is Shield and shows its findings beside the command", () => {
+    const request = droidApprovalRequest(shieldParams(`\n${SHIELD_FINDINGS}\n\n`));
+    assert.strictEqual(request.requestKind, "permission");
+    assert.strictEqual(request.confirmationType, "droid_shield_violation");
+    assert.strictEqual(request.title, "Droid Shield flagged possible secrets");
+    assert.strictEqual(request.appName, "Droid Shield");
+    assert.strictEqual(request.prompt, "git push origin main");
+    assert.strictEqual(request.reason, SHIELD_FINDINGS);
+    assert.deepStrictEqual(request.toolUseIds, ["droid-shield-call_cd0d3b6fc5bb1cd8_0"]);
+    assert.deepStrictEqual(request.options, [
+      { decision: "accept", label: "Proceed anyway" },
+      { decision: "decline", label: "Cancel" },
+    ]);
+    assert.deepStrictEqual(droidPermissionReply(request, "accept"), {
+      selectedOption: "proceed_once",
+    });
+    assert.strictEqual(droidApprovalRequest(shieldParams("x".repeat(5_000))).reason?.length, 4_000);
   });
 
   it("[VAL-REQ-005] create, edit, and apply_patch permissions are file-change requests", () => {

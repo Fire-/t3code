@@ -18,6 +18,9 @@ export const DROID_CANCEL_OPTION = "cancel";
 /** The `confirmationType` of the permission Droid raises when its agent wants to leave spec mode. */
 export const DROID_EXIT_SPEC_MODE = "exit_spec_mode";
 
+/** The `confirmationType` of the prompt Droid Shield raises for a commit or push it flagged. */
+const DROID_SHIELD_VIOLATION = "droid_shield_violation";
+
 const MAX_PROMPT_CHARS = 4_000;
 const MAX_SCRIPT_CHARS = 2_000;
 
@@ -50,6 +53,8 @@ export interface DroidApprovalRequest {
   readonly requestKind: ProviderRequestKind;
   readonly confirmationType: string | undefined;
   readonly title: string;
+  /** Who is asking when it is not the agent's own tool call: Droid Shield. */
+  readonly appName: string | undefined;
   readonly prompt: string | undefined;
   readonly reason: string | undefined;
   readonly options: ReadonlyArray<ProviderApprovalOption>;
@@ -88,6 +93,7 @@ function promptOf(entry: unknown, confirmationType: string | undefined): string 
   const text = (() => {
     switch (confirmationType) {
       case "exec":
+      case DROID_SHIELD_VIOLATION:
         return (
           asTrimmed(field(details, "fullCommand")) ??
           asTrimmed(field(details, "command")) ??
@@ -117,9 +123,13 @@ function promptOf(entry: unknown, confirmationType: string | undefined): string 
 
 /**
  * Why the agent wants this: the tool's own `summary` and `riskLevel` inputs (Execute sends both).
- * Edit and Create carry neither, so their requests have no reason.
+ * Edit and Create carry neither, so their requests have no reason. A Droid Shield prompt's reason
+ * is Shield's findings: the flagged files and lines, with the values masked.
  */
-function reasonOf(entry: unknown): string | undefined {
+function reasonOf(entry: unknown, confirmationType: string | undefined): string | undefined {
+  if (confirmationType === DROID_SHIELD_VIOLATION) {
+    return asTrimmed(field(field(entry, "details"), "reason"))?.slice(0, MAX_PROMPT_CHARS);
+  }
   const input = field(field(entry, "toolUse"), "input");
   const summary = asTrimmed(field(input, "summary"));
   const risk = asTrimmed(field(input, "riskLevel"));
@@ -162,12 +172,16 @@ export function droidApprovalRequest(params: unknown): DroidApprovalRequest {
     else optionIds.set(decision, value);
   }
 
+  const shield = confirmationType === DROID_SHIELD_VIOLATION;
   return {
     requestKind: requestKindOf(confirmationType),
     confirmationType,
-    title: asTrimmed(field(field(first, "toolUse"), "name")) ?? "Droid permission request",
+    title: shield
+      ? "Droid Shield flagged possible secrets"
+      : (asTrimmed(field(field(first, "toolUse"), "name")) ?? "Droid permission request"),
+    appName: shield ? "Droid Shield" : undefined,
     prompt: promptOf(first, confirmationType),
-    reason: reasonOf(first),
+    reason: reasonOf(first, confirmationType),
     options,
     optionIds,
     cancelOptionId,
