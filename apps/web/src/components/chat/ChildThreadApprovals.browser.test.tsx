@@ -66,12 +66,10 @@ it("shows the delegating thread's recommendation beside the approve button", asy
     why: "It only reflows the source files.",
   });
   await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
-  const note = screen.getByRole("note", { name: "Delegating thread's recommendation" });
+  const note = screen.getByRole("note", { name: "Another thread's recommendation" });
   await expect
     .element(note)
-    .toHaveTextContent(
-      "Delegating thread: It only reflows the source files. Recommends approving.",
-    );
+    .toHaveTextContent("Another thread: It only reflows the source files. Recommends approving.");
   await expect
     .element(screen.getByRole("button", { name: "Approve", exact: true }))
     .toBeInTheDocument();
@@ -114,17 +112,15 @@ it("names the parent and puts the recommendation after its reason", async () => 
     .toHaveTextContent("Cleanup lead: It deletes the build cache. Recommends denying.");
 });
 
-it("falls back to the delegating thread when the escalation has no parent title", async () => {
+it("falls back to a neutral name when the escalating thread has no title", async () => {
   const thread = setup({
     byThreadId: ThreadId.make("parent"),
     recommendation: "approve",
     why: "It only reflows the source files.",
   });
   await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
-  const note = screen.getByRole("note", { name: "Delegating thread's recommendation" });
+  const note = screen.getByRole("note", { name: "Another thread's recommendation" });
   await expect
     .element(note)
-    .toHaveTextContent(
-      "Delegating thread: It only reflows the source files. Recommends approving.",
-    );
+    .toHaveTextContent("Another thread: It only reflows the source files. Recommends approving.");
 });

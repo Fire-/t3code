@@ -10287,11 +10287,11 @@
   "bd43ef78050fc7b2": [["hours"], " ч ", ["minutes"], " мин"],
   "d982aa7a55f924d6": [["minutes"], " мин"],
   "288031dec53431e0": [["hours"], " ч"],
-  "4073dc3dcfec5f22": [["name"], "'s recommendation"],
-  "8a6f01fba0780d11": "Delegating thread's recommendation",
-  "d6ea46d57717b573": "Delegating thread:",
-  "95c733a082d87652": "Recommends approving.",
-  "b9b32ed9ee916694": "Recommends denying.",
+  "4073dc3dcfec5f22": ["Рекомендация: ", ["name"]],
+  "8413f22621925900": "Рекомендация другого треда",
+  "f9d378d19f42c043": "Другой тред:",
+  "95c733a082d87652": "Рекомендует подтвердить.",
+  "b9b32ed9ee916694": "Рекомендует отклонить.",
   "f1a84eb2e1519fa6": [
     [
       "count",
