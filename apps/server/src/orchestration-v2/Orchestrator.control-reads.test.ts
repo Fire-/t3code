@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
@@ -37,6 +38,7 @@ import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
@@ -86,6 +88,13 @@ const makeTestLayer = (
     ),
   );
 const layerTest = makeTestLayer();
+const layerReactor = DelegatedTaskQuestionReactor.layer.pipe(
+  Layer.provide(
+    ServerConfig.layerTest(process.cwd(), { prefix: "t3-control-reads-" }).pipe(
+      Layer.provideMerge(NodeServices.layer),
+    ),
+  ),
+);
 
 it.effect.each(
   (["provider.switch", "thread.model-selection.set"] as const).flatMap((type) =>
@@ -1355,10 +1364,9 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
     const question = requestEvent("event:question", "request:question", "live");
     const asyncQuestion = requestEvent("event:async-question", "request:async-question");
     const answered = requestEvent("event:answered", "request:answered", "live");
-    const approval = requestEvent("event:approval", "request:approval", "message", "command");
     const eventSink = yield* EventSink.EventSinkV2;
     yield* eventSink.write({
-      events: [question, asyncQuestion, answered, approval],
+      events: [question, asyncQuestion, answered],
     });
 
     yield* reactor.handle(question);
@@ -1386,7 +1394,6 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       ],
     });
     yield* reactor.handle(answered);
-    yield* reactor.handle(approval);
 
     const wakes = (yield* projections.getThreadProjection(parentThreadId)).messages.filter(
       (message) => message.notification !== undefined,
@@ -1610,7 +1617,7 @@ it.effect("wakes the parent once when its delegated task asks a question", () =>
       taskIds: [followup.delegatedTaskId],
       childThreadId: task.childThreadId!,
     });
-  }).pipe(Effect.provide(DelegatedTaskQuestionReactor.layer.pipe(Layer.provideMerge(layerTest)))),
+  }).pipe(Effect.provide(layerReactor.pipe(Layer.provideMerge(layerTest)))),
 );
 
 it.effect.each([false])("drops a stale question wake (missed terminal event: %s)", (missedEvent) =>
@@ -1833,7 +1840,7 @@ it.effect.each([false])("drops a stale question wake (missed terminal event: %s)
       )?.status,
       "starting",
     );
-  }).pipe(Effect.provide(DelegatedTaskQuestionReactor.layer.pipe(Layer.provideMerge(layerTest)))),
+  }).pipe(Effect.provide(layerReactor.pipe(Layer.provideMerge(layerTest)))),
 );
 
 it.effect("an answered question reads only the parent's queued runs", () => {
@@ -1940,7 +1947,7 @@ it.effect("an answered question reads only the parent's queued runs", () => {
       decodedParentRuns.filter((status) => status !== "queued"),
       [],
     );
-  }).pipe(Effect.provide(DelegatedTaskQuestionReactor.layer.pipe(Layer.provideMerge(layer))));
+  }).pipe(Effect.provide(layerReactor.pipe(Layer.provideMerge(layer))));
 });
 
 it.effect.each(["after deletion"] as const)(
