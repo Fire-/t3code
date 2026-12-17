@@ -10378,9 +10378,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       : selectHistoryPageFromCursor({
                           items: planningRows,
                           cursor,
-                          // Fold the page only up to the cursor: a window read mid-run can name
-                          // a row that folds once the run completes, at a position counted from
-                          // that window rather than the whole index.
+                          // Resolved before folding: a window read mid-run can name a row that
+                          // folds once the run completes, at a position counted from that window
+                          // rather than the whole index.
                           deferWork:
                             workMode === "deferred"
                               ? {
@@ -10389,6 +10389,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                                   mode: deferWorkMode,
                                   latestStartedRunId,
                                   turnFoldRunKeys,
+                                  folded: historyItems,
                                 }
                               : undefined,
                           snapshotSequence,

@@ -1107,6 +1107,50 @@ export const THREAD_HISTORY_DETACHED_PAGE_POLICY: ThreadHistoryPagePolicy = {
   trimUnmatchedTurn: false,
 };
 
+interface DeferredHistoryPageFold<Row extends HistoryRow> {
+  readonly inlineLimit?: number | undefined;
+  readonly retainEntryId?: string | undefined;
+  readonly mode?: DeferredWorkMode | undefined;
+  readonly latestStartedRunId?: string | null | undefined;
+  readonly turnFoldRunKeys?: ReadonlySet<string> | undefined;
+  /** `items` already folded with these options. */
+  readonly folded?: ReadonlyArray<Row> | undefined;
+}
+
+/**
+ * Pages fold the whole history alike, so a work group that the row budget splits across pages
+ * keeps one anchor standing for all of it. A cursor row that folds away was sent unfolded (a
+ * window read mid-run, or a snapshot that folds no work), and the client holds it and the rows
+ * after it. That page folds only the rows before the cursor.
+ */
+function foldHistoryPage<Row extends HistoryRow>(
+  items: ReadonlyArray<Row>,
+  end: number,
+  options: DeferredHistoryPageFold<Row>,
+): { readonly items: ReadonlyArray<Row>; readonly end: number } {
+  const fold = (through?: number) =>
+    deferWorkHistoryRows(
+      items,
+      options.inlineLimit ?? THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
+      options.retainEntryId,
+      options.mode,
+      options.latestStartedRunId,
+      options.turnFoldRunKeys,
+      through,
+    );
+  const whole = options.folded ?? fold();
+  const cursorRow = items[end];
+  if (cursorRow === undefined) return { items: whole, end: whole.length };
+  const kept = whole.findIndex(
+    (row) =>
+      row.sourceThreadId === cursorRow.sourceThreadId &&
+      row.sourceItemId === cursorRow.sourceItemId,
+  );
+  if (kept !== -1) return { items: whole, end: kept };
+  const before = fold(end);
+  return { items: before, end: before.length };
+}
+
 export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly items: ReadonlyArray<Row>;
   readonly cursor: string;
@@ -1118,41 +1162,20 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly exclusiveEndIndex?: number | undefined;
   /** Set when `items` holds only the newest part of the history. */
   readonly prefix?: ThreadHistoryPrefix | undefined;
-  /** Folds work rows, and only those before the cursor: a window read mid-run can name a row
-   *  that folds once the run completes, at a position counted from that window rather than the
-   *  whole index. Set for deferred pages. */
-  readonly deferWork?:
-    | {
-        readonly inlineLimit?: number | undefined;
-        readonly retainEntryId?: string | undefined;
-        readonly mode?: DeferredWorkMode | undefined;
-        readonly latestStartedRunId?: string | null | undefined;
-        readonly turnFoldRunKeys?: ReadonlySet<string> | undefined;
-      }
-    | undefined;
+  /** Folds work rows. Set for deferred pages. */
+  readonly deferWork?: DeferredHistoryPageFold<Row> | undefined;
 }): SelectTimelinePageResult<Row> {
   const decoded = decodeThreadHistoryCursor(input.cursor);
   // Resolve the cursor before folding work: a window read mid-run can name a row that folds
   // once the run completes, and its position counts from that window, not from `items`.
   const end = findCursorEndIndex(input.items, decoded);
-  const items =
+  const folded =
     input.deferWork === undefined
-      ? input.items
-      : deferWorkHistoryRows(
-          input.items,
-          input.deferWork.inlineLimit ?? THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
-          input.deferWork.retainEntryId,
-          input.deferWork.mode,
-          input.deferWork.latestStartedRunId,
-          input.deferWork.turnFoldRunKeys,
-          end,
-        );
+      ? { items: input.items, end }
+      : foldHistoryPage(input.items, end, input.deferWork);
   return selectOlderTimelinePage({
-    items,
-    // A folded page ends at the cursor's own position; folding before it keeps that position
-    // while shortening `items`, so the end is the folded length.
-    exclusiveEndIndex:
-      input.exclusiveEndIndex ?? (input.deferWork === undefined ? end : items.length),
+    items: folded.items,
+    exclusiveEndIndex: input.exclusiveEndIndex ?? folded.end,
     snapshotSequence: input.snapshotSequence,
     ...(input.rowEncodedBytes === undefined ? {} : { rowEncodedBytes: input.rowEncodedBytes }),
     policy: olderHistoryPagePolicy(input),
