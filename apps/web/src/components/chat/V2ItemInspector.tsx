@@ -1,10 +1,13 @@
 import { T, Var, useGT } from "gt-react";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
+import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2TurnItem,
   ScopedThreadRef,
+  ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import {
   fileReadExcerpt,
@@ -17,28 +20,35 @@ import {
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
+import { commandHighlightLanguage } from "@t3tools/client-runtime/work-log/command-label";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ExternalLinkIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
 import { useOpenLink } from "../../browser/useOpenLink";
 import { isElectron } from "../../env";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { useDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
+import { orchestrationEnvironment } from "../../state/orchestration";
 import { useTurnItemDetail } from "../../state/queries";
+import { useEnvironmentQuerySelector } from "../../state/query";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { FileReadResult } from "./FileReadResult";
 import { FileSearchResults } from "./FileSearchResults";
+import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import type { TurnItemSource } from "./timelineRowContext";
 import {
@@ -357,8 +367,100 @@ function ToolCallBody(
         </div>
       ) : null}
       {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
-      <ToolOutput {...props} />
+      <div className="border-t border-border/50 pt-1.5 first:border-t-0 first:pt-0 empty:hidden">
+        <ToolOutput {...props} />
+      </div>
     </div>
+  );
+}
+
+interface StreamedCommand {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly itemId: TurnItemId;
+  readonly source: TurnItemSource["commandOutput"] | undefined;
+}
+
+function commandOutputAtom(command: StreamedCommand) {
+  const input = { threadId: command.threadId, itemId: command.itemId };
+  return command.source
+    ? command.source(input)
+    : orchestrationEnvironment.v2.commandOutput({ environmentId: command.environmentId, input });
+}
+
+/** Copies a shell command with its output, the way a tool call's frame copies its input and output. */
+function ShellCopyButton(props: {
+  readonly command: string;
+  readonly output: string | null;
+  readonly streamedCommand: StreamedCommand | undefined;
+}) {
+  const gt = useGT();
+  const streamed = useEnvironmentQuerySelector(
+    props.streamedCommand ? commandOutputAtom(props.streamedCommand) : null,
+    selectEnvironmentQueryData,
+  );
+  const output = props.streamedCommand ? (streamed?.output.text ?? null) : props.output;
+  const copyText = [props.command, output ? `Output:\n${output}` : ""].filter(Boolean).join("\n\n");
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    timeout: 1200,
+    onError: (cause) =>
+      reportMarkdownActionFailure({ operation: "copy-code-block", language: "shell" }, cause),
+  });
+  const label = isCopied ? gt`Copied` : gt`Copy code`;
+  return (
+    <SharedTooltipTrigger
+      label={label}
+      render={
+        <Button
+          type="button"
+          variant="ghost-muted"
+          size="icon-xs"
+          className="ml-auto"
+          onClick={() => copyToClipboard(copyText)}
+          aria-label={label}
+        />
+      }
+    >
+      {isCopied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Frames a tool call like a chat code fence so it stands apart from the work log around it. */
+function ToolCallFrame(props: {
+  readonly command?: string;
+  readonly args?: unknown;
+  readonly output: string | null;
+  /** The command whose streamed output replaces `output`. */
+  readonly streamedCommand?: StreamedCommand | undefined;
+  readonly children: ReactNode;
+}) {
+  const theme = useRenderedAppearance();
+  const call = toolCallLines({ command: props.command, args: props.args });
+  // Shares CommandOutputPanel's subscription. Streaming re-renders this frame, but React
+  // skips the unchanged children element, so the body does not re-render with it.
+  const streamed = useEnvironmentQuerySelector(
+    props.streamedCommand ? commandOutputAtom(props.streamedCommand) : null,
+    selectEnvironmentQueryData,
+  );
+  const input =
+    call.command ??
+    call.argsText ??
+    (props.args === undefined ? "" : JSON.stringify(props.args, null, 2));
+  const output = props.streamedCommand ? (streamed?.output.text ?? null) : props.output;
+  const copyText = [input, output ? `Output:\n${output}` : ""].filter(Boolean).join("\n\n");
+  return (
+    <MarkdownCodeBlock
+      code={copyText}
+      language={call.command ? commandHighlightLanguage(call.command) : "json"}
+      fenceTitle={null}
+      theme={theme}
+      isStreaming={false}
+      canWrap={false}
+      flush
+    >
+      <div className="px-3 pt-1 pb-2.5">{props.children}</div>
+    </MarkdownCodeBlock>
   );
 }
 
@@ -417,13 +519,29 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
         <ShellCommandBlock
           command={item.input}
           status={
-            item.exitCode !== undefined && item.exitCode !== 0 ? (
-              <span className="shrink-0 font-mono text-destructive">
-                <T>
-                  exit <Var>{item.exitCode}</Var>
-                </T>
-              </span>
-            ) : null
+            <>
+              {item.exitCode !== undefined && item.exitCode !== 0 ? (
+                <span className="shrink-0 font-mono text-destructive">
+                  <T>
+                    exit <Var>{item.exitCode}</Var>
+                  </T>
+                </span>
+              ) : null}
+              <ShellCopyButton
+                command={item.input}
+                output={outputState.output}
+                streamedCommand={
+                  streamsOutput
+                    ? {
+                        environmentId: props.environmentId,
+                        threadId: props.projectedItem.sourceThreadId,
+                        itemId: props.projectedItem.sourceItemId,
+                        source: props.source?.commandOutput,
+                      }
+                    : undefined
+                }
+              />
+            </>
           }
         >
           {streamsOutput ? (
@@ -543,7 +661,9 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       ) : null}
 
       {item.type === "dynamic_tool" ? (
-        <ToolCallBody tool={item} {...outputState} onImageExpand={props.onImageExpand} />
+        <ToolCallFrame args={item.input} output={outputState.output}>
+          <ToolCallBody tool={item} {...outputState} onImageExpand={props.onImageExpand} />
+        </ToolCallFrame>
       ) : null}
 
       {item.type === "approval_request" ? <StructuredValue value={item.prompt} /> : null}
