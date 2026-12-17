@@ -64,6 +64,23 @@ function hasRichStructure(text: string): boolean {
 // replies to exactly this length, so it doubles as the long-answer bar both sides agree on.
 export const TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS = 400;
 
+// Past the bar the rules only ever ask whether a reply is long and whether it has structure,
+// so a stand-in of exactly the bar that keeps the structure answer classifies like the full text.
+const LONG_STRUCTURED_REPLY_STAND_IN = `# ${"x".repeat(TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS - 2)}`;
+const LONG_PLAIN_REPLY_STAND_IN = "x".repeat(TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS);
+
+/**
+ * Bounds a reply's text for the turn-fold rules without changing what they decide: text longer
+ * than TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS after trimming becomes a stand-in of that length.
+ */
+export function boundTurnFoldClassificationText(text: string): string {
+  if (text.length <= TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS) return text;
+  const trimmed = text.trim();
+  if (trimmed === "") return " ";
+  if (trimmed.length <= TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS) return trimmed;
+  return hasRichStructure(trimmed) ? LONG_STRUCTURED_REPLY_STAND_IN : LONG_PLAIN_REPLY_STAND_IN;
+}
+
 function isShortInterimNarration(text: string): boolean {
   return (
     text.length < 320 &&

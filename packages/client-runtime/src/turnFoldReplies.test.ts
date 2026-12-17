@@ -6,6 +6,7 @@ import {
   selectTurnFoldSteerAnswerIds,
   type TurnFoldReplyEntry,
 } from "./turnFoldReplies.ts";
+import { boundTurnFoldClassificationText } from "@t3tools/shared/turnFoldReplies";
 
 describe("turnFoldReplies", () => {
   it("keeps the assistant context immediately before an answered question", () => {
@@ -189,6 +190,72 @@ describe("turnFoldReplies", () => {
       expect([
         ...selectTurnFoldSteerAnswerIds(steeredWithAsync, { includeConfirmingReply: true }),
       ]).toEqual(["steer-ans", "confirm"]);
+    });
+  });
+
+  describe("bounded classification text", () => {
+    const filler = "The review covered every contract, store query, and client merge path. ".repeat(
+      8,
+    );
+    const lateList = `${filler}\n\n1. Keep the popover on the Tasks line.\n2. Fix the server fold text.`;
+    const texts = [
+      "Done.",
+      "x".repeat(400),
+      `  ${"x".repeat(398)}  `,
+      " ".repeat(500),
+      filler,
+      `## Findings\n\n${filler}`,
+      lateList,
+      `${filler}\n\n- only one bullet`,
+      `${filler}\n\n| a | b |`,
+      `${filler}\n\`\`\`ts\nconst a = 1;\n\`\`\``,
+    ];
+    const signoff = { kind: "assistant", id: "final", text: "Done." } as const;
+    const longFinal = { kind: "assistant", id: "final", text: filler } as const;
+    const watch = { kind: "work", toolName: "mcp__t3-code__watch_pull_request" } as const;
+    const work = { kind: "work" } as const;
+    const shapes: ReadonlyArray<(reply: TurnFoldReplyEntry) => TurnFoldReplyEntry[]> = [
+      (reply) => [reply, work, work, signoff],
+      (reply) => [reply, work, signoff],
+      (reply) => [reply, watch, signoff],
+      (reply) => [reply, work, longFinal],
+      (reply) => [{ kind: "steer" }, reply, signoff],
+      (reply) => [work, reply],
+    ];
+
+    it("decides every turn the same as the full text", () => {
+      for (const text of texts) {
+        const bounded = boundTurnFoldClassificationText(text);
+        expect(bounded.length).toBeLessThanOrEqual(400);
+        for (const phase of [undefined, "commentary"] as const) {
+          for (const shape of shapes) {
+            const reply = (replyText: string): TurnFoldReplyEntry => ({
+              kind: "assistant",
+              id: "reply",
+              text: replyText,
+              ...(phase === undefined ? {} : { phase }),
+            });
+            const full = shape(reply(text));
+            const cut = shape(reply(bounded));
+            expect([...selectRetainedTurnFoldAssistantIds(cut)]).toEqual([
+              ...selectRetainedTurnFoldAssistantIds(full),
+            ]);
+            expect([
+              ...selectTurnFoldSteerAnswerIds(cut, { includeConfirmingReply: true }),
+            ]).toEqual([...selectTurnFoldSteerAnswerIds(full, { includeConfirmingReply: true })]);
+          }
+        }
+      }
+    });
+
+    it("keeps a list that starts past the bound", () => {
+      const turn = [
+        { kind: "assistant", id: "reply", text: boundTurnFoldClassificationText(lateList) },
+        work,
+        work,
+        signoff,
+      ] satisfies TurnFoldReplyEntry[];
+      expect([...selectRetainedTurnFoldAssistantIds(turn)]).toEqual(["reply"]);
     });
   });
 });

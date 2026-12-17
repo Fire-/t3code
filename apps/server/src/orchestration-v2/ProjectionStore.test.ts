@@ -17003,6 +17003,85 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isTrue(selExpandedIds.has(String(selIntermediate.itemId)));
         assert.isFalse(selExpandedIds.has(String(selSubstantive.itemId)));
         assert.isFalse(selExpandedIds.has(String(selSignoff.itemId)));
+
+        // 7. Long replies reach the fold rules as bounded stand-ins that keep their structure: a
+        // long structured reply stays visible through later work even when its list starts past
+        // the bound, while long plain prose in the same place still folds, on cold open and on a jump.
+        for (const [label, ending, kept] of [
+          [
+            "structured",
+            "\n\n1. Keep the popover on the Tasks line.\n2. Fix the server fold text.",
+            true,
+          ],
+          ["plain", " Nothing else changed in this pass.", false],
+        ] as const) {
+          const thread = ThreadId.make(`thread:defer-inv:long-${label}`);
+          yield* createThread(thread, `Long ${label} reply`);
+          const run = RunId.make(`run:defer-inv:long-${label}`);
+          const node = NodeId.make(`node:defer-inv:long-${label}`);
+          const prompt = MessageId.make(`msg:defer-inv:long-${label}:u`);
+          yield* createCompletedRun(thread, run, node, prompt, 1);
+          ord = 1;
+          yield* addUserPrompt(thread, run, node, prompt, ord++, "Review the fold");
+          for (let i = 0; i < 160; i += 1) {
+            yield* addWork(thread, run, node, ord++);
+          }
+          const text = `${"The review covered every contract, store query, and client merge path. ".repeat(8)}${ending}`;
+          assert.isAbove(text.length - ending.length, 400);
+          const reply = yield* addAssistant(thread, run, node, ord++, text);
+          const afterReplyOrd = ord;
+          yield* addWork(thread, run, node, ord++);
+          yield* addWork(thread, run, node, ord++);
+          const signoff = yield* addAssistant(thread, run, node, ord++, "Done.");
+
+          const tailRun = RunId.make(`run:defer-inv:long-${label}:tail`);
+          const tailNode = NodeId.make(`node:defer-inv:long-${label}:tail`);
+          const tailPrompt = MessageId.make(`msg:defer-inv:long-${label}:tail:u`);
+          yield* createCompletedRun(thread, tailRun, tailNode, tailPrompt, 2);
+          const tailPromptOrd = ord;
+          yield* addUserPrompt(thread, tailRun, tailNode, tailPrompt, ord++, "Tail");
+          yield* addAssistant(thread, tailRun, tailNode, ord++, "Tail reply.");
+
+          const snap = yield* store.getThreadSnapshotWindow(thread, {
+            rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+            userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+            deferWork: "turn",
+          });
+          const snapIds = new Set(
+            snap.projection.visibleTurnItems.map((row) => String(row.sourceItemId)),
+          );
+          assert.isTrue(snapIds.has(String(signoff.itemId)), `${label} sign-off`);
+          assert.equal(snapIds.has(String(reply.itemId)), kept, `${label} reply on cold open`);
+
+          const anchored = yield* store.getThreadSnapshotWindow(thread, {
+            rowLimit: THREAD_HISTORY_SNAPSHOT_ROW_LIMIT,
+            userTurnLimit: THREAD_HISTORY_PAGE_POLICY.maxUserTurns,
+            deferWork: "turn",
+            anchorItemId: TurnItemId.make(`item:${thread}:cmd:${afterReplyOrd}`),
+          });
+          const anchoredIds = new Set(
+            anchored.projection.visibleTurnItems.map((row) => String(row.sourceItemId)),
+          );
+          assert.equal(anchoredIds.has(String(reply.itemId)), kept, `${label} reply when anchored`);
+
+          const tailCursor = encodeThreadHistoryCursor({
+            snapshotSequence: 0,
+            sourceThreadId: thread,
+            sourceItemId: TurnItemId.make(`item:${thread}:u:${tailPromptOrd}`),
+            position: tailPromptOrd - 1,
+            ordinal: tailPromptOrd,
+          });
+          const jumped = yield* store.getThreadHistoryPage(
+            thread,
+            tailCursor,
+            String(prompt),
+            false,
+            "deferred-turns",
+          );
+          const jumpedIds = new Set(jumped.items.map((row) => String(row.sourceItemId)));
+          assert.isTrue(jumpedIds.has(String(signoff.itemId)), `${label} sign-off on jump`);
+          assert.equal(jumpedIds.has(String(reply.itemId)), kept, `${label} reply on jump`);
+        }
       }),
   );
 
