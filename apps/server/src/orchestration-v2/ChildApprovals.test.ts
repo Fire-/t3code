@@ -3,15 +3,18 @@ import {
   CommandId,
   EventId,
   MessageId,
+  type NodeId,
   type OrchestrationV2DomainEvent,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -19,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as ChildApprovals from "./ChildApprovals.ts";
@@ -28,6 +32,7 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ThreadAssociations from "./ThreadAssociations.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -54,24 +59,24 @@ const layerTest = DelegatedTaskQuestionReactor.layer.pipe(
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
         { databaseLayer: layerDatabase, runEffectWorker: false },
       ),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-child-approvals-" }).pipe(
+        Layer.provideMerge(NodeServices.layer),
+      ),
     ),
   ),
 );
 
-const setup = Effect.fn("setup")(function* (
-  name: string,
-  options: { readonly withItem?: boolean } = {},
-) {
+/** A thread with a run in progress, so a wake to it is queued behind that run. */
+const startThread = Effect.fn("startThread")(function* (name: string, role: string, title: string) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const eventSink = yield* EventSink.EventSinkV2;
-  const parentThreadId = ThreadId.make(`thread:${name}-parent`);
+  const threadId = ThreadId.make(`thread:${name}-${role}`);
   yield* orchestrator.dispatch({
     type: "thread.create",
-    commandId: CommandId.make(`create-${name}-parent`),
-    threadId: parentThreadId,
+    commandId: CommandId.make(`create-${name}-${role}`),
+    threadId,
     projectId: ProjectId.make(`project:${name}`),
-    title: "Parent",
+    title,
     modelSelection,
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -82,47 +87,40 @@ const setup = Effect.fn("setup")(function* (
   });
   yield* orchestrator.dispatch({
     type: "message.dispatch",
-    commandId: CommandId.make(`start-${name}-parent`),
-    threadId: parentThreadId,
-    messageId: MessageId.make(`message:${name}-parent`),
-    text: "Delegate the cleanup",
+    commandId: CommandId.make(`start-${name}-${role}`),
+    threadId,
+    messageId: MessageId.make(`message:${name}-${role}`),
+    text: `Work on ${title}`,
     attachments: [],
     dispatchMode: { type: "start_immediately" },
     createdBy: "user",
     creationSource: "web",
   });
-  const parentRun = (yield* projections.getThreadProjection(parentThreadId)).runs[0]!;
-  yield* orchestrator.dispatch({
-    type: "delegated_task.request",
-    commandId: CommandId.make(`delegate-${name}`),
-    parentThreadId,
-    parentRunId: parentRun.id,
-    parentNodeId: parentRun.rootNodeId!,
-    task: "Tidy the repository",
-    completionWake: "settled_only",
-    modelSelection,
-    runtimeMode: "full-access",
-    interactionMode: "default",
-    createdBy: "agent",
-    creationSource: "mcp",
-  });
-  const task = (yield* projections.getThreadProjection(parentThreadId)).subagents[0]!;
-  const childThreadId = task.childThreadId!;
-  const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+  return { threadId, run: (yield* projections.getThreadProjection(threadId)).runs[0]! };
+});
+
+const openRequest = Effect.fn("openRequest")(function* (
+  name: string,
+  threadId: ThreadId,
+  run: { readonly id: RunId; readonly rootNodeId: NodeId | null },
+  options: { readonly kind?: "command" | "user_input"; readonly withItem?: boolean } = {},
+) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const kind = options.kind ?? "command";
   const now = yield* DateTime.now;
   const requestId = RuntimeRequestId.make(`request:${name}`);
   const item = {
     id: EventId.make(`event:${name}-item`),
     type: "turn-item.updated",
-    threadId: childThreadId,
-    runId: childRun.id,
-    nodeId: childRun.rootNodeId!,
+    threadId,
+    runId: run.id,
+    nodeId: run.rootNodeId!,
     occurredAt: now,
     payload: {
       id: TurnItemId.make(`item:${name}`),
-      threadId: childThreadId,
-      runId: childRun.id,
-      nodeId: childRun.rootNodeId!,
+      threadId,
+      runId: run.id,
+      nodeId: run.rootNodeId!,
       providerThreadId: null,
       providerTurnId: null,
       nativeItemRef: null,
@@ -143,22 +141,51 @@ const setup = Effect.fn("setup")(function* (
   const request = {
     id: EventId.make(`event:${name}-request`),
     type: "runtime-request.updated",
-    threadId: childThreadId,
-    runId: childRun.id,
+    threadId,
+    runId: run.id,
     occurredAt: now,
     payload: {
       id: requestId,
-      nodeId: childRun.rootNodeId!,
+      nodeId: run.rootNodeId!,
       providerTurnId: null,
       nativeRequestRef: null,
-      kind: "command",
+      kind,
       status: "pending",
       responseCapability: { type: "message" },
       createdAt: now,
       resolvedAt: null,
     },
   } satisfies OrchestrationV2DomainEvent;
-  yield* eventSink.write({ events: options.withItem === false ? [request] : [item, request] });
+  const withItem = kind === "command" && options.withItem !== false;
+  yield* eventSink.write({ events: withItem ? [item, request] : [request] });
+  return { requestId, request, item };
+});
+
+const setup = Effect.fn("setup")(function* (
+  name: string,
+  options: { readonly withItem?: boolean } = {},
+) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const { threadId: parentThreadId, run: parentRun } = yield* startThread(name, "parent", "Parent");
+  yield* orchestrator.dispatch({
+    type: "delegated_task.request",
+    commandId: CommandId.make(`delegate-${name}`),
+    parentThreadId,
+    parentRunId: parentRun.id,
+    parentNodeId: parentRun.rootNodeId!,
+    task: "Tidy the repository",
+    completionWake: "settled_only",
+    modelSelection,
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    createdBy: "agent",
+    creationSource: "mcp",
+  });
+  const task = (yield* projections.getThreadProjection(parentThreadId)).subagents[0]!;
+  const childThreadId = task.childThreadId!;
+  const childRun = (yield* projections.getThreadRecords(childThreadId, ["runs"])).runs[0]!;
+  const { requestId, request, item } = yield* openRequest(name, childThreadId, childRun, options);
   return {
     orchestrator,
     projections,
@@ -179,6 +206,102 @@ const wakesOf = (projections: ProjectionStore.ProjectionStoreV2["Service"], thre
         messages.filter((message) => message.notification !== undefined),
       ),
     );
+
+const setupSupervised = Effect.fn("setupSupervised")(function* (
+  name: string,
+  kind: "command" | "user_input" = "command",
+) {
+  const lead = yield* startThread(name, "lead", "Lead");
+  const supervised = yield* startThread(name, "supervised", "Upgrades");
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  yield* ThreadAssociations.setSupervisor(stateDir, supervised.threadId, lead.threadId);
+  const opened = yield* openRequest(name, supervised.threadId, supervised.run, { kind });
+  return { leadThreadId: lead.threadId, supervisedThreadId: supervised.threadId, ...opened };
+});
+
+it.effect("wakes the supervisor of a thread nobody delegated, and cancels it once answered", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { leadThreadId, supervisedThreadId, requestId, request } =
+      yield* setupSupervised("supervised");
+    yield* reactor.handle(request);
+    yield* reactor.handle(request);
+    const wakes = yield* wakesOf(projections, leadThreadId);
+    assert.equal(wakes.length, 1);
+    for (const expected of [
+      '"Upgrades"',
+      "which you supervise",
+      `requestId ${requestId}`,
+      "command",
+      "pnpm run fmt",
+      "Reflow the source files (risk: low)",
+      `"action":"deny","threadId":"${supervisedThreadId}","requestId":"${requestId}"`,
+      `"action":"escalate"`,
+      "Only the user can approve",
+    ]) {
+      assert.include(wakes[0]!.text, expected);
+    }
+    assert.equal(wakes[0]!.notification?.summary, 'Supervised thread "Upgrades" needs approval');
+
+    const wakeRunStatus = projections
+      .getThreadRecords(leadThreadId, ["runs"])
+      .pipe(
+        Effect.map(({ runs }) => runs.find((run) => run.userMessageId === wakes[0]!.id)?.status),
+      );
+    assert.equal(yield* wakeRunStatus, "queued");
+    const resolved = {
+      ...request,
+      id: EventId.make("event:supervised-resolved"),
+      payload: {
+        ...request.payload,
+        status: "resolved" as const,
+        resolvedAt: yield* DateTime.now,
+        decision: "accept" as const,
+      },
+    };
+    yield* eventSink.write({ events: [resolved] });
+    yield* reactor.handle(resolved);
+    assert.notEqual(yield* wakeRunStatus, "queued");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("wakes the supervisor about a question with the call that answers it", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { leadThreadId, supervisedThreadId, requestId, request } = yield* setupSupervised(
+      "supervised-question",
+      "user_input",
+    );
+    yield* reactor.handle(request);
+    const wakes = yield* wakesOf(projections, leadThreadId);
+    assert.equal(wakes.length, 1);
+    for (const expected of [
+      "which you supervise",
+      `"action":"read","threadId":"${supervisedThreadId}","requestId":"${requestId}"`,
+      `"action":"respond"`,
+    ]) {
+      assert.include(wakes[0]!.text, expected);
+    }
+    assert.equal(wakes[0]!.notification?.summary, 'Supervised thread "Upgrades" has a question');
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("leaves a delegated child's approval to its parent even with a supervisor set", () =>
+  Effect.gen(function* () {
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const { projections, parentThreadId, childThreadId, request } =
+      yield* setup("delegated-supervised");
+    const lead = yield* startThread("delegated-supervised", "lead", "Lead");
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    yield* ThreadAssociations.setSupervisor(stateDir, childThreadId, lead.threadId);
+    yield* reactor.handle(request);
+    assert.equal((yield* wakesOf(projections, parentThreadId)).length, 1);
+    assert.equal((yield* wakesOf(projections, lead.threadId)).length, 0);
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("wakes the parent with everything it needs to answer a child's approval", () =>
   Effect.gen(function* () {

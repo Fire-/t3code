@@ -2,15 +2,19 @@ import {
   CommandId,
   isApprovalRequestKind,
   MessageId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
   type RuntimeRequestId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -19,17 +23,72 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Option from "effect/Option";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ThreadAssociations from "./ThreadAssociations.ts";
 
 const APPROVAL_ITEM_POLLS = 20;
 const APPROVAL_ITEM_POLL_INTERVAL = "100 millis";
 
 const wakesParent = (kind: OrchestrationV2RuntimeRequest["kind"]) =>
   kind === "user_input" || isApprovalRequestKind(kind);
+
+type ApprovalItem = Extract<OrchestrationV2TurnItem, { readonly type: "approval_request" }>;
+
+/** Who is woken about a thread's pending requests: the thread that delegated it, else its supervisor. */
+type WakeRoute = { readonly to: "parent" | "supervisor"; readonly threadId: ThreadId };
+
+const wakeKinds = {
+  parent: "delegated-task-question",
+  supervisor: "supervised-thread-request",
+} as const;
+
+/** One wake per request: the ids are derived from it, so a repeated event dispatches nothing new. */
+const wakeIds = (route: WakeRoute, threadId: ThreadId, requestId: RuntimeRequestId) => {
+  const kind = wakeKinds[route.to];
+  const key =
+    route.to === "parent"
+      ? `${route.threadId}:${requestId}`
+      : `${route.threadId}:${threadId}:${requestId}`;
+  return {
+    key,
+    commandId: CommandId.make(`server:${kind}:${key}`),
+    cancelCommandId: CommandId.make(`server:${kind}-cancel:${key}`),
+    messageId: MessageId.make(`message:${kind}:${key}`),
+  };
+};
+
+const approvalText = (input: {
+  readonly subject: string;
+  readonly reader: "child" | "thread";
+  readonly worktreePath: string | null;
+  readonly approval: ApprovalItem | undefined;
+  readonly threadId: ThreadId;
+  readonly request: OrchestrationV2RuntimeRequest;
+}) => {
+  const { approval, reader, request } = input;
+  const detail = approval?.prompt?.trim() || approval?.title?.trim() || "(no details given)";
+  const ids = `"threadId":"${input.threadId}","requestId":"${request.id}"`;
+  return [
+    `${input.subject} is blocked on a ${request.kind} approval and cannot continue until it is answered.`,
+    "",
+    `- requestId ${request.id}, kind ${request.kind}`,
+    `- ${request.kind === "command" ? "Command" : request.kind.startsWith("file") ? "Files" : "Request"}: ${detail}`,
+    `- Working directory: ${input.worktreePath ?? "the project root"}`,
+    `- The ${reader}'s reason: ${approval?.reason?.trim() || "no reason given"}`,
+    ...(request.responseCapability.type === "not_resumable"
+      ? [`- The ${reader} can no longer receive an answer: ${request.responseCapability.reason}`]
+      : []),
+    "",
+    `Only the user can approve it. You can deny it with a note the ${reader} reads as the reason, or escalate it to the user with your recommendation. The first answer wins.`,
+    `Deny: t3_pending_request {"action":"deny",${ids},"note":"<what the ${reader} should do instead>"}`,
+    `Escalate: t3_pending_request {"action":"escalate",${ids},"recommendation":"approve or deny","why":"<your reason>"}`,
+  ].join("\n");
+};
 
 export class DelegatedTaskQuestionReactor extends Context.Service<
   DelegatedTaskQuestionReactor,
@@ -43,80 +102,98 @@ const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
-  const approvalWake = Effect.fnUntraced(function* (
-    task: OrchestrationV2Subagent,
-    childThreadId: ThreadId,
-    request: OrchestrationV2RuntimeRequest,
+  const routeOf = Effect.fnUntraced(function* (
+    thread: Pick<OrchestrationV2AppThread, "id" | "lineage">,
   ) {
-    const readChild = projections
-      .getThreadRecords(childThreadId, ["turnItems"], { turnItemTypes: ["approval_request"] })
-      .pipe(
-        Effect.map((child) => {
-          const item = child.turnItems.find(
-            (candidate) =>
-              candidate.type === "approval_request" && candidate.requestId === request.id,
-          );
-          return { child, approval: item?.type === "approval_request" ? item : undefined };
-        }),
-      );
-    // Adapters can project the request before its approval item, and the wake needs the item's text.
-    let { child, approval } = yield* readChild;
-    for (let attempt = 0; approval === undefined && attempt < APPROVAL_ITEM_POLLS; attempt++) {
-      yield* Effect.sleep(APPROVAL_ITEM_POLL_INTERVAL);
-      ({ child, approval } = yield* readChild);
+    const parentThreadId = ThreadAssociations.delegatingParentOf(thread);
+    if (parentThreadId !== null) {
+      return { to: "parent", threadId: parentThreadId } satisfies WakeRoute;
     }
-    const title = child.thread.title?.trim() || task.title?.trim() || task.prompt;
+    const supervisorThreadId = yield* ThreadAssociations.supervisorOf(stateDir, thread.id).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    return supervisorThreadId === undefined || supervisorThreadId === thread.id
+      ? null
+      : ({ to: "supervisor", threadId: supervisorThreadId } satisfies WakeRoute);
+  });
+
+  const linkTo = Effect.fnUntraced(function* (threadId: ThreadId, title: string) {
     const environmentId = Option.isSome(environment)
       ? yield* environment.value.getEnvironmentId.pipe(Effect.option)
       : Option.none();
-    const link = Option.isSome(environmentId)
-      ? formatThreadLink({ environmentId: environmentId.value, threadId: childThreadId }, title)
+    return Option.isSome(environmentId)
+      ? formatThreadLink({ environmentId: environmentId.value, threadId }, title)
       : `"${title}"`;
-    const detail = approval?.prompt?.trim() || approval?.title?.trim() || "(no details given)";
-    const ids = `"threadId":"${childThreadId}","requestId":"${request.id}"`;
-    return [
-      `Delegated task ${task.id} (${link}) is blocked on a ${request.kind} approval and cannot continue until it is answered.`,
-      "",
-      `- requestId ${request.id}, kind ${request.kind}`,
-      `- ${request.kind === "command" ? "Command" : request.kind.startsWith("file") ? "Files" : "Request"}: ${detail}`,
-      `- Working directory: ${child.thread.worktreePath ?? "the project root"}`,
-      `- The child's reason: ${approval?.reason?.trim() || "no reason given"}`,
-      ...(request.responseCapability.type === "not_resumable"
-        ? [`- The child can no longer receive an answer: ${request.responseCapability.reason}`]
-        : []),
-      "",
-      "Only the user can approve it. You can deny it with a note the child reads as the reason, or escalate it to the user with your recommendation. The first answer wins.",
-      `Deny: t3_pending_request {"action":"deny",${ids},"note":"<what the child should do instead>"}`,
-      `Escalate: t3_pending_request {"action":"escalate",${ids},"recommendation":"approve or deny","why":"<your reason>"}`,
-    ].join("\n");
+  });
+
+  const readApproval = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    const read = projections
+      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["approval_request"] })
+      .pipe(
+        Effect.map((records) => {
+          const item = records.turnItems.find(
+            (candidate) =>
+              candidate.type === "approval_request" && candidate.requestId === request.id,
+          );
+          return {
+            thread: records.thread,
+            approval: item?.type === "approval_request" ? item : undefined,
+          };
+        }),
+      );
+    // Adapters can project the request before its approval item, and the wake needs the item's text.
+    let { thread, approval } = yield* read;
+    for (let attempt = 0; approval === undefined && attempt < APPROVAL_ITEM_POLLS; attempt++) {
+      yield* Effect.sleep(APPROVAL_ITEM_POLL_INTERVAL);
+      ({ thread, approval } = yield* read);
+    }
+    return { thread, approval };
   });
 
   const wakeParent = Effect.fnUntraced(function* (
     task: OrchestrationV2Subagent,
     request: OrchestrationV2RuntimeRequest,
   ) {
-    if (task.childThreadId === null) return;
-    const key = `${task.threadId}:${request.id}`;
+    const childThreadId = task.childThreadId;
+    if (childThreadId === null) return;
+    const ids = wakeIds({ to: "parent", threadId: task.threadId }, childThreadId, request.id);
     const label = reportLabel(task.title?.trim() || task.prompt);
     const isApproval = isApprovalRequestKind(request.kind);
-    const approvalText = isApproval
-      ? yield* approvalWake(task, task.childThreadId, request)
-      : undefined;
-    const situation =
-      request.responseCapability.type === "message"
-        ? `Delegated task ${task.id} asked a question and is still working.`
-        : `Delegated task ${task.id} is blocked on a question and cannot continue until it is answered.`;
+    let text: string;
+    if (isApproval) {
+      const { thread, approval } = yield* readApproval(childThreadId, request);
+      const title = thread.title?.trim() || task.title?.trim() || task.prompt;
+      text = approvalText({
+        subject: `Delegated task ${task.id} (${yield* linkTo(childThreadId, title)})`,
+        reader: "child",
+        worktreePath: thread.worktreePath,
+        approval,
+        threadId: childThreadId,
+        request,
+      });
+    } else {
+      const situation =
+        request.responseCapability.type === "message"
+          ? `Delegated task ${task.id} asked a question and is still working.`
+          : `Delegated task ${task.id} is blocked on a question and cannot continue until it is answered.`;
+      text = `${situation} Read it with t3_pending_request action read, threadId ${childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`;
+    }
     yield* engine.dispatch({
       type: "message.dispatch",
-      commandId: CommandId.make(`server:delegated-task-question:${key}`),
+      commandId: ids.commandId,
       threadId: task.threadId,
-      messageId: MessageId.make(`message:delegated-task-question:${key}`),
-      text:
-        approvalText ??
-        `${situation} Read it with t3_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
+      messageId: ids.messageId,
+      text,
       notification: {
-        source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
+        source: { kind: "delegated_task", taskIds: [task.id], childThreadId },
         outcome: "updated",
         summary: `Delegated task${label === undefined ? "" : ` "${label}"`} ${isApproval ? "needs approval" : "has a question"}`,
       },
@@ -127,29 +204,78 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const wakeSupervisor = Effect.fnUntraced(function* (
+    supervisorThreadId: ThreadId,
+    threadId: ThreadId,
+    request: OrchestrationV2RuntimeRequest,
+  ) {
+    const supervisor = yield* projections.getThread(supervisorThreadId);
+    if (supervisor.archivedAt !== null || supervisor.deletedAt !== null) return;
+    const ids = wakeIds({ to: "supervisor", threadId: supervisorThreadId }, threadId, request.id);
+    const isApproval = isApprovalRequestKind(request.kind);
+    const { thread, approval } = isApproval
+      ? yield* readApproval(threadId, request)
+      : { thread: yield* projections.getThread(threadId), approval: undefined };
+    const title = thread.title?.trim() || "Untitled thread";
+    const subject = `Thread ${yield* linkTo(threadId, title)}, which you supervise,`;
+    const requestIds = `"threadId":"${threadId}","requestId":"${request.id}"`;
+    const text = isApproval
+      ? approvalText({
+          subject,
+          reader: "thread",
+          worktreePath: thread.worktreePath,
+          approval,
+          threadId,
+          request,
+        })
+      : [
+          `${subject} ${request.responseCapability.type === "message" ? "asked a question and is still working." : "is blocked on a question and cannot continue until it is answered."}`,
+          `Read it: t3_pending_request {"action":"read",${requestIds}}`,
+          `Answer it when the answer follows from the thread's work or the user's instructions; otherwise ask the user, then answer it: t3_pending_request {"action":"respond",${requestIds},"answers":{"<question id>":"<answer>"}}`,
+          "If it is no longer pending, it was answered or dismissed.",
+        ].join("\n");
+    const label = reportLabel(title);
+    yield* engine.dispatch({
+      type: "message.dispatch",
+      commandId: ids.commandId,
+      threadId: supervisorThreadId,
+      messageId: ids.messageId,
+      text,
+      notification: {
+        source: { kind: "system" },
+        outcome: "updated",
+        summary: `Supervised thread${label === undefined ? "" : ` "${label}"`} ${isApproval ? "needs approval" : "has a question"}`,
+      },
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+  });
+
   const cancelQueuedWakes = Effect.fnUntraced(function* (
-    parentThreadId: ThreadId,
+    route: WakeRoute,
+    threadId: ThreadId,
     requestIds: ReadonlyArray<RuntimeRequestId>,
   ) {
-    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"]);
+    const woken = yield* projections.getThreadRecords(route.threadId, ["runs"]);
     for (const requestId of requestIds) {
-      const key = `${parentThreadId}:${requestId}`;
-      const messageId = MessageId.make(`message:delegated-task-question:${key}`);
-      const queued = parent.runs.find(
-        (run) => run.status === "queued" && run.userMessageId === messageId,
+      const ids = wakeIds(route, threadId, requestId);
+      const queued = woken.runs.find(
+        (run) => run.status === "queued" && run.userMessageId === ids.messageId,
       );
       if (queued === undefined) continue;
       yield* engine
         .dispatch({
           type: "queued-run.cancel",
-          commandId: CommandId.make(`server:delegated-task-question-cancel:${key}`),
-          threadId: parentThreadId,
+          commandId: ids.cancelCommandId,
+          threadId: route.threadId,
           runId: queued.id,
         })
         .pipe(
           Effect.catchCause((cause) =>
-            Effect.logWarning("cancelling a delegated task question wake failed", {
-              threadId: parentThreadId,
+            Effect.logWarning("cancelling a pending request wake failed", {
+              threadId: route.threadId,
               requestId,
               cause,
             }),
@@ -157,7 +283,6 @@ const make = Effect.gen(function* () {
         );
     }
   });
-
   // Runs for every domain event; most events return before any work is needed.
   const handle: DelegatedTaskQuestionReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
@@ -236,7 +361,8 @@ const make = Effect.gen(function* () {
             .map((node) => node.id),
         );
         yield* cancelQueuedWakes(
-          task.threadId,
+          { to: "parent", threadId: task.threadId },
+          task.childThreadId,
           questions
             .filter((request) => taskNodeIds.has(request.nodeId))
             .map((request) => request.id),
@@ -247,13 +373,18 @@ const make = Effect.gen(function* () {
         return;
       }
       const child = yield* projections.getThread(event.threadId);
-      const parentThreadId = child.lineage.parentThreadId;
-      if (parentThreadId === null) return;
+      const route = yield* routeOf(child);
+      if (route === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
       if (event.payload.status !== "pending" || request?.status !== "pending") {
-        yield* cancelQueuedWakes(parentThreadId, [event.payload.id]);
+        yield* cancelQueuedWakes(route, child.id, [event.payload.id]);
         return;
       }
+      if (route.to === "supervisor") {
+        yield* wakeSupervisor(route.threadId, child.id, request);
+        return;
+      }
+      const parentThreadId = route.threadId;
       const parent = yield* projections.getThreadRecords(parentThreadId, ["subagents", "runs"]);
       const { runs } = yield* projections.getThreadRecords(child.id, ["runs"]);
       const run =
@@ -290,7 +421,7 @@ const make = Effect.gen(function* () {
     (effect, event) =>
       effect.pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("waking the parent of a delegated task question failed", {
+          Effect.logWarning("waking a thread about a pending request failed", {
             threadId: event.threadId,
             cause,
           }),
@@ -298,9 +429,9 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  // Every wake and cancel goes to the parent, so keying by it keeps a question's wake ahead of
-  // its task's cancel while a busy parent's lock delays only that parent's reactions.
-  const parentOf = (event: OrchestrationV2DomainEvent) => {
+  // Every wake and cancel goes to the parent or supervisor, so keying by it keeps a request's
+  // wake ahead of its cancel while a busy thread's lock delays only that thread's reactions.
+  const wokenThreadOf = (event: OrchestrationV2DomainEvent) => {
     switch (event.type) {
       case "run.updated":
         return Effect.succeed(event.threadId);
@@ -308,9 +439,10 @@ const make = Effect.gen(function* () {
         return Effect.succeed(event.payload.threadId);
       case "runtime-request.updated":
         return wakesParent(event.payload.kind)
-          ? projections
-              .getThread(event.threadId)
-              .pipe(Effect.map((child) => child.lineage.parentThreadId))
+          ? projections.getThread(event.threadId).pipe(
+              Effect.flatMap(routeOf),
+              Effect.map((route) => route?.threadId ?? null),
+            )
           : Effect.succeed(null);
       default:
         return Effect.succeed(null);
@@ -320,17 +452,15 @@ const make = Effect.gen(function* () {
   const start: DelegatedTaskQuestionReactor["Service"]["start"] = Effect.fn(
     "DelegatedTaskQuestionReactor.start",
   )(function* () {
-    const parentReactions = yield* KeyedLock.makeRunner<ThreadId>();
+    const reactions = yield* KeyedLock.makeRunner<ThreadId>();
     yield* forkParked(
       Stream.runForEach(engine.streamDomainEvents, (event) =>
-        parentOf(event).pipe(
-          Effect.flatMap((parentThreadId) =>
-            parentThreadId === null
-              ? Effect.void
-              : parentReactions.run(parentThreadId, handle(event)),
+        wokenThreadOf(event).pipe(
+          Effect.flatMap((wokenThreadId) =>
+            wokenThreadId === null ? Effect.void : reactions.run(wokenThreadId, handle(event)),
           ),
           Effect.catchCause((cause) =>
-            Effect.logWarning("finding the parent of a delegated task question failed", {
+            Effect.logWarning("finding the thread to wake about a pending request failed", {
               threadId: event.threadId,
               cause,
             }),
