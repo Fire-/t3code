@@ -20399,6 +20399,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "Modèle de secours de génération de texte non enregistré",
+  "1eab47c3d6ac691d": "Essayé une fois lorsque le modèle d'une tâche de texte est indisponible ou échoue, par exemple à cause d'une limite d'utilisation. Désactivé, un autre fournisseur prêt n'est utilisé que si le modèle est indisponible.",
+  "77a1443d12e7af31": "Utiliser un modèle de secours de génération de texte",
   "97585565390197f6": "Abandonner",
   "9d751177d2dfe094": "Connexion",
   "1be0173cb31a7f78": "L’utiliser",
@@ -21376,6 +21379,8 @@
   "897996e9c77ad677": "demander avant fil historique de discussion",
   "d5a157cc8a5c372f": "confirmation app de bureau quitter direct maintenir double clic appuyer deux fois",
   "2446344cc0192553": "titres de fils générés gestion de versions contenu fournisseur par défaut",
+  "258716cf9de251f7": "Modèle de secours de génération de texte",
+  "3b6ed96e5953e0e2": "secours réessayer indisponible limite d'utilisation titres commit voix nettoyage",
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",

@@ -418,6 +418,12 @@ export function makeManagedProviders(
       reviewGuideModelSelection: allowedSelection(settings, settings.reviewGuideModelSelection)
         ? settings.reviewGuideModelSelection
         : null,
+      textGenerationFallbackModelSelection: allowedSelection(
+        settings,
+        settings.textGenerationFallbackModelSelection,
+      )
+        ? settings.textGenerationFallbackModelSelection
+        : null,
     };
     cache.set(settings, result);
     return result;

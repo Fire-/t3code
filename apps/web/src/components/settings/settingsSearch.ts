@@ -1101,6 +1101,14 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("generated thread titles source control content default provider")],
   },
   {
+    id: "text-generation-fallback-model",
+    title: msg("Fallback text generation model"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("backup retry unavailable out of usage titles commit voice cleanup")],
+    environmentOnly: true,
+  },
+  {
     id: "prompt-suggestions",
     title: msg("Suggest next prompt"),
     to: "/settings/threads",

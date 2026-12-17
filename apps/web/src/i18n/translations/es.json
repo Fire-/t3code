@@ -20295,6 +20295,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "No se guardó el modelo de respaldo de generación de texto",
+  "1eab47c3d6ac691d": "Se intenta una vez cuando el modelo de una tarea de texto no está disponible o falla, por ejemplo al alcanzar un límite de uso. Si está desactivado, se usa otro proveedor listo solo cuando el modelo no está disponible.",
+  "77a1443d12e7af31": "Usar un modelo de respaldo de generación de texto",
   "97585565390197f6": "Descartar",
   "9d751177d2dfe094": "Conectar",
   "1be0173cb31a7f78": "Usarlo",
@@ -21245,6 +21248,8 @@
   "897996e9c77ad677": "preguntar antes hilo historial de chat",
   "d5a157cc8a5c372f": "confirmación app de escritorio salir directo mantener doble clic pulsar dos veces",
   "2446344cc0192553": "títulos de hilos generados control de versiones contenido proveedor predeterminado",
+  "258716cf9de251f7": "Modelo de respaldo de generación de texto",
+  "3b6ed96e5953e0e2": "respaldo reintentar no disponible límite de uso títulos commit voz limpieza",
   "d503b7b5c884e329": "títulos de hilos generados prompt estilo personalizado nombres renombrar regenerar",
   "4a586e2689f2d497": "acerca de buscar actualizaciones descargar instalar actualizar versión",
   "44d8a71d6a8af6ff": "canal de versiones estable latest nightly preliminar",

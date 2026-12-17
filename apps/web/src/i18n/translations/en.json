@@ -20072,6 +20072,9 @@
       }
     }
   ],
+  "66c82ef374164e8d": "Fallback text generation model not saved",
+  "1eab47c3d6ac691d": "Tried once when a text task's model is unavailable or fails, such as at a usage limit. When disabled, another ready provider is used only when the model is unavailable.",
+  "77a1443d12e7af31": "Use a fallback text generation model",
   "97585565390197f6": "Discard",
   "9d751177d2dfe094": "Connect",
   "1be0173cb31a7f78": "Use it",
@@ -21000,6 +21003,8 @@
   "897996e9c77ad677": "ask before thread chat history",
   "d5a157cc8a5c372f": "confirmation desktop app exit direct hold double click press twice",
   "2446344cc0192553": "generated thread titles source control content default provider",
+  "258716cf9de251f7": "Fallback text generation model",
+  "3b6ed96e5953e0e2": "backup retry unavailable out of usage titles commit voice cleanup",
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
