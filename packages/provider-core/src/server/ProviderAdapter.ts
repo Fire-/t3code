@@ -227,6 +227,18 @@ export const ProviderAdapterEvent = Schema.Union([
     driver: ProviderDriverKind,
     plan: OrchestrationV2PlanArtifact,
   }),
+  /**
+   * The user widened the provider's own permissions from inside the session,
+   * for example by approving a request "for the rest of the session". Raises
+   * the thread's runtime mode so the next turn keeps that level; a mode at or
+   * below the thread's current one is ignored.
+   */
+  Schema.Struct({
+    type: Schema.Literal("runtime_mode.raised"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    runtimeMode: RuntimeMode,
+  }),
   /** Ends a root turn. The server ends its stored provider turn too; no terminal provider_turn.updated is needed. */
   Schema.Struct({
     type: Schema.Literal("turn.terminal"),
@@ -987,6 +999,15 @@ export interface ProviderAdapterSessionRuntime {
    * thread cannot leave Working. Marks with `needsUserAction` are then refused.
    */
   readonly holdsTurnForBackgroundWait?: true;
+  /**
+   * Applies a runtime mode change to work already in flight. Without it, a
+   * session that supports in-session mode switches picks up the new mode on
+   * its next turn.
+   */
+  readonly setRuntimeMode?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly runtimeMode: RuntimeMode;
+  }) => Effect.Effect<void, ProviderAdapterError>;
   readonly interruptTurn: (
     input: ProviderAdapterInterruptInput,
   ) => Effect.Effect<void, ProviderAdapterError>;
