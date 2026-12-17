@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { type OrchestrationV2AppThreadLineage, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +21,17 @@ const encodeRawJson = Schema.encodeUnknownEffect(RawJson);
 const fileName = "thread-associations.json";
 // The server owns this state directory. Serialize its read-modify-write operations in-process.
 const writes = Semaphore.makeUnsafe(1);
+
+/**
+ * The thread that delegated this one, whose wakes and answers its pending requests get. A fork's
+ * source thread is not one. Only a thread without one is woken about through its supervisor.
+ */
+export const delegatingParentOf = (thread: {
+  readonly lineage: Pick<
+    OrchestrationV2AppThreadLineage,
+    "parentThreadId" | "relationshipToParent"
+  >;
+}) => (thread.lineage.relationshipToParent === "subagent" ? thread.lineage.parentThreadId : null);
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
