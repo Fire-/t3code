@@ -27,7 +27,7 @@ import {
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { DroidSettings } from "../settings.ts";
-import { DROID_HOOKS_OFF_SETTINGS } from "./hooksOffSettings.ts";
+import { DROID_ONE_SHOT_SETTINGS } from "./hooksOffSettings.ts";
 import type { OneShotMockScript } from "./oneShotMockAgent.mock.ts";
 import { makeOneShotMockAgent } from "./oneShotMockAgent.testkit.ts";
 import { makeDroidTextGeneration, makeDroidTextGenerationRunner } from "./textGeneration.ts";
@@ -126,7 +126,7 @@ const standardCommand = (command: ChildProcess.Command): ChildProcess.StandardCo
 
 it.layer(NodeServices.layer)("DroidTextGeneration", (it) => {
   it.effect(
-    "[VAL-TXT-002][VAL-TXT-004] runs one droid exec outside the project, with a hooks-off settings file and the prompt in a file, and removes both files",
+    "[VAL-TXT-002][VAL-TXT-004] runs one droid exec outside the project, with a settings file that turns off hooks, session sync and telemetry and the prompt in a file, and removes both files",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -185,9 +185,11 @@ it.layer(NodeServices.layer)("DroidTextGeneration", (it) => {
         }
         assert.notInclude(entry.argv, mock.projectDir);
 
-        assert.equal(entry.settingsFile.content, DROID_HOOKS_OFF_SETTINGS);
+        assert.equal(entry.settingsFile.content, DROID_ONE_SHOT_SETTINGS);
         assert.deepEqual(decodeJson(asString(entry.settingsFile.content)), {
           hooks: { hooksDisabled: true },
+          cloudSessionSync: false,
+          telemetry: { enabled: false },
         });
         const expectedPrompt = buildThreadTitlePrompt({
           message: "Fix the login redirect",

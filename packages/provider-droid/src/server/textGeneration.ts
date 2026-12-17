@@ -17,7 +17,7 @@ import { isCommandMissingCause } from "@t3tools/provider-core/server/snapshotPro
 import { limitSection } from "@t3tools/provider-core/server/textGenerationUtils";
 
 import type { DroidSettings } from "../settings.ts";
-import { DROID_HOOKS_OFF_SETTINGS } from "./hooksOffSettings.ts";
+import { DROID_ONE_SHOT_SETTINGS } from "./hooksOffSettings.ts";
 
 const DROID_TIMEOUT_MS = 180_000;
 /** The router picks its own effort, so it has no effort option. */
@@ -89,7 +89,7 @@ export const makeDroidTextGenerationRunner = Effect.fn("makeDroidTextGenerationR
             ),
           );
         const promptPath = yield* writeTempFile("prompt", prompt);
-        const settingsPath = yield* writeTempFile("settings", DROID_HOOKS_OFF_SETTINGS, ".json");
+        const settingsPath = yield* writeTempFile("settings", DROID_ONE_SHOT_SETTINGS, ".json");
         const spawnCommand = yield* resolveSpawnCommand(
           binary,
           [
