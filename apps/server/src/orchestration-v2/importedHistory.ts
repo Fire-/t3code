@@ -24,9 +24,11 @@ export function importedMessageEvents(input: {
   readonly prefix: string;
   readonly threadId: ThreadId;
   readonly index: number;
+  /** Overrides the message's position, so an importer can interleave the items between messages. */
+  readonly ordinal?: number;
   readonly message: ImportedHistoryMessage;
 }): ReadonlyArray<OrchestrationV2DomainEvent> {
-  const ordinal = input.index + 1;
+  const ordinal = input.ordinal ?? input.index + 1;
   const suffix = String(input.index).padStart(6, "0");
   const messageId = MessageId.make(`${input.threadId}:${suffix}`);
   const turnItemId = TurnItemId.make(`${input.prefix}:turn-item:${input.threadId}:${suffix}`);

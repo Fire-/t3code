@@ -16,6 +16,8 @@ export interface UsageRecord {
   readonly timestampMs: number;
   readonly model: string;
   readonly rateModel?: string;
+  /** Rate-table names tried in order when neither `rateModel` nor `model` has a rate. */
+  readonly rateModelFallbacks?: ReadonlyArray<string>;
   readonly sessionId: string;
   readonly totals: UsageTokenTotals;
   /** The part of `totals.cacheCreationTokens` written with a 1-hour TTL. */

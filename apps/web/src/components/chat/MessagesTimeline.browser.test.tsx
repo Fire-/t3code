@@ -407,6 +407,34 @@ describe("MessagesTimeline work rows", () => {
     expect(Math.max(...shortfalls)).toBeLessThanOrEqual(1);
   });
 
+  it("marks a model switch the provider made on its own above its notice", async () => {
+    setup();
+    const instanceId = ProviderInstanceId.make("droid");
+    const notice = (id: string, modelSwitch?: object) =>
+      work(id, {
+        label: `Notice ${id}`,
+        tone: "info",
+        itemType: "system_notice",
+        projectedItem: v2Item("system_notice", {
+          id,
+          message: `Notice ${id}`,
+          ...(modelSwitch === undefined ? {} : { modelSwitch }),
+        }),
+      });
+    await using screen = await renderTimeline([
+      notice("plain"),
+      notice("switched", {
+        from: { instanceId, model: "auto" },
+        to: { instanceId, model: "claude-opus-5" },
+      }),
+    ]);
+    const text = screen.text();
+    expect(text.match(/→/g)).toHaveLength(1);
+    expect(text).toContain("auto → claude-opus-5");
+    expect(text.indexOf("Notice plain")).toBeLessThan(text.indexOf("auto → claude-opus-5"));
+    expect(text.indexOf("auto → claude-opus-5")).toBeLessThan(text.indexOf("Notice switched"));
+  });
+
   it.each([
     { targetEnvironment: ENVIRONMENT_ID, href: `/${ENVIRONMENT_ID}/older-thread`, refresh: true },
     {
@@ -2540,10 +2568,11 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     expect(
       getComputedStyle(screen.getByLabelText("Command", { exact: true }).element()).userSelect,
     ).toBe("text");
-    expect(
-      getComputedStyle(screen.getByText("Needs permission to run the command").element())
-        .userSelect,
-    ).toBe("text");
+    const reason = getComputedStyle(
+      screen.getByText("Needs permission to run the command").element(),
+    );
+    expect(reason.userSelect).toBe("text");
+    expect(reason.whiteSpace).toBe("pre-wrap");
   });
   await expect.element(screen.getByText("Safari", { exact: true })).toBeVisible();
   await click(screen.button("Why am I being asked this?"));
