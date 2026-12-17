@@ -1,6 +1,7 @@
 import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentSpeechPostProcessingRequest,
+  TextGenerationError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,10 @@ import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serve
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/TranscriptionPostProcessing.ts";
+import {
+  buildTranscriptionPostProcessingPrompt,
+  repeatsDraftText,
+} from "../textGeneration/TranscriptionPostProcessing.ts";
 import { applySpeechAliases } from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
 
@@ -23,6 +27,28 @@ export class SpeechPostProcessing extends Context.Service<
     ) => Effect.Effect<{ readonly text: string }, SpeechOperationError>;
   }
 >()("t3/speech/postProcessing/SpeechPostProcessing") {}
+
+/**
+ * Picks the text to insert from a cleanup result. An empty result keeps the raw transcript; a
+ * result that repeats the draft fails so the client inserts the raw transcript and shows why.
+ */
+export const acceptCleanedTranscript = (
+  generated: string,
+  input: EnvironmentSpeechPostProcessingRequest,
+): Effect.Effect<{ readonly text: string }, TextGenerationError> => {
+  const text = generated.trim();
+  if (text.length === 0) return Effect.succeed({ text: input.transcript });
+  if (repeatsDraftText(text, input.transcript, input.draft.text)) {
+    return Effect.fail(
+      new TextGenerationError({
+        operation: "generateTranscriptionPostProcessing",
+        detail:
+          "The cleanup model returned text that is already in the draft instead of the new speech.",
+      }),
+    );
+  }
+  return Effect.succeed({ text: applySpeechAliases(text, input.options.speechCustomWords) });
+};
 
 const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -51,13 +77,7 @@ const make = Effect.gen(function* () {
           ),
           modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
         });
-        const text = generated.transcription.trim();
-        return {
-          text:
-            text.length > 0
-              ? applySpeechAliases(text, input.options.speechCustomWords)
-              : input.transcript,
-        };
+        return yield* acceptCleanedTranscript(generated.transcription, input);
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),

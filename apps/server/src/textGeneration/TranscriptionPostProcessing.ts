@@ -37,3 +37,26 @@ ${draft.text.slice(0, cursor)}
 ${draft.text.slice(selectionEnd)}
 </composer_after>`;
 }
+
+const MIN_ECHO_SENTENCE_WORDS = 4;
+
+const lowercaseWords = (text: string) => text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether a cleanup result repeats a draft sentence the new speech did not say. Some models
+ * return composer_before instead of the cleaned transcript. A sentence counts as said when at
+ * least half of its words are in the transcript, so re-dictating draft text is not flagged.
+ */
+export function repeatsDraftText(result: string, transcript: string, draftText: string): boolean {
+  const resultWords = ` ${lowercaseWords(result).join(" ")} `;
+  const spoken = new Set(lowercaseWords(transcript));
+  return draftText
+    .split(/(?<=[.!?。！？])\s+|\n+/u)
+    .map(lowercaseWords)
+    .some(
+      (words) =>
+        words.length >= MIN_ECHO_SENTENCE_WORDS &&
+        resultWords.includes(` ${words.join(" ")} `) &&
+        words.filter((word) => spoken.has(word)).length * 2 < words.length,
+    );
+}
