@@ -7357,6 +7357,7 @@
   "34fd3a406e968395": ["Przegląd: ", ["label"]],
   "696b026b87e24dcc": "Kompozytor nie jest gotowy",
   "01988d83c978dcb0": "Spróbuj zacytować zaznaczenie po rozwiązaniu problemu z połączeniem lub oczekującymi danymi.",
+  "2c5552e59ccca5a9": "Try citing the task after the connection or pending input is resolved.",
   "b10f802fa3f8a882": "Spróbuj odpowiedzieć po rozwiązaniu problemu z połączeniem lub oczekującymi danymi.",
   "837993cecee361ca": "Rozmowa",
   "8199deb7ae65312b": "Wątek nadrzędny",
@@ -9298,7 +9299,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesty", "mr": "merge requesty", "other": "pull requesty" }
+            {
+              "cr": "change requesty",
+              "mr": "merge requesty",
+              "other": "pull requesty"
+            }
           ]
         ],
         "many": [
@@ -9307,7 +9312,11 @@
           [
             "term",
             "select",
-            { "cr": "change requestów", "mr": "merge requestów", "other": "pull requestów" }
+            {
+              "cr": "change requestów",
+              "mr": "merge requestów",
+              "other": "pull requestów"
+            }
           ]
         ],
         "one": [
@@ -9316,7 +9325,11 @@
           [
             "term",
             "select",
-            { "cr": "change request", "mr": "merge request", "other": "pull request" }
+            {
+              "cr": "change request",
+              "mr": "merge request",
+              "other": "pull request"
+            }
           ]
         ],
         "other": [
@@ -9325,7 +9338,11 @@
           [
             "term",
             "select",
-            { "cr": "change requesta", "mr": "merge requesta", "other": "pull requesta" }
+            {
+              "cr": "change requesta",
+              "mr": "merge requesta",
+              "other": "pull requesta"
+            }
           ]
         ]
       }
@@ -9453,6 +9470,9 @@
       }
     ]
   ],
+  "db24dc289b937f4f": [["name"], ". Edit comment"],
+  "7cb1cc98bbf0017c": "Edit file comment",
+  "88d897a0d393c337": "Add file comment",
   "293377eb25ebdf48": "Adnotacja podglądu",
   "9ffc2b5860b3aaa4": "przesyłanie nie powiodło się",
   "5b472f57107b9a40": "załącz ponownie",
@@ -9957,7 +9977,9 @@
   "28d98f7503ffc06c": ["L", ["start"], " (przed)"],
   "f5891060a52467c2": ["L", ["start"], " do L", ["end"], " (przed)"],
   "f6297a96d28466a3": ["L", ["start"], " do L", ["end"]],
+  "571d4ee7e5f63219": ["File comment, ", ["file"], " ", ["range"], ": ", ["quote"]],
   "a1578428b5f6df44": "Komentarz do pliku",
+  "493a04fc0ecab9ed": "HTML render",
   "3abbdc3094b1008f": "Przewodnik przeglądu",
   "ceaff808ba0d18b9": ["Przegląd PR #", ["number"]],
   "872ff6a35b52bd14": [["start"], " do ", ["end"]],
@@ -10384,9 +10406,16 @@
   "f0dee97ffafeeb7d": ["Wyświetl przywołany tekst asystenta: ", ["label"]],
   "df82478034ae69c6": "Edytuj komentarz do cytatu",
   "5eeb203080dd342c": "Dodaj komentarz do cytatu",
+  "4e42eb6ed81425f0": "Yes",
+  "c8a4ba4fa122261a": "No",
+  "50cea9ac79fd2768": "Rec",
+  "88b4f0eb68216181": "Go with your recommendation",
+  "c1094e0f4c51d091": "Rec: go with your recommendation",
+  "41460e97488fa801": "Later",
   "8203f2f0724e25c3": "Skomentuj zaznaczony tekst",
   "392f151cfaf9c7cc": "Enter zapisuje komentarz do cytatu; Command/Ctrl+Enter zapisuje i wysyła; Shift+Enter tworzy nową linię.",
   "719979312f837062": "Dodaj opcjonalny komentarz...",
+  "da4e7199489c134f": "Quick replies",
   "5faaba2f94d48413": "Skróć komentarz",
   "49e356fb6a8bc6f1": ["Zapisz w polu wiadomości (", ["shortcut"], ")"],
   "b667ece21d884a48": ["Zapisz i wyślij (", ["shortcut"], ")"],
@@ -10408,6 +10437,7 @@
   "6d81f52fa8882a54": "Zacytowany tekst się zmienił",
   "e6314752a98ebf43": "Wyświetlanie odpowiedzi źródłowej. Zapisany cytat jest bez zmian.",
   "ffabe82493bb2edc": "Zaznaczenie jest za długie do zacytowania",
+  "e3a12b1c915955c7": "Cite selection",
   "9e1e62e0dcb6c4a6": "Zacytuj zaznaczenie w kompozytorze",
   "3f14c9a413fb5094": "Skróć zaznaczenie",
   "66181bbbc33b88fc": "Zacytuj",
@@ -11435,6 +11465,17 @@
   "bfec903268f98568": "zakończone niepowodzeniem",
   "f89100d54ae622a7": "anulowane",
   "80c1884a08d542b2": "przerwane",
+  "712cf86e58be5b11": "Task is no longer in the current list",
+  "02e41ea10f5480d1": "Task changed since it was cited",
+  "c22691b3e4af01a9": ["Task: ", ["label"]],
+  "eb781b5c1d78c705": ["#", ["index"], " of ", ["total"]],
+  "e5ce49160a08a3ac": "Done",
+  "cabace0271f7e6d1": "In progress",
+  "1e22e813c4615705": "Not started",
+  "aa07fcb5e722141b": "Edit task cite comment",
+  "f4dfa403d30ac8d8": "Add comment to task cite",
+  "7e11d11a27ffa14f": "Comment on the cited task",
+  "0566dabaccae369c": ["Cited task: ", ["label"]],
   "a004925201ea5f96": ["Fragment terminala, ", ["label"]],
   "f983c86e40757526": ["Wiersz ", ["lineStart"]],
   "5ab46cb99970414f": "Przechwycone wyjście terminala",
@@ -11450,6 +11491,7 @@
   "80de5b45f1bfe113": "Nie udało się wznowić celu.",
   "7fd704ecd22e0262": "Nie udało się wyczyścić celu.",
   "ec4a8e73f4673cde": "Zamknij powiadomienie o zmianie gałęzi",
+  "c40e563d59e402b4": ["Waiting (", ["count"], ")"],
   "c186a804cc67f057": "Otwórz zatwierdzenie",
   "f7a70ef48552c98f": "Otwórz pytanie",
   "9ac6bebc42b426de": "Wznów",
@@ -11948,8 +11990,10 @@
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
   "11fc20f20336b19a": "Odpowiedz na tę odpowiedź",
+  "88eeee5d4dc8ff5d": "Cite items",
   "f6958f38dc87c712": "Forkuj z tej odpowiedzi",
   "72f8e14b1246d224": "Odpowiedz na tę odpowiedź",
+  "c57bb65ff5137a0e": "Tap a paragraph or list item to cite it",
   "b4d65967585aebbc": ["Przejdź do wiadomości: ", ["text"]],
   "2e428efbedf8ca48": "Poprzednia tura",
   "97997b64983b4f64": "Następna tura",
@@ -12186,6 +12230,7 @@
   "4d7b4ca0905606d4": [["kind"], ", ", ["label"], ", ", ["title"]],
   "f8fb53241aca51c6": [["kind"], ", ", ["label"]],
   "3bc2316a45168232": ["Adnotacja podglądu, ", ["label"]],
+  "f6725a89e6496b8d": "Open file",
   "cebc83d08a9ca1ac": "Wyjście nie jest już dostępne.",
   "9a96cfddf03ad9f6": "Obraz wyjścia narzędzia",
   "518ab3d00c796a64": "Wynik wyszukiwania",
@@ -13707,6 +13752,8 @@
   "3923e90b159dc12f": "Dekodowanie tego obrazu trwało zbyt długo.",
   "2f6d3ddf55da6c24": "Nie udało się wczytać dekodera obrazów.",
   "a807787449ddd55c": "Nie udało się zdekodować tego obrazu.",
+  "1fcb6114739e3770": "Not in the page source",
+  "74ca2e5829fb68c4": "Only text in the page source can be cited",
   "59543fcececb5132": ["L", ["start"], " do L", ["end"]],
   "edd2ca03885c8c63": "Ścieżka jest katalogiem lub plikiem specjalnym, a nie zwykłym plikiem.",
   "a2351e890e06560d": "Plik jest binarny i nie może być wyświetlony jako tekst.",
@@ -14758,7 +14805,17 @@
   "ec4bf0bce12d6b9c": "Podlinkowywanie...",
   "3e42814d5a07cf27": "Podlinkuj",
   "2fa87a620c5db1e0": "Podlinkuj pull requesta",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " chce scalić do ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " chce scalić do ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Nie udało się zapisać dostępu opiekuna",
   "0132728080519974": [
     "Nie udało się skopiować linku do ",
@@ -16604,7 +16661,14 @@
   "90084d8fffa782d8": "Powiązane przez Ciebie",
   "d7ed527e069220cf": "Utworzone z tego wątku",
   "8f6d43742110dd63": "Powiązane przez agenta",
-  "a3d03da7c8b9912e": ["powiązano", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "powiązano",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Znalezione w stacku",
   "edd5611a96a67013": "Odrzucone",
   "3d6039f3e56f6448": "Oczekiwanie na stan hosta",
@@ -17380,7 +17444,12 @@
     [
       "count",
       "plural",
-      { "few": "sekundy", "many": "sekund", "one": "sekunda", "other": "sekundy" }
+      {
+        "few": "sekundy",
+        "many": "sekund",
+        "one": "sekunda",
+        "other": "sekundy"
+      }
     ]
   ],
   "ec045fc4902f8611": "Interwał sprawdzania stanu dostawcy",

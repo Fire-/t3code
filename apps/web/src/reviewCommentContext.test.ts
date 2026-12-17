@@ -6,6 +6,7 @@ import {
   projectComposerContextForProvider,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  HTML_RENDER_SECTION_TITLE,
   isFileQuoteReviewComment,
   isUserAuthoredReviewComment,
 } from "@t3tools/shared/reviewCommentFormat";
@@ -27,6 +28,7 @@ import {
   buildFileReviewComment,
   buildReviewCommentRenderablePatch,
   diffReviewSelectionId,
+  fileReviewCommentLocation,
   formatReviewCommentFence,
   relocateDiffReviewComment,
   resolveDiffReviewAnchor,
@@ -52,6 +54,7 @@ describe("review comment context parsing", () => {
       `\`\`\`\`ts\n${contents}\n\`\`\`\``,
     );
   });
+
   it("quotes the commented lines of a file that breaks lines with a lone CR or CRLF", () => {
     const lines = ["const a = 1;", "const b = 2;", "const c = 3;"];
     for (const lineBreak of ["\r", "\r\n"]) {
@@ -96,6 +99,70 @@ describe("review comment context parsing", () => {
 
     const [parsed] = parsePatchFiles(patch, { throwOnError: true });
     expect(parsed?.files[0]?.name).toBe(filePath);
+  });
+
+  it("carries a rendered-text quote on a file comment", () => {
+    const contents = "one\ntwo\nthree\n";
+    const comment = buildFileReviewComment({
+      id: "comment-quoted",
+      filePath: "notes.md",
+      startLine: 2,
+      endLine: 3,
+      text: "",
+      contents,
+      quote: { exact: "two three", prefix: "one ", suffix: " four" },
+    });
+    expect(comment.quote).toEqual({ exact: "two three", prefix: "one ", suffix: " four" });
+    expect(comment.diff).toBe("two\nthree");
+    const withoutQuote = buildFileReviewComment({
+      id: "comment-plain",
+      filePath: "notes.md",
+      startLine: 2,
+      endLine: 3,
+      text: "",
+      contents,
+    });
+    expect(withoutQuote.quote).toBeUndefined();
+  });
+
+  it("keeps an HTML render cite's section, with or without a note, through to the provider", () => {
+    for (const note of ["", "Too dark"]) {
+      const cite = buildFileReviewComment({
+        id: "render-cite",
+        filePath: "Report.html",
+        startLine: 4,
+        endLine: 4,
+        text: note,
+        contents: "<!doctype html>\n<html><body>\n<h1>Sheets</h1>\n<p><b>Scarlet</b> Witch</p>\n",
+        quote: { exact: "Scarlet", prefix: "Sheets ", suffix: " Witch" },
+        sectionTitle: HTML_RENDER_SECTION_TITLE,
+      });
+      expect(cite.sectionTitle).toBe("HTML render");
+      const record = reviewCommentContextRecord(cite);
+      expect(reviewCommentFromRecord(record).sectionTitle).toBe("HTML render");
+      const payload = projectComposerContextForProvider({
+        text: formatComposerContextReference(record),
+        records: [record],
+      });
+      expect(payload).toContain("file: Report.html");
+      expect(payload).toContain("section: HTML render");
+    }
+  });
+
+  it("opens a file cite at its first line, but not a render's cite or a pull request comment", () => {
+    const cite = buildFileReviewComment({
+      id: "comment-open",
+      filePath: "src/server.ts",
+      startLine: 3,
+      endLine: 5,
+      text: "",
+      contents: "1\n2\n3\n4\n5\n",
+    });
+    expect(fileReviewCommentLocation(cite)).toEqual({ path: "src/server.ts", line: 3 });
+    expect(
+      fileReviewCommentLocation({ ...cite, sectionTitle: HTML_RENDER_SECTION_TITLE }),
+    ).toBeNull();
+    expect(fileReviewCommentLocation({ ...cite, sectionId: "pull-request:42" })).toBeNull();
   });
 
   it("formats mixed diff-side selections with the mobile review-comment contract", () => {
@@ -519,6 +586,12 @@ describe("review comment context parsing", () => {
       diff: "export default defineConfig({\n  base: '/',\n});",
     });
     expect(isFileQuoteReviewComment(quote)).toBe(true);
+    expect(
+      isFileQuoteReviewComment({
+        ...quote,
+        quote: { exact: "defineConfig", prefix: "", suffix: "" },
+      }),
+    ).toBe(false);
     expect(reviewCommentContextLabel(quote)).toBe("config.ts L2 to L4");
     const record = reviewCommentContextRecord(quote);
     const payload = projectComposerContextForProvider({

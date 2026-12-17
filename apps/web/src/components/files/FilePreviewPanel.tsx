@@ -82,6 +82,7 @@ import { MediaActions, type MediaActionSource } from "~/components/media/MediaAc
 import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { useDiffThemeName } from "~/lib/diffRendering";
@@ -120,6 +121,8 @@ import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./fileP
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+import { FileFrameCite } from "./FileFrameCite";
+import { FileMarkdownCite } from "./FileMarkdownCite";
 import {
   type FileCommentAnnotationEntry,
   type FileCommentAnnotationGroup,
@@ -185,6 +188,8 @@ interface FilePreviewPanelProps {
   onAttachFile?: AttachPreviewFile | undefined;
   threadRef: ScopedThreadRef;
   composerDraftTarget: ScopedThreadRef | DraftId;
+  /** The composer's touch dock, when it is visible beside the panel. */
+  citeChipAnchor?: HTMLElement | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -327,8 +332,18 @@ export function WorkspaceBrowserPreview(props: {
   readonly title: string;
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
+  /** Offers Cite over text selected in an HTML page; PDFs bring their own viewer. */
+  readonly cite?: {
+    readonly filePath: string;
+    readonly composerDraftTarget: ScopedThreadRef | DraftId;
+    readonly projectId?: ProjectId | undefined;
+    /** The composer's touch dock, when it is visible beside the panel. */
+    readonly chipAnchor: HTMLElement | null;
+  };
 }) {
   const messages = useMessages();
+  const [citeHost, setCiteHost] = useState<HTMLDivElement | null>(null);
+  const [citeDock, setCiteDock] = useState<HTMLDivElement | null>(null);
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const pdf = isPdfPreviewFile(props.absolutePath);
   const resource = workspaceAssetResource({
@@ -401,7 +416,7 @@ export function WorkspaceBrowserPreview(props: {
     );
   }
   const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
-  return (
+  const preview = (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
@@ -418,6 +433,28 @@ export function WorkspaceBrowserPreview(props: {
         />
       }
     />
+  );
+  if (pdf || props.cite === undefined) return preview;
+  return (
+    <div ref={setCiteHost} className="relative flex min-h-0 flex-1 flex-col">
+      {preview}
+      {/* The touch Cite chip and its comment form dock here when the composer is not visible. */}
+      <div
+        data-file-cite-dock="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-2"
+      >
+        <div ref={setCiteDock} />
+      </div>
+      <FileFrameCite
+        host={citeHost}
+        anchor={props.cite.chipAnchor ?? citeDock}
+        raiseTouchChip={props.cite.chipAnchor === null}
+        filePath={props.cite.filePath}
+        composerDraftTarget={props.cite.composerDraftTarget}
+        environmentId={props.environmentId}
+        projectId={props.cite.projectId}
+      />
+    </div>
   );
 }
 
@@ -1394,8 +1431,11 @@ function EditableFileSurface({
 
 function RenderedMarkdownSurface({
   environmentId,
+  projectId,
   cwd,
   relativePath,
+  composerDraftTarget,
+  citeChipAnchor,
   contents,
   threadRef,
   workspaceMutationId,
@@ -1404,7 +1444,6 @@ function RenderedMarkdownSurface({
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
-  | "composerDraftTarget"
   | "revealLine"
   | "revealRequestId"
   | "wordWrap"
@@ -1414,6 +1453,8 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  /** The composer's touch dock, when it is visible beside the panel. */
+  citeChipAnchor: HTMLElement | null;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1428,16 +1469,51 @@ function RenderedMarkdownSurface({
         setProjectFileQueryData(environmentId, cwd, relativePath, nextContents);
         changeFileSaveSession(saveTarget, nextContents);
       };
+  const [markdownElement, setMarkdownElement] = useState<HTMLDivElement | null>(null);
+  const [citeDockElement, setCiteDockElement] = useState<HTMLDivElement | null>(null);
+  // The list's scroller is the element that scrolls, so the cite observer watches it.
+  const scrollViewport =
+    markdownElement?.firstElementChild instanceof HTMLElement
+      ? markdownElement.firstElementChild
+      : null;
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  // Chrome's Touch to Search bar covers the bottom of the screen while text is selected, so the
+  // last lines need room to scroll above it when the file surface reaches the screen's bottom.
+  const roomForSearchBar = coarsePointer && citeChipAnchor == null;
 
   return (
-    <ChunkedMarkdown
-      {...splitMarkdown(contents, undefined, { math, mathHtmlBlocks: true })}
-      cwd={cwd}
-      relativePath={relativePath}
-      threadRef={threadRef}
-      workspaceMutationId={workspaceMutationId}
-      onTaskListChange={onTaskListChange}
-    />
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <ChunkedMarkdown
+        {...splitMarkdown(contents, undefined, { math, mathHtmlBlocks: true })}
+        cwd={cwd}
+        relativePath={relativePath}
+        threadRef={threadRef}
+        workspaceMutationId={workspaceMutationId}
+        onTaskListChange={onTaskListChange}
+        rootRef={setMarkdownElement}
+        contentClassName={roomForSearchBar ? "pb-28" : undefined}
+      />
+      {/* The touch Cite chip and its comment form dock here when the composer is not visible. */}
+      <div
+        data-file-cite-dock="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-2"
+      >
+        <div ref={setCiteDockElement} />
+      </div>
+      {markdownElement && scrollViewport ? (
+        <FileMarkdownCite
+          viewport={scrollViewport}
+          content={markdownElement}
+          anchor={citeChipAnchor ?? citeDockElement}
+          raiseTouchChip={citeChipAnchor == null}
+          filePath={relativePath}
+          sourceText={contents}
+          composerDraftTarget={composerDraftTarget}
+          environmentId={environmentId}
+          projectId={projectId}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -1489,6 +1565,7 @@ function FilePreviewPanelContent({
   onAttachFile,
   threadRef,
   composerDraftTarget,
+  citeChipAnchor,
   keybindings,
   availableEditors,
   openInShortcutEnabled,
@@ -2103,6 +2180,12 @@ function FilePreviewPanelContent({
               title={relativePath}
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
+              cite={{
+                filePath: relativePath,
+                composerDraftTarget,
+                projectId,
+                chipAnchor: citeChipAnchor ?? null,
+              }}
             />
           ) : relativePath && absolutePath && showsLargeText ? (
             <WorkspaceLargeTextPreview
@@ -2188,8 +2271,11 @@ function FilePreviewPanelContent({
               <RenderedMarkdownSurface
                 key={relativePath}
                 environmentId={environmentId}
+                projectId={projectId}
                 cwd={cwd}
                 relativePath={relativePath}
+                composerDraftTarget={composerDraftTarget}
+                citeChipAnchor={citeChipAnchor ?? null}
                 threadRef={threadRef}
                 contents={file.data.contents}
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
