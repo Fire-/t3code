@@ -23,11 +23,9 @@ export function buildTranscriptionPostProcessingPrompt(
   const selectionBlock = replacesSelection
     ? `\n<composer_selection>\n${draft.text.slice(cursor, selectionEnd)}\n</composer_selection>`
     : "";
+  // The transcript comes last: with the draft as the final block, models without reasoning
+  // (Haiku 5.5 with reasoning off) often return composer_before instead of the new speech.
   return `${instructions}${cueInstructions}
-
-<transcript>
-${transcript}
-</transcript>
 
 ${placement} Use the composer draft and insertion position to resolve ambiguity and correct likely recognition errors in the transcript. The draft can clarify the topic, references, terminology, and how the new speech fits with nearby text. Prefer an interpretation supported by the draft when the speech plausibly matches it. Do not invent content, change clear speech, or include existing composer text in the result.
 <composer_before>
@@ -35,7 +33,12 @@ ${draft.text.slice(0, cursor)}
 </composer_before>${selectionBlock}
 <composer_after>
 ${draft.text.slice(selectionEnd)}
-</composer_after>`;
+</composer_after>
+
+Clean only the text inside <transcript>.
+<transcript>
+${transcript}
+</transcript>`;
 }
 
 const MIN_ECHO_SENTENCE_WORDS = 4;

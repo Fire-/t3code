@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { repeatsDraftText } from "./TranscriptionPostProcessing.ts";
+import {
+  buildTranscriptionPostProcessingPrompt,
+  repeatsDraftText,
+} from "./TranscriptionPostProcessing.ts";
 
 const draft =
   "So, does that mean it would actually be safe to push these as forks of other projects? ";
 const transcript = "Are there any license considerations I need to be aware of?";
+
+describe("buildTranscriptionPostProcessingPrompt", () => {
+  it("ends with the transcript, after the draft", () => {
+    const prompt = buildTranscriptionPostProcessingPrompt("Clean it.", transcript, {
+      text: draft,
+      selection: { start: draft.length, end: draft.length },
+    });
+    expect(prompt.indexOf("<transcript>")).toBeGreaterThan(prompt.indexOf("</composer_after>"));
+    expect(prompt.endsWith(`<transcript>\n${transcript}\n</transcript>`)).toBe(true);
+  });
+});
 
 describe("repeatsDraftText", () => {
   it("flags a result that returns the draft instead of the new speech", () => {
