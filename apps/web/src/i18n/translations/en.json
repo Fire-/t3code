@@ -21380,6 +21380,16 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "727fca15fb6a7fdb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["+", ["count"], " more running"],
+        "other": ["+", ["count"], " more running"]
+      }
+    ]
+  ],
   "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "18600b36873c0a35": "T3 Code home",
