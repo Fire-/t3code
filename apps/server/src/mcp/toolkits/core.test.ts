@@ -227,6 +227,12 @@ const layerOrchestratorServer = (options: CoreSupportOptions = {}) =>
     Layer.provide(layerCoreSupport(options)),
   );
 
+const layerThreadAndOrchestratorServer = (options: CoreSupportOptions = {}) =>
+  Layer.mergeAll(McpHttpServer.layerThreadToolkit, McpHttpServer.layerOrchestratorToolkit).pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(layerCoreSupport(options)),
+  );
+
 it.effect("checks capability through the production registration", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -751,6 +757,87 @@ it.effect("only a full-access client may change a thread's own agent mode", () =
                 })
               : real.dispatch(command),
         }),
+      }),
+    ),
+  );
+});
+
+it.effect("t3_thread_configure sets and clears a supervisor that t3_thread_read shows", () => {
+  const supervisedId = ThreadId.make("supervised-thread");
+  const leadId = ThreadId.make("lead-thread");
+  const fullAccessId = ThreadId.make("full-access-lead");
+  const childId = ThreadId.make("delegated-child");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const call = (
+      name: string,
+      args: Record<string, unknown>,
+      invocation: McpInvocationContext.McpInvocationScope = clientScope("auto"),
+    ) =>
+      server
+        .callTool({ name, arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const configure = (
+      args: Record<string, unknown>,
+      invocation?: McpInvocationContext.McpInvocationScope,
+    ) => call("t3_thread_configure", { threadId: supervisedId, ...args }, invocation);
+    const readSupervisor = call("t3_thread_read", { threadId: supervisedId }).pipe(
+      Effect.flatMap((read) => decodeThreadReadResult(read.structuredContent)),
+      Effect.map((read) => read.thread.supervisorThreadId),
+    );
+
+    expect(declaredFailure(yield* configure({ supervisorThreadId: supervisedId }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(
+      declaredFailure(yield* configure({ supervisorThreadId: "missing-thread" })),
+    ).toMatchObject({ code: "thread_not_found" });
+    expect(declaredFailure(yield* configure({ supervisorThreadId: fullAccessId }))).toMatchObject({
+      code: "runtime_mode_escalation_denied",
+    });
+    expect(
+      declaredFailure(yield* configure({ supervisorThreadId: leadId }, clientScope("read-only"))),
+    ).toMatchObject({ code: "capability_denied" });
+    // A delegated child's approvals already go to the thread that delegated it.
+    expect(
+      declaredFailure(
+        yield* call("t3_thread_configure", { threadId: childId, supervisorThreadId: leadId }),
+      ),
+    ).toMatchObject({ code: "invalid_request" });
+    expect(yield* readSupervisor).toBeUndefined();
+
+    const set = yield* configure({ supervisorThreadId: leadId });
+    expect(set.isError).toBe(false);
+    expect(set.structuredContent).toMatchObject({
+      threadId: supervisedId,
+      supervisorThreadId: leadId,
+    });
+    expect((yield* configure({})).structuredContent).toMatchObject({ supervisorThreadId: leadId });
+    expect(yield* readSupervisor).toBe(leadId);
+
+    const cleared = yield* configure({ supervisorThreadId: null });
+    expect(cleared.isError).toBe(false);
+    expect(cleared.structuredContent).not.toHaveProperty("supervisorThreadId");
+    expect(yield* readSupervisor).toBeUndefined();
+  }).pipe(
+    Effect.provide(
+      layerThreadAndOrchestratorServer({
+        seedThreads: [
+          McpToolAccessTestkit.liveThreadShell(supervisedId, { runtimeMode: "auto" }),
+          McpToolAccessTestkit.liveThreadShell(leadId, { runtimeMode: "auto" }),
+          McpToolAccessTestkit.liveThreadShell(fullAccessId),
+          {
+            ...McpToolAccessTestkit.liveThreadShell(childId, { runtimeMode: "auto" }),
+            lineage: {
+              rootThreadId: leadId,
+              parentThreadId: leadId,
+              relationshipToParent: "subagent",
+            },
+          },
+        ],
       }),
     ),
   );
