@@ -12,7 +12,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 /** Kept recordings are deleted after this long. */
-export const SPEECH_RECORDING_RETENTION = Duration.days(14);
+const SPEECH_RECORDING_RETENTION = Duration.days(14);
 
 const SAMPLE_RATE = 16_000;
 // Entry names start with a fixed-width UTC stamp, so names sort and compare by time.
