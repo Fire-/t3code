@@ -232,13 +232,13 @@ it("keeps the citation comment open and draft intact when undoing past the comme
   await expect.element(comment).toHaveValue("ab");
 });
 
-it("shows a clamped preview of the cited reply text above the comment textarea", async () => {
+it("shows the whole cited reply text above the comment textarea", async () => {
   const editorRef = createRef<ComposerPromptEditorHandle>();
   const longReply = [
     "Line one of the assistant reply that the user selected.",
     "Line two adds more context to the quoted passage.",
     "Line three fills out the third visible preview line.",
-    "Line four should be clamped in the popover preview.",
+    "Line four stays visible in the popover preview.",
     "Line five stays intact in the saved citation itself.",
   ].join("\n");
   await using screen = await render(
@@ -277,8 +277,8 @@ it("shows a clamped preview of the cited reply text above the comment textarea",
   expect(preview.getBoundingClientRect().bottom).toBeLessThanOrEqual(
     textarea.getBoundingClientRect().top,
   );
-  expect(getComputedStyle(preview).webkitLineClamp).toBe("3");
-  expect(preview.scrollHeight).toBeGreaterThan(preview.clientHeight);
+  expect(getComputedStyle(preview).webkitLineClamp).toBe("none");
+  expect(getComputedStyle(preview).overflowY).toBe("auto");
 
   await userEvent.keyboard("looks good{Enter}");
   await expect.element(comment).not.toBeInTheDocument();
