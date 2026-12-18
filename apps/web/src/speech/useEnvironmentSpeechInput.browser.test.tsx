@@ -13,6 +13,7 @@ import {
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
+  type ThreadId,
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
@@ -53,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
+  recordingConversations: [] as unknown[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
   transcripts: [] as Array<string | Error>,
@@ -205,6 +207,7 @@ function mockPlatform(
     transcriber: {
       prepare: async () => {
         mocks.recordingOptions.push(input.getTranscriptionOptions());
+        mocks.recordingConversations.push(input.getConversation?.());
         return {
           locale: "en",
           transcribe: async () => {
@@ -254,6 +257,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
+  mocks.recordingConversations = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
   mocks.transcripts = [];
@@ -271,6 +275,7 @@ function setDestination(environmentId: string | null) {
 
 function Probe(props: {
   readonly projectId?: string;
+  readonly threadId?: string;
   readonly projectName?: string;
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
@@ -281,6 +286,7 @@ function Probe(props: {
   const value = useEnvironmentSpeechInput({
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
+    threadId: props.threadId as ThreadId | undefined,
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
@@ -681,6 +687,33 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("names the draft's thread and project on the draft's environment, and omits them elsewhere", async () => {
+  setup({ destination: THREAD_ENV });
+  {
+    await using _screen = await render(<Probe threadId="thread-1" projectId="project-1" />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  {
+    await using _screen = await render(<Probe ownerKey="new-draft" />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  setDestination("env-a");
+  {
+    await using _screen = await render(
+      <Probe ownerKey="remote-destination" threadId="thread-1" projectId="project-1" />,
+    );
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  expect(mocks.recordingConversations).toEqual([
+    { threadId: "thread-1", projectId: "project-1" },
+    {},
+    undefined,
+  ]);
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

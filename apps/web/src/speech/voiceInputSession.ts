@@ -16,6 +16,7 @@ import type {
   ClientSettings,
   EnvironmentId,
   EnvironmentSpeechStatus,
+  SpeechConversationContext,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
@@ -56,6 +57,8 @@ export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
   readonly projectWords: SpeechCustomWords;
+  /** The thread and project the draft belongs to, on the draft's environment. */
+  readonly conversation: SpeechConversationContext;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
   readonly cleanupPrepared: PreparedConnection | null;
@@ -216,6 +219,13 @@ export class VoiceInputSession {
           prepared: key.prepared,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
+          getConversation: () => {
+            const context = this.target?.readContext();
+            if (!context || !key.prepared) return undefined;
+            return context.environmentId === key.prepared.environmentId
+              ? context.conversation
+              : undefined;
+          },
           onText: (preview) => {
             if (!this.disposed) this.publishActivity({ ...this.activity, preview });
           },

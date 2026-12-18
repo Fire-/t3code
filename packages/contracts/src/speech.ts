@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),
@@ -386,6 +386,13 @@ export const SpeechPostProcessingOptions = Schema.Struct({
 });
 export type SpeechPostProcessingOptions = typeof SpeechPostProcessingOptions.Type;
 
+/** The conversation a recording goes into, named on the environment that transcribes it. */
+export const SpeechConversationContext = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+  projectId: Schema.optionalKey(ProjectId),
+});
+export type SpeechConversationContext = typeof SpeechConversationContext.Type;
+
 export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
   options: SpeechPostProcessingOptions,
   transcript: Schema.String.check(Schema.isMaxLength(100_000)),
@@ -423,6 +430,8 @@ export const SpeechStreamCommand = Schema.Union([
     ),
     /** False acknowledges each chunk with `text: null`, for clients that show no live text. */
     partialText: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+    /** Names and jargon from this conversation guide final-pass recognition when available. */
+    conversation: Schema.optionalKey(SpeechConversationContext),
   }),
   Schema.Struct({ type: Schema.Literal("finish") }),
 ]);
