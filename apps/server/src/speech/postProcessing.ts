@@ -56,6 +56,7 @@ const make = Effect.gen(function* () {
           modelSelection,
         });
         if (Option.isSome(recordings)) {
+          const cleanedBy = generated.modelSelection ?? modelSelection;
           yield* recordings.value
             .keepCleanup({
               transcript: input.transcript,
@@ -63,7 +64,7 @@ const make = Effect.gen(function* () {
               output: generated.transcription,
               instructions:
                 instructions === DEFAULT_SPEECH_POST_PROCESSING_PROMPT ? "default" : "custom",
-              model: `${modelSelection.instanceId}/${modelSelection.model}`,
+              model: `${cleanedBy.instanceId}/${cleanedBy.model}`,
             })
             .pipe(Effect.forkDetach);
         }
