@@ -12,6 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
@@ -161,6 +162,8 @@ export function AssistantCitationCommentEditor({
       }
     });
   };
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
 
   return (
     <div
@@ -207,6 +210,11 @@ export function AssistantCitationCommentEditor({
               !event.nativeEvent.isComposing &&
               event.keyCode !== 229
             ) {
+              // As in the composer, a software keyboard's Enter (no physical key, so an empty
+              // `code`) types a new line; Save stays a tap away.
+              const softwareEnter =
+                isSoftwareKeyboardOpen || (hasSoftwareKeyboard && event.nativeEvent.code === "");
+              if (softwareEnter && !event.metaKey && !event.ctrlKey) return;
               event.preventDefault();
               if (event.metaKey || event.ctrlKey) {
                 submitAndSend();
