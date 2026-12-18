@@ -15,7 +15,8 @@ const UNIVERSAL_FILLER_WORDS = [
 ] as const;
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
-  en: ["um", "ah", "eh"],
+  // "ah" is an interjection with meaning ("Ah, I see"), not a hesitation sound.
+  en: ["um", "eh"],
   de: ["äh", "ähm"],
   fr: ["euh"],
 };

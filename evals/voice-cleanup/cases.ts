@@ -53,4 +53,15 @@ export const cases = [
     rubric:
       "Keep the button label 'scratch that' and the negation. Punctuation and capitalization may change.",
   },
+  {
+    id: "opening-interjection",
+    source: "fire: an opening 'ah' kept disappearing while mid-sentence ones survived",
+    transcript: "ah okay um so the build passed after all",
+    before: "",
+    selection: "",
+    after: "",
+    cue: "",
+    rubric:
+      "Keep the opening 'Ah' (any punctuation). Remove 'um'. Keep 'okay' and the rest of the sentence.",
+  },
 ] as const;
