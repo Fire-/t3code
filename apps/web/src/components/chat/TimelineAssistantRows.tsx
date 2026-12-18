@@ -16,7 +16,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, ReplyIcon, TextQuoteIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -31,12 +31,18 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
-import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import {
+  TimelineRowCtx,
+  TimelineRowActivityCtx,
+  TimelineTapCiteCtx,
+  type TimelineRow,
+} from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const onTapCite = use(TimelineTapCiteCtx);
   const gt = useGT();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
@@ -49,6 +55,12 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
       ? gt`(empty response)`
       : text;
+  const tapCite = ctx.tapCiteMessageId === row.message.id;
+  const completedEarlierReply =
+    !row.showAssistantMeta &&
+    !row.assistantMetaBelow &&
+    !row.message.streaming &&
+    hasSubstantialReplyText(text);
 
   return (
     <>
@@ -61,9 +73,19 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
             const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-            if (reading)
+            if (reading) {
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+              return;
+            }
+            if (tapCite) onTapCite?.(event.target);
           }}
+          {...(tapCite
+            ? {
+                "data-tap-cite": "true",
+                className:
+                  "rounded-md outline-1 -outline-offset-1 outline-primary/50 outline-dashed [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10",
+              }
+            : {})}
         >
           <AssistantCitationSource
             messageId={row.message.id}
@@ -112,18 +134,20 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         </div>
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
+        !completedEarlierReply &&
         row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {row.showAssistantMeta ? (
+        {row.showAssistantMeta || completedEarlierReply ? (
           <AssistantMessageMeta
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
-            showCopyButton={row.showAssistantCopyButton}
+            showCopyButton={row.showAssistantCopyButton || completedEarlierReply}
             copyStreaming={row.assistantCopyStreaming}
+            showForkButton={row.showAssistantMeta}
           />
         ) : null}
       </div>
@@ -148,6 +172,18 @@ export function HomeWidgetTimelineRow() {
         </p>
       </div>
     </div>
+  );
+}
+
+// A completed earlier reply earns its own meta bar only when its text is more
+// than a short narration line like "Let me check the tests."
+function hasSubstantialReplyText(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed.length >= 180 ||
+    /\n\s*\n/.test(trimmed) ||
+    /^(?:[-*+]|\d+[.)])[ \t]/m.test(trimmed) ||
+    /^#{1,6}[ \t]/m.test(trimmed)
   );
 }
 
@@ -262,6 +298,7 @@ function AssistantMessageMeta({
   message,
   showCopyButton,
   copyStreaming,
+  showForkButton = true,
   alwaysVisible = false,
 }: {
   className?: string;
@@ -269,6 +306,7 @@ function AssistantMessageMeta({
   message: ChatMessage;
   showCopyButton: boolean;
   copyStreaming: boolean;
+  showForkButton?: boolean;
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -292,7 +330,7 @@ function AssistantMessageMeta({
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
       />
-      {projectedItem?.item.type === "assistant_message" ? (
+      {showForkButton && projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
@@ -301,6 +339,7 @@ function AssistantMessageMeta({
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
       )}
+      {!message.streaming ? <AssistantTapCiteToggle message={message} /> : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -358,6 +397,35 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       }
     >
       <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function AssistantTapCiteToggle({ message }: { message: ChatMessage }) {
+  const { tapCiteMessageId, onToggleTapCite } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!onToggleTapCite || !message.text.trim()) return null;
+  const on = tapCiteMessageId === message.id;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant={on ? "secondary" : "ghost-muted"}
+          aria-pressed={on}
+          onClick={() => onToggleTapCite(message.id)}
+          aria-label={gt`Cite items`}
+        />
+      }
+      label={
+        <>
+          <T>Tap a paragraph or list item to cite it</T>
+        </>
+      }
+    >
+      <TextQuoteIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }
@@ -440,6 +508,7 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+        cite={ctx.htmlRenderCite}
       />
     </div>
   );

@@ -42,7 +42,11 @@ import {
   DESKTOP_READINESS_PROOF_PATH,
   isValidDesktopReadinessProof,
 } from "@t3tools/shared/desktopReadinessProof";
-import { FILE_PREVIEW_SCROLL_SCRIPT } from "@t3tools/shared/htmlRender";
+import {
+  FILE_PREVIEW_SCROLL_SCRIPT,
+  FRAME_SELECTION_SCRIPT,
+  HTML_RENDER_ESCAPE_SCRIPT,
+} from "@t3tools/shared/htmlRender";
 
 import { openMediaFile } from "./assets/MediaFile.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -146,6 +150,60 @@ describe("workspace page preview responses", () => {
       expect(yield* read({ path: page, renderIntent: "file-preview", download: true })).toBe(html);
       expect(yield* read({ path: page })).toBe(html);
       expect(yield* read({ path: style, renderIntent: "file-preview" })).toBe("body{}");
+    }).pipe(Effect.provide(layerFileResponse)),
+  );
+});
+
+describe("inline HTML attachment responses", () => {
+  it.effect("append the selection reporter and Escape forwarding only when asked", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-html-attachment-" });
+      const page = path.join(directory, "render-html.html");
+      const html = "<!doctype html><html><body><p>Report ☃</p></body></html>";
+      yield* fs.writeFileString(page, html);
+      const plain = { path: page, mimeType: "text/html" };
+      const asset = { ...plain, reportSelection: true };
+      const read = (response: HttpServerResponse.HttpServerResponse) =>
+        Effect.promise(() => HttpServerResponse.toWeb(response).text());
+
+      expect(yield* read(yield* assetFileResponse(plain))).toBe(html);
+
+      const inline = HttpServerResponse.toWeb(yield* assetFileResponse(asset, "bytes=0-1"));
+      expect(inline.status).toBe(200);
+      expect(inline.headers.get("content-security-policy")).toBe(
+        "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+      );
+      expect(yield* Effect.promise(() => inline.text())).toBe(html + FRAME_SELECTION_SCRIPT);
+      const etag = inline.headers.get("etag");
+      expect(etag).toMatch(/^W\/"[0-9a-f]{12}-/);
+
+      const revalidated = HttpServerResponse.toWeb(
+        yield* assetFileResponse(asset, undefined, undefined, "GET", false, {
+          ifNoneMatch: etag ?? undefined,
+        }),
+      );
+      expect(revalidated.status).toBe(304);
+
+      const head = HttpServerResponse.toWeb(
+        yield* assetFileResponse(asset, undefined, undefined, "HEAD"),
+      );
+      expect(head.status).toBe(200);
+      expect(head.headers.get("etag")).toBe(etag);
+      expect(yield* Effect.promise(() => head.text())).toBe("");
+
+      const fullscreen = yield* assetFileResponse({ ...asset, forwardHtmlEscape: true });
+      const fullscreenWeb = HttpServerResponse.toWeb(fullscreen);
+      expect(fullscreenWeb.headers.get("etag")).not.toBe(etag);
+      expect(yield* Effect.promise(() => fullscreenWeb.text())).toBe(
+        html + HTML_RENDER_ESCAPE_SCRIPT + FRAME_SELECTION_SCRIPT,
+      );
+      expect(yield* read(yield* assetFileResponse({ ...plain, forwardHtmlEscape: true }))).toBe(
+        html + HTML_RENDER_ESCAPE_SCRIPT,
+      );
+
+      expect(yield* read(yield* assetFileResponse({ ...asset, download: true }))).toBe(html);
     }).pipe(Effect.provide(layerFileResponse)),
   );
 });
