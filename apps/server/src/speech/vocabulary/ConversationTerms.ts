@@ -1,4 +1,4 @@
-import type { OrchestrationV2ConversationMessage, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -32,6 +32,8 @@ export class ConversationTerms extends Context.Service<
     /** Strongest first, favoring the thread and then its project; empty until history loads. */
     readonly top: (input: {
       readonly threadId?: ThreadId | undefined;
+      /** For a thread the server does not know yet, such as an unsent draft. */
+      readonly projectId?: ProjectId | undefined;
       readonly limit: number;
     }) => Effect.Effect<ReadonlyArray<string>>;
     /** Resolves once recent history has been counted. */
@@ -148,14 +150,20 @@ export const makeWith = Effect.fn("ConversationTerms.makeWith")(function* <E>(
 
   const top = Effect.fn("ConversationTerms.top")(function* (input: {
     readonly threadId?: ThreadId | undefined;
+    readonly projectId?: ProjectId | undefined;
     readonly limit: number;
   }) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const projectId =
+    const threadProject =
       input.threadId === undefined
         ? undefined
         : yield* projectOf(input.threadId).pipe(Effect.orElseSucceed(() => undefined));
-    return terms.top({ threadId: input.threadId, projectId, now, limit: input.limit });
+    return terms.top({
+      threadId: input.threadId,
+      projectId: threadProject ?? input.projectId,
+      now,
+      limit: input.limit,
+    });
   });
 
   return ConversationTerms.of({ top, ready: Deferred.await(ready) });
