@@ -2643,6 +2643,8 @@
   "01072a167f10eb08": "Compacting…",
   "cd7b04b6cf312a8e": "Auto-compacted before cache expiry",
   "29996e99c60908c9": "Context compacted before sending",
+  "aaef6fa87c838969": "Not delivered",
+  "e5e6c04aa62faf40": "The agent never received this message",
   "b4dc01021faf4127": "Link this environment to T3 Connect for a public URL.",
   "c197c95f5ed66584": "Only this computer can call this address. Link T3 Connect for a public URL.",
   "656bc2938fa43ab7": "Works wherever this environment's address is reachable, for example over Tailscale or your own proxy. Link T3 Connect for a public URL.",
@@ -12973,6 +12975,7 @@
       }
     ]
   ],
+  "eae02a6b4bb9edd5": "No threads to import",
   "b56e9401514cd4dd": "Could not finish setup",
   "33d42c9d59f5feb3": "Your settings could not be saved. Try again.",
   "271368293f28803c": "Welcome",
@@ -13057,37 +13060,6 @@
   "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
   "e0d076c5eb27f9e9": "Could not open the setup terminal.",
   "3bc215a0bf819a72": "Preparing command...",
-  "b4279af606b15e73": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread."],
-        "other": ["Imported ", ["count"], " threads."]
-      }
-    ]
-  ],
-  "4f68d674d19acce9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread could not be imported."],
-        "other": [["count"], " threads could not be imported."]
-      }
-    ]
-  ],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Imported ", ["count"], " thread. Some thread history could not be imported."],
-        "other": ["Imported ", ["count"], " threads. Some thread history could not be imported."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Could not import thread history.",
   "9d83a31eea8780ee": [
     [
       "count",
@@ -18135,6 +18107,8 @@
   "b6ad307ba765d6f4": "Edit name and options",
   "082c6baa31baf1c7": "Remove custom model",
   "6dd647ab5f06aad0": "Launch arguments",
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
   "1133859d617c8eea": "CLAUDE_CONFIG_DIR path",
   "edc61db5a86061b3": "Auto-compact after",
   "7fd508716da071e1": "Compact idle threads",
@@ -21145,6 +21119,7 @@
   "712489f7d888b1d7": "Capture sound",
   "6cd876a197a18762": "Capture flash",
   "5984818f07f6decd": "Capture animations",
+  "9e43704bbe0cbc72": "droid factory",
   "7d8c4fc69eb08bd8": "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "c7d523a8080278d1": "Usage providers",
   "5adabd515ad931c3": "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",

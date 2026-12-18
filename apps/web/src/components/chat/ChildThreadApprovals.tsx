@@ -51,7 +51,11 @@ function ChildApproval({ entry }: { entry: ChildThreadApproval }) {
           <T>Provider process is gone. Interrupt or restart the child thread to respond.</T>
         </p>
       ) : null}
-      {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
+      {approval.reason ? (
+        <p className="mt-2 whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+          {approval.reason}
+        </p>
+      ) : null}
       {approval.escalation ? (
         <div className="mt-2">
           <ApprovalEscalationNote escalation={approval.escalation} />

@@ -111,6 +111,139 @@ function shown(
   };
 }
 
+const droid = ProviderDriverKind.make("droid");
+const droidId = ProviderInstanceId.make("droid");
+const opusHub = "custom:claude-opus-5-5-hub";
+
+function droidInstance(
+  usageLimits: ServerProviderUsageLimits,
+  models: readonly object[],
+): ServerProvider {
+  return {
+    instanceId: droidId,
+    driver: droid,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt,
+    models: models as ServerProvider["models"],
+    slashCommands: [],
+    skills: [],
+    usageLimits,
+  };
+}
+
+function droidModel(slug: string, endpoint?: string, routeModelId?: string): object {
+  return {
+    slug,
+    name: slug,
+    isCustom: true,
+    byok: true,
+    capabilities: null,
+    endpoint,
+    routeModelId,
+  };
+}
+
+function droidServedModel(slug: string): object {
+  return { slug, name: slug, isCustom: false, capabilities: null };
+}
+
+function resolveDroid(
+  model: string,
+  models: readonly object[],
+  own: ServerProviderUsageLimits,
+  sources: readonly UsageLimitSourceSnapshot[],
+) {
+  return resolveThreadDetailsLimits(droidId, model, [droidInstance(own, models)], sources, now);
+}
+
+function poolRows(resolved: ReturnType<typeof resolveThreadDetailsLimits>) {
+  return resolved?.kind === "pool"
+    ? resolved.windows.map((window) => ({
+        label: window.label,
+        left: window.remainingPercent,
+        accounts: window.members.length,
+        paced: window.pace !== null,
+      }))
+    : resolved;
+}
+
+describe("Droid models follow the hub their endpoint names", () => {
+  it("pools the hub's accounts, never Factory limits, for a model with a hub endpoint", () => {
+    const sources = [
+      hub("Hub", [{ id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) }]),
+    ];
+    const models = [droidModel(opusHub, "http://127.0.0.1:8317", "claude-opus-5-5")];
+    expect(poolRows(resolveDroid(opusHub, models, limitsAt(50), sources))).toEqual([
+      { label: "Session", left: 90, accounts: 1, paced: true },
+    ]);
+  });
+
+  it("pools only the hub accounts that serve the model", () => {
+    const sources = [
+      hub("Hub", [
+        { id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) },
+        { id: "b.json", models: ["claude-haiku-5-5"], limits: limitsAt(80) },
+      ]),
+    ];
+    const models = [droidModel(opusHub, "http://127.0.0.1:8317", "claude-opus-5-5")];
+    expect(poolRows(resolveDroid(opusHub, models, limitsAt(50), sources))).toEqual([
+      { label: "Session", left: 90, accounts: 1, paced: true },
+    ]);
+  });
+
+  it("shows no bar for a model whose endpoint no hub serves", () => {
+    const sources = [
+      hub("Hub", [{ id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) }]),
+    ];
+    const models = [droidModel(opusHub, "http://127.0.0.1:8347", "claude-opus-5-5")];
+    expect(resolveDroid(opusHub, models, limitsAt(50), sources)).toBeNull();
+  });
+
+  it("keeps Factory limits for a model Droid serves itself", () => {
+    const sources = [
+      hub("Hub", [{ id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) }]),
+    ];
+    const models = [droidServedModel("claude-opus-5-5")];
+    expect(resolveDroid("claude-opus-5-5", models, limitsAt(50), sources)).toMatchObject({
+      kind: "instance",
+      limits: { windows: [{ usedPercent: 50 }] },
+    });
+  });
+
+  it("shows no bar for a custom model with no resolvable route, whatever Factory reports", () => {
+    const sources = [
+      hub("Hub", [{ id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) }]),
+    ];
+    const unrouted = [droidModel("custom:unrouted")];
+    expect(resolveDroid("custom:unrouted", unrouted, limitsAt(50), sources)).toBeNull();
+    expect(resolveDroid("custom:unrouted", unrouted, limitsAt(50), [])).toBeNull();
+  });
+
+  it("reports a hub that cannot be read as unavailable, not as Factory limits", () => {
+    const sources = [{ ...hub("Hub", []), error: "hub unreachable" }];
+    const models = [droidModel(opusHub, "http://127.0.0.1:8317", "claude-opus-5-5")];
+    expect(resolveDroid(opusHub, models, limitsAt(50), sources)).toMatchObject({
+      kind: "instance",
+      limits: { windows: [], unavailable: { reason: "probeFailed" } },
+    });
+  });
+
+  it("reports a hub with no account for the model as unavailable, not as Factory limits", () => {
+    const sources = [
+      hub("Hub", [{ id: "h.json", models: ["claude-haiku-5-5"], limits: limitsAt(10) }]),
+    ];
+    const models = [droidModel(opusHub, "http://127.0.0.1:8317", "claude-opus-5-5")];
+    expect(resolveDroid(opusHub, models, limitsAt(50), sources)).toMatchObject({
+      kind: "instance",
+      limits: { windows: [], unavailable: { reason: "probeFailed" } },
+    });
+  });
+});
+
 describe("resolveThreadDetailsLimits", () => {
   it("pools only the accounts the hub routes the model to, even of another driver", () => {
     const sources = [
