@@ -1,11 +1,13 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
+  resolveTextGenerationSelectionEnabled,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
@@ -74,7 +76,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
-  const generate = Effect.fn("TextGeneration.generate")(function* <A>(
+  const generateWith = Effect.fn("TextGeneration.generateWith")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
     projectId: ProjectId | null | undefined,
@@ -82,6 +84,7 @@ export const make = Effect.gen(function* () {
       service: ProviderTextGeneration,
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
+    pickFallbackAutomatically: boolean,
   ) {
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
@@ -115,7 +118,19 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+    const exhausted = exhaustedUsageWindow(selected, now, selection.model);
+    // A review guide still looks for an agent that can read the checkout.
+    if ((unusable || exhausted) && !pickFallbackAutomatically && !cannotInvestigate) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: selectedDisabled
+          ? `${selection.instanceId} is disabled.`
+          : exhausted
+            ? `${selection.instanceId} is out of usage.`
+            : `${selection.instanceId} can't generate text with ${selection.model} right now.`,
+      });
+    }
+    if (unusable || exhausted) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(
           (cause) =>
@@ -170,6 +185,53 @@ export const make = Effect.gen(function* () {
       selection.instanceId,
       resolveInstance(registry, operation, selection.instanceId).pipe(
         Effect.flatMap((service) => invoke(service, selection)),
+      ),
+    );
+  });
+  const generate = Effect.fn("TextGeneration.generate")(function* <A>(
+    operation: TextGenerationOp,
+    selection: ModelSelection,
+    projectId: ProjectId | null | undefined,
+    invoke: (
+      service: ProviderTextGeneration,
+      modelSelection: ModelSelection,
+    ) => Effect.Effect<A, TextGenerationError>,
+  ) {
+    const fallback = yield* serverSettings.getSettings.pipe(
+      Effect.map((settings) => {
+        const candidate = settings.textGenerationFallbackModelSelection;
+        return candidate !== null &&
+          (candidate.instanceId !== selection.instanceId || candidate.model !== selection.model) &&
+          resolveTextGenerationSelectionEnabled(settings, projectId ?? null, candidate.instanceId)
+          ? candidate
+          : null;
+      }),
+      Effect.orElseSucceed(() => null),
+    );
+    if (fallback === null) {
+      return yield* generateWith(operation, selection, projectId, invoke, true);
+    }
+    return yield* generateWith(operation, selection, projectId, invoke, false).pipe(
+      Effect.catchIf(
+        // The model answered, so another model would not fix a reply that fails to decode.
+        (primaryError) => !Predicate.isTagged(primaryError.cause, "SchemaError"),
+        (primaryError) =>
+          Effect.logWarning("Text generation failed; trying the fallback model once.", {
+            operation,
+            primary: `${selection.instanceId}/${selection.model}`,
+            fallback: `${fallback.instanceId}/${fallback.model}`,
+            detail: primaryError.detail,
+          }).pipe(
+            Effect.andThen(generateWith(operation, fallback, projectId, invoke, true)),
+            Effect.mapError(
+              (fallbackError) =>
+                new TextGenerationError({
+                  operation,
+                  detail: `${primaryError.detail} The fallback model also failed: ${fallbackError.detail}`,
+                  cause: fallbackError,
+                }),
+            ),
+          ),
       ),
     );
   });
