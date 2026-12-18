@@ -51,7 +51,7 @@ export function AssistantSelectionToolbar({
   isWorking: boolean;
   threadRef: ScopedThreadRef;
   /** Where the touch chip mounts: the floating dock ChatView keeps above the composer. */
-  anchor: HTMLElement | null;
+  anchor?: HTMLElement | null;
   onCite?: (citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean;
   getShortcutContext?: ((target?: EventTarget | null) => ShortcutMatchContext) | undefined;
   /** Starts a side chat whose unsent draft cites the selection; false keeps the selection. */
@@ -287,7 +287,7 @@ export function AssistantSelectionToolbar({
   };
   if (!onCite && !onAskInSideChat && !readable) return null;
   if (selection.placement === null) {
-    if (anchor === null) return null;
+    if (!anchor) return null;
     return createPortal(
       <CiteButton
         ref={chipRef}
