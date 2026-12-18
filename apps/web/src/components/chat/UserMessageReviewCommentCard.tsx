@@ -1,5 +1,5 @@
 import { use } from "react";
-import { useMessages } from "gt-react";
+import { T, useMessages } from "gt-react";
 import { FileDiff } from "@pierre/diffs/react";
 import {
   isUserAuthoredReviewComment,
@@ -20,9 +20,13 @@ import { reviewCommentRangeText, reviewCommentSectionText } from "~/lib/composer
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import {
   buildReviewCommentRenderablePatch,
+  fileReviewCommentLocation,
   formatReviewCommentFence,
   type ReviewCommentContext,
 } from "../../reviewCommentContext";
+import { useRightPanelStore } from "~/rightPanelStore";
+import { Button } from "../ui/button";
+import { PopoverClose } from "../ui/popover";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 const USER_MESSAGE_MARKDOWN: MarkdownExtensions = { userMessage: true, leadingWhitespace: true };
@@ -39,17 +43,31 @@ export default function UserMessageReviewCommentCard({
   const patch = buildReviewCommentRenderablePatch(comment);
   const renderablePatch = getRenderablePatch(patch, `review-comment:${comment.id}`, undefined, m);
   const sectionTitle = resolveReviewCommentSectionTitle(comment);
+  const { threadRef } = ctx;
+  const location = threadRef ? fileReviewCommentLocation(comment) : null;
 
   return (
     <div className="space-y-2 rounded-lg border border-border/70 bg-background/70 p-3">
-      <div className="space-y-1">
-        <div className="text-xs font-medium text-foreground">
-          {formatWorkspaceRelativePath(comment.filePath, ctx.workspaceRoot)}
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="text-xs font-medium text-foreground">
+            {formatWorkspaceRelativePath(comment.filePath, ctx.workspaceRoot)}
+          </div>
+          <div className="text-2xs text-muted-foreground">
+            {reviewCommentSectionText(sectionTitle, m)} ·{" "}
+            {reviewCommentRangeText(comment.rangeLabel, m)}
+          </div>
         </div>
-        <div className="text-2xs text-muted-foreground">
-          {reviewCommentSectionText(sectionTitle, m)} ·{" "}
-          {reviewCommentRangeText(comment.rangeLabel, m)}
-        </div>
+        {threadRef && location ? (
+          <PopoverClose
+            render={<Button variant="outline" size="xs" className="shrink-0" />}
+            onClick={() =>
+              useRightPanelStore.getState().openFile(threadRef, location.path, location.line)
+            }
+          >
+            <T>Open file</T>
+          </PopoverClose>
+        ) : null}
       </div>
       {comment.text.length > 0 && (
         <div className="wrap-break-word text-sm">
