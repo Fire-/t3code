@@ -11858,6 +11858,30 @@
   "6742616f8bdf1698": ["Bifurcación de ", ["title"]],
   "fdf333d770d205eb": "No se pudo bifurcar esta respuesta.",
   "9c6f5ea8d239c0b5": "Se creó la bifurcación, pero los datos de su hilo no llegaron a este cliente. Vuelve a conectar y prueba a abrirla desde la barra lateral.",
+  "20e2ef8d673ebd69": [["error"], " Edita tu mensaje para volver a intentarlo."],
+  "46dcf9e8205f9d0d": "El proveedor rechazó el mensaje.",
+  "a109938285ba810c": [["error"], " No se pudo devolver al editor: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Tu mensaje volvió al editor.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tu mensaje y ", ["count"], " mensaje en cola volvieron al editor."],
+        "other": ["Tu mensaje y ", ["count"], " mensajes en cola volvieron al editor."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje en cola no se pudo quitar y sigue en cola."],
+        "other": [["count"], " mensajes en cola no se pudieron quitar y siguen en cola."]
+      }
+    ]
+  ],
   "073385b60f0e5c2c": "Los límites de uso no están disponibles para este proveedor",
   "4640f697bfdc6447": "aprobaciones",
   "cba84391fe8c5d31": "solicitudes de respuesta",
@@ -13607,6 +13631,7 @@
   "fd70fd2901ce4695": "Adjuntar al chat",
   "f5c8b08a9b00899b": "No se puede copiar la ruta de la captura de pantalla",
   "a46a40ee11ab130e": "No se puede copiar la ruta de la grabación",
+  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
   "409b7b3fddc75973": "No se puede detener la grabación",
   "cb25da6e6a0ee47f": "No se puede iniciar la grabación",
   "51c6114e19228270": "No se puede capturar la pantalla",

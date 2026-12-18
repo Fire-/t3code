@@ -537,7 +537,7 @@ describe("waitForRevertedMessage", () => {
     });
 
     const prompt = `${draftPrompt}\n\n${sentPrompt}`;
-    expect(result).toEqual({ error: null, prompt });
+    expect(result).toEqual({ error: null, prompt, restoredFollowing: 0 });
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)).toMatchObject({
       prompt,
       threadContexts: [drafted, mentioned],
@@ -547,6 +547,127 @@ describe("waitForRevertedMessage", () => {
     });
   });
 
+  function rolledBackTo(
+    state: ReturnType<typeof projectionAtom>["state"],
+    projection: ReturnType<typeof projectionAtom>["projection"],
+  ) {
+    appAtomRegistry.set(state, {
+      data: Option.some({
+        ...projection,
+        providerThreads: projection.providerThreads.map((providerThread) => ({
+          ...providerThread,
+          lastRunOrdinal: 1,
+        })),
+        runs: projection.runs.map((run) =>
+          run.ordinal > 1 ? { ...run, status: "rolled_back" as const } : run,
+        ),
+      }),
+    });
+  }
+
+  const userMessage = (id: string, text: string) => ({
+    id: MessageId.make(id),
+    role: "user" as const,
+    runId: null,
+    streaming: false,
+    createdAt: "2026-03-29T00:00:10.000Z",
+    updatedAt: "2026-03-29T00:00:10.000Z",
+    text,
+  });
+
+  it("prepends the failed message and the queued messages taken off the queue, in order, before the draft", async () => {
+    const { state, projection } = projectionAtom();
+    vi.spyOn(session, "readPreparedConnection").mockReturnValue({
+      httpBaseUrl: "http://localhost",
+    } as never);
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+    useComposerDraftStore.getState().setPrompt(threadRef, "started typing");
+    const steps: string[] = [];
+
+    const result = await rewindToMessage({
+      message: userMessage("message-2", "failed one"),
+      followingMessages: [
+        userMessage("queued-1", "queued one"),
+        userMessage("queued-2", "queued two"),
+        userMessage("queued-3", "still queued"),
+      ],
+      afterRevert: async () => {
+        steps.push("cancel queued");
+        return new Set([MessageId.make("queued-1"), MessageId.make("queued-2")]);
+      },
+      placement: "prepend",
+      environmentId: threadRef.environmentId,
+      routeThreadRef: threadRef,
+      threadId: threadRef.threadId,
+      turnCount: 1,
+      restoreFiles: false,
+      checkpoint: undefined,
+      draftTarget: threadRef,
+      composerHasPendingAttachments: false,
+      createAssetUrl: async () => {
+        throw new Error("No attachment expected");
+      },
+      revertThreadCheckpoint: async () => {
+        steps.push("revert");
+        rolledBackTo(state, projection);
+        return AsyncResult.success(undefined);
+      },
+    });
+
+    const prompt = "failed one\n\nqueued one\n\nqueued two\n\nstarted typing";
+    expect(steps).toEqual(["revert", "cancel queued"]);
+    expect(result).toEqual({ error: null, prompt, restoredFollowing: 2 });
+    expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt).toBe(prompt);
+  });
+
+  it("leaves the draft and the queue alone when the rewind fails", async () => {
+    const { state, projection } = projectionAtom();
+    vi.spyOn(session, "readPreparedConnection").mockReturnValue({
+      httpBaseUrl: "http://localhost",
+    } as never);
+    useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
+    useComposerDraftStore.getState().setPrompt(threadRef, "started typing");
+    const afterRevert = vi.fn(async () => new Set<MessageId>());
+
+    const result = await rewindToMessage({
+      message: userMessage("message-2", "failed one"),
+      followingMessages: [userMessage("queued-1", "queued one")],
+      afterRevert,
+      placement: "prepend",
+      environmentId: threadRef.environmentId,
+      routeThreadRef: threadRef,
+      threadId: threadRef.threadId,
+      turnCount: 1,
+      restoreFiles: false,
+      checkpoint: undefined,
+      draftTarget: threadRef,
+      composerHasPendingAttachments: false,
+      createAssetUrl: async () => {
+        throw new Error("No attachment expected");
+      },
+      revertThreadCheckpoint: async ({ input }) => {
+        appAtomRegistry.set(state, {
+          data: Option.some({
+            ...projection,
+            thread: {
+              ...projection.thread,
+              rollbackFailure: {
+                requestId: input.commandId,
+                message: "The provider could not roll back.",
+              },
+            },
+          }),
+        });
+        return AsyncResult.success(undefined);
+      },
+    });
+
+    expect(result).toEqual({ error: "The provider could not roll back." });
+    expect(afterRevert).not.toHaveBeenCalled();
+    expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.prompt).toBe(
+      "started typing",
+    );
+  });
   it("rejects with the projected reason when the rollback fails for good", async () => {
     const { state, projection } = projectionAtom();
     const waiting = waitForRevertedMessage(threadRef, 1, requestId, async () => {});

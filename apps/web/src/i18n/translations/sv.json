@@ -11814,6 +11814,42 @@
   "6742616f8bdf1698": ["Fork av ", ["title"]],
   "fdf333d770d205eb": "Det gick inte att forka det här svaret.",
   "9c6f5ea8d239c0b5": "Forken skapades, men dess tråddata nådde inte den här klienten. Återanslut och försök öppna den från sidofältet.",
+  "20e2ef8d673ebd69": [["error"], " Redigera ditt meddelande för att försöka igen."],
+  "46dcf9e8205f9d0d": "Leverantören avvisade meddelandet.",
+  "a109938285ba810c": [
+    ["error"],
+    " Det kunde inte läggas tillbaka i redigeraren: ",
+    ["rewindError"]
+  ],
+  "e657a72b45ba35ea": "Ditt meddelande lades tillbaka i redigeraren.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Ditt meddelande och ",
+          ["count"],
+          " köat meddelande lades tillbaka i redigeraren."
+        ],
+        "other": [
+          "Ditt meddelande och ",
+          ["count"],
+          " köade meddelanden lades tillbaka i redigeraren."
+        ]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " köat meddelande kunde inte tas bort och ligger kvar i kön."],
+        "other": [["count"], " köade meddelanden kunde inte tas bort och ligger kvar i kön."]
+      }
+    ]
+  ],
   "073385b60f0e5c2c": "Användningsgränser är inte tillgängliga för den här leverantören",
   "4640f697bfdc6447": "godkännanden",
   "cba84391fe8c5d31": "inmatningsbegäranden",
@@ -13551,6 +13587,7 @@
   "fd70fd2901ce4695": "Bifoga i chatten",
   "f5c8b08a9b00899b": "Det gick inte att kopiera skärmbildens sökväg",
   "a46a40ee11ab130e": "Det gick inte att kopiera inspelningens sökväg",
+  "b0f0eb1ac68d5dc8": "Urklipps-API:t är inte tillgängligt.",
   "409b7b3fddc75973": "Det gick inte att stoppa inspelningen",
   "cb25da6e6a0ee47f": "Det gick inte att starta inspelningen",
   "51c6114e19228270": "Det gick inte att ta en skärmbild",

@@ -11987,6 +11987,48 @@
   "6742616f8bdf1698": ["Fork von ", ["title"]],
   "fdf333d770d205eb": "Diese Antwort konnte nicht geforkt werden.",
   "9c6f5ea8d239c0b5": "Der Fork wurde erstellt, aber seine Thread-Daten haben diesen Client nicht erreicht. Verbinde dich neu und versuche, ihn über die Seitenleiste zu öffnen.",
+  "20e2ef8d673ebd69": [["error"], " Bearbeite deine Nachricht, um es erneut zu versuchen."],
+  "46dcf9e8205f9d0d": "Der Anbieter hat die Nachricht abgelehnt.",
+  "a109938285ba810c": [
+    ["error"],
+    " Sie konnte nicht in den Editor zurückgelegt werden: ",
+    ["rewindError"]
+  ],
+  "e657a72b45ba35ea": "Deine Nachricht ist zurück im Editor.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Deine Nachricht und ",
+          ["count"],
+          " Nachricht aus der Warteschlange sind zurück im Editor."
+        ],
+        "other": [
+          "Deine Nachricht und ",
+          ["count"],
+          " Nachrichten aus der Warteschlange sind zurück im Editor."
+        ]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " Nachricht konnte nicht entfernt werden und bleibt in der Warteschlange."
+        ],
+        "other": [
+          ["count"],
+          " Nachrichten konnten nicht entfernt werden und bleiben in der Warteschlange."
+        ]
+      }
+    ]
+  ],
   "073385b60f0e5c2c": "Nutzungslimits sind für diesen Anbieter nicht verfügbar",
   "4640f697bfdc6447": "Genehmigungen",
   "cba84391fe8c5d31": "Eingabeanfragen",
@@ -13746,6 +13788,7 @@
   "fd70fd2901ce4695": "An Chat anhängen",
   "f5c8b08a9b00899b": "Screenshot-Pfad kann nicht kopiert werden",
   "a46a40ee11ab130e": "Aufnahmepfad kann nicht kopiert werden",
+  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "409b7b3fddc75973": "Aufnahme kann nicht gestoppt werden",
   "cb25da6e6a0ee47f": "Aufnahme kann nicht gestartet werden",
   "51c6114e19228270": "Screenshot kann nicht erstellt werden",

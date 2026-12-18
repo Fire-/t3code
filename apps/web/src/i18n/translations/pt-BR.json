@@ -11898,6 +11898,30 @@
   "6742616f8bdf1698": ["Fork de ", ["title"]],
   "fdf333d770d205eb": "Falha ao criar um fork desta resposta.",
   "9c6f5ea8d239c0b5": "O fork foi criado, mas os dados da thread não chegaram a este cliente. Reconecte e tente abri-la pela barra lateral.",
+  "20e2ef8d673ebd69": [["error"], " Edite sua mensagem para tentar novamente."],
+  "46dcf9e8205f9d0d": "O provedor rejeitou a mensagem.",
+  "a109938285ba810c": [["error"], " Não foi possível devolvê-la ao editor: ", ["rewindError"]],
+  "e657a72b45ba35ea": "Sua mensagem voltou para o editor.",
+  "1221928e11f9d09b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sua mensagem e ", ["count"], " mensagem na fila voltaram para o editor."],
+        "other": ["Sua mensagem e ", ["count"], " mensagens na fila voltaram para o editor."]
+      }
+    ]
+  ],
+  "4932ed91d936a317": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensagem na fila não pôde ser removida e continua na fila."],
+        "other": [["count"], " mensagens na fila não puderam ser removidas e continuam na fila."]
+      }
+    ]
+  ],
   "073385b60f0e5c2c": "Os limites de uso não estão disponíveis para este provedor",
   "4640f697bfdc6447": "aprovações",
   "cba84391fe8c5d31": "pedidos de resposta",
@@ -13649,6 +13673,7 @@
   "fd70fd2901ce4695": "Anexar ao chat",
   "f5c8b08a9b00899b": "Não foi possível copiar o caminho da captura de tela",
   "a46a40ee11ab130e": "Não foi possível copiar o caminho da gravação",
+  "b0f0eb1ac68d5dc8": "API da área de transferência indisponível.",
   "409b7b3fddc75973": "Não foi possível parar a gravação",
   "cb25da6e6a0ee47f": "Não foi possível iniciar a gravação",
   "51c6114e19228270": "Não foi possível fazer a captura de tela",
