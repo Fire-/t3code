@@ -21170,6 +21170,8 @@
   "7fe127faedc0decb": "Utilisé par tous ceux qui dictent dans cet environnement.",
   "f7f02a74c7e47854": "dictionnaire du projet",
   "d2ab60edcbe5bf62": "dictionnaire partagé",
+  "e6e21aa4f4962202": "Keep recordings",
+  "6208330c5b6e447a": "Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.",
   "a723a1d6aaf921e4": "Modèle de nettoyage non enregistré",
   "cd9b1c1e88f7f0e7": "Modèle de nettoyage",
   "d3b8e536205dde84": "Modèle pour le nettoyage des transcriptions, par exemple un modèle moins cher ou plus rapide. Désactivé, le modèle de génération de texte configuré pour cet environnement est utilisé.",
@@ -21530,6 +21532,7 @@
   "81770023a27be38a": "parole voix transcription vocabulaire noms glossaire alias",
   "85ee6e84044167f7": "parole voix transcription vocabulaire dictionnaire partagé équipe environnement glossaire",
   "a50d607b7b8b5313": "parole voix nettoyage de transcription fournisseur modèle post-traitement",
+  "b88464a8e94c0ba0": "speech voice dictation save audio wav transcript archive test eval debug",
   "6a8e01b8ad05ad37": "parole voix nettoyage pardon oublie ça corriger erreur",
   "dcbb63960222cddf": "voix parole vad silero pauses bruit",
   "69b0b58c2f98cecc": "voix parole transcription hésitation euh heu nettoyage",
@@ -23987,8 +23990,21 @@
   "a0a40e4f3b7652dd": ["Entrées du ", ["label"]],
   "6bfbb7478e35f0f6": "dictionnaire",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Impossible d'insérer les instructions de la compétence. Choisissez un fichier de compétence local complet et lisible.",
   "c626556267b04869": "La dictée n’a pas été envoyée. Sécurisez ou retirez les clés du brouillon d’origine, puis renvoyez-le.",
@@ -24012,11 +24028,21 @@
     " dans les réglages de Gestion de versions."
   ],
   "a21254b9f28477f8": ["Compte ", ["label"], " pour ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Par défaut (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Par défaut (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Par défaut",
   "9074ac3bf0bf490a": [
     "Cet identifiant n’est plus connecté, ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " utilise donc le compte par défaut."
   ],
   "4e1b110c75783939": "Supprimer le remplacement",

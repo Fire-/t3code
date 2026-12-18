@@ -20947,6 +20947,8 @@
   "7fe127faedc0decb": "Används av alla som dikterar i den här miljön.",
   "f7f02a74c7e47854": "projektordlistan",
   "d2ab60edcbe5bf62": "den gemensamma ordlistan",
+  "e6e21aa4f4962202": "Keep recordings",
+  "6208330c5b6e447a": "Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.",
   "a723a1d6aaf921e4": "Rensningsmodellen sparades inte",
   "cd9b1c1e88f7f0e7": "Rensningsmodell",
   "d3b8e536205dde84": "Modell för rensning av transkriptioner, till exempel en billigare eller snabbare. När den är inaktiverad används modellen för textgenerering som konfigurerats för miljön.",
@@ -21300,6 +21302,7 @@
   "81770023a27be38a": "tal röst transkribering ordförråd namn ordlista alias",
   "85ee6e84044167f7": "tal röst transkribering ordförråd delad ordbok team miljö ordlista",
   "a50d607b7b8b5313": "tal röst transkription rensning leverantör modell efterbearbetning",
+  "b88464a8e94c0ba0": "speech voice dictation save audio wav transcript archive test eval debug",
   "6a8e01b8ad05ad37": "tal röst rensning förlåt stryk det rätta misstag",
   "dcbb63960222cddf": "röst tal vad silero pauser brus",
   "69b0b58c2f98cecc": "röst tal transkribering tvekan öh eh rensning",
@@ -23712,8 +23715,21 @@
   "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
   "6bfbb7478e35f0f6": "ordlistan",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
   "c626556267b04869": "Dikteringen skickades inte. Spara nycklarna säkert eller ta bort dem från det ursprungliga utkastet och skicka igen.",
@@ -23737,11 +23753,21 @@
     " i inställningarna för versionshantering."
   ],
   "a21254b9f28477f8": [["label"], "-konto för ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Den här inloggningen är inte längre inloggad, så ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " använder standardkontot."
   ],
   "4e1b110c75783939": "Ta bort åsidosättning",

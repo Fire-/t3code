@@ -386,6 +386,83 @@ it.effect.each(FALLBACK_SCENARIOS)("text generation fallback model: %s", (scenar
     }
   }),
 );
+
+it.effect("names the model that cleaned up a transcript after the selected one could not run", () =>
+  Effect.gen(function* () {
+    const primary = ProviderInstanceId.make("codex");
+    const fallback = ProviderInstanceId.make("claude_work");
+    const threadDefault = { instanceId: fallback, model: "fallback-model" };
+    const calls: ModelSelection[] = [];
+    const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
+      const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
+      const snapshot: ServerProvider = {
+        instanceId,
+        driver,
+        enabled: instanceId !== primary,
+        installed: true,
+        status: instanceId === primary ? "disabled" : "ready",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      };
+      return {
+        instanceId,
+        driverKind: driver,
+        continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+        displayName: undefined,
+        enabled: true,
+        snapshot: makeStaticSnapshot(snapshot),
+        orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+        textGeneration: makeRecordingTextGeneration(
+          calls,
+          JSON.stringify({ transcription: "Hello there." }),
+        ),
+      };
+    });
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry(instances),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(
+          Layer.provideMerge(
+            ServerSettings.layerTest({
+              providerInstances: {
+                [fallback]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  config: { customModels: [threadDefault.model] },
+                },
+              },
+              defaultModelSelection: threadDefault,
+            }),
+          ),
+        ),
+      ),
+    );
+    const generated = yield* service.generateTranscriptionPostProcessing({
+      cwd: "/tmp",
+      prompt: "um hello there",
+      modelSelection: { instanceId: primary, model: "chat-model" },
+    });
+    expect(calls).toEqual([threadDefault]);
+    expect(generated).toEqual({ transcription: "Hello there.", modelSelection: threadDefault });
+  }),
+);
+
 it.effect.each(["openrouter", "opencode"] as const)(
   "a review guide aimed at %s falls back to an agent that can read the checkout",
   (writer) =>

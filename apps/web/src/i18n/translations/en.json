@@ -20803,6 +20803,8 @@
   "7fe127faedc0decb": "Used by everyone who dictates on this environment.",
   "f7f02a74c7e47854": "project dictionary",
   "d2ab60edcbe5bf62": "shared dictionary",
+  "e6e21aa4f4962202": "Keep recordings",
+  "6208330c5b6e447a": "Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.",
   "a723a1d6aaf921e4": "Cleanup model not saved",
   "cd9b1c1e88f7f0e7": "Cleanup model",
   "d3b8e536205dde84": "Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.",
@@ -21150,6 +21152,7 @@
   "81770023a27be38a": "speech voice transcription vocabulary names glossary alias",
   "85ee6e84044167f7": "speech voice transcription vocabulary shared dictionary team environment glossary",
   "a50d607b7b8b5313": "speech voice transcript cleanup provider model post-processing",
+  "b88464a8e94c0ba0": "speech voice dictation save audio wav transcript archive test eval debug",
   "6a8e01b8ad05ad37": "speech voice cleanup sorry scratch that fix mistake",
   "dcbb63960222cddf": "voice speech vad silero pauses noise",
   "69b0b58c2f98cecc": "voice speech transcription hesitation um uh cleanup",
@@ -23571,8 +23574,23 @@
   "a0a40e4f3b7652dd": [["label"], " entries"],
   "6bfbb7478e35f0f6": "dictionary",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " ",
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Couldn't insert skill instructions. Choose a complete, readable local skill file.",
   "c626556267b04869": "Dictation wasn’t sent. Secure or remove the keys in the original draft, then send again.",
@@ -23596,11 +23614,21 @@
     " owner in Source control settings."
   ],
   "a21254b9f28477f8": [["label"], " account for ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Default (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Default (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Default",
   "9074ac3bf0bf490a": [
     "This login is no longer signed in, so ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " uses the default account."
   ],
   "4e1b110c75783939": "Clear override",

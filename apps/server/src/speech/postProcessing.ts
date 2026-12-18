@@ -7,6 +7,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -17,6 +18,7 @@ import {
   repeatsDraftText,
 } from "../textGeneration/TranscriptionPostProcessing.ts";
 import { applySpeechAliases } from "./customWords.ts";
+import * as SpeechRecordings from "./SpeechRecordings.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
 
 export class SpeechPostProcessing extends Context.Service<
@@ -55,6 +57,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const recordings = yield* Effect.serviceOption(SpeechRecordings.SpeechRecordings);
   return SpeechPostProcessing.of({
     process: Effect.fn("SpeechPostProcessing.process")(
       function* (input) {
@@ -67,6 +70,7 @@ const make = Effect.gen(function* () {
           DEFAULT_SPEECH_POST_PROCESSING_PROMPT;
         // Providers run in a working directory; cleanup must not read a checkout.
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
+        const modelSelection = resolveSpeechPostProcessingModelSelection(settings, providers);
         const generated = yield* textGeneration.generateTranscriptionPostProcessing({
           cwd,
           prompt: buildTranscriptionPostProcessingPrompt(
@@ -75,8 +79,21 @@ const make = Effect.gen(function* () {
             input.draft,
             input.options.speechCorrectionWord,
           ),
-          modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
+          modelSelection,
         });
+        if (Option.isSome(recordings)) {
+          const cleanedBy = generated.modelSelection ?? modelSelection;
+          yield* recordings.value
+            .keepCleanup({
+              transcript: input.transcript,
+              draft: input.draft?.text ?? null,
+              output: generated.transcription,
+              instructions:
+                instructions === DEFAULT_SPEECH_POST_PROCESSING_PROMPT ? "default" : "custom",
+              model: `${cleanedBy.instanceId}/${cleanedBy.model}`,
+            })
+            .pipe(Effect.forkDetach);
+        }
         return yield* acceptCleanedTranscript(generated.transcription, input);
       },
       Effect.scoped,
