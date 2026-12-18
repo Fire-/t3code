@@ -86,6 +86,7 @@ vi.mock("../state/session", () => ({
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
+  getUploadedOriginals,
   readAttachmentUpload,
   refreshExpiredAttachmentUploads,
   releaseAttachmentUpload,
@@ -334,6 +335,65 @@ describe("attachmentUploadQueue", () => {
       },
       expect.anything(),
     );
+  });
+
+  it("uploads a shrunk image's original beside it and releases both together", async () => {
+    const original = new File([new Uint8Array(9)], "tall.webp", { type: "image/webp" });
+    const image = { ...makeImage("tall"), original };
+    startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const settled = awaitAttachmentUploads([image.id]);
+    TestXmlHttpRequest.requests[0]!.complete();
+    await vi.waitFor(() => expect(TestXmlHttpRequest.requests).toHaveLength(2));
+    expect(readAttachmentUpload(image.id)).toMatchObject({ status: "uploading" });
+    expect(TestXmlHttpRequest.requests[1]!.headers.get("Content-Type")).toBe("image/webp");
+    TestXmlHttpRequest.requests[1]!.complete();
+    await settled;
+
+    expect(
+      getUploadedOriginals({ environmentId: firstEnvironment, images: [image], room: 100 }),
+    ).toEqual([
+      {
+        type: "file",
+        id: "pending-environment-1-tall.webp",
+        name: "tall.webp",
+        mimeType: "image/webp",
+        sizeBytes: 9,
+        originalOf: "pending-environment-1-tall.png",
+      },
+    ]);
+    expect(
+      getUploadedOriginals({ environmentId: firstEnvironment, images: [image], room: 0 }),
+    ).toEqual([]);
+
+    releaseDraftAttachments([image]);
+    const removed = mocks.runAtomCommand.mock.calls
+      .filter(([, command]) => command === mocks.removeUpload)
+      .map(([, , target]) => (target as { input: { attachmentId: string } }).input.attachmentId);
+    expect(removed).toEqual(["pending-environment-1-tall.png", "pending-environment-1-tall.webp"]);
+  });
+
+  it("sends the shrunk image alone when its original does not upload", async () => {
+    const image = {
+      ...makeImage("photo"),
+      original: new File([new Uint8Array(9)], "photo.heic", { type: "image/heic" }),
+    };
+    startAttachmentUpload({ environmentId: firstEnvironment, image });
+    await Promise.resolve();
+    const settled = awaitAttachmentUploads([image.id]);
+    TestXmlHttpRequest.requests[0]!.complete();
+    await vi.waitFor(() => expect(TestXmlHttpRequest.requests).toHaveLength(2));
+    TestXmlHttpRequest.requests[1]!.complete(413);
+    await settled;
+
+    expect(readAttachmentUpload(image.id)).toEqual({
+      status: "ready",
+      environmentId: firstEnvironment,
+      attachmentId: "pending-environment-1-photo.png",
+    });
+    expect(
+      getUploadedOriginals({ environmentId: firstEnvironment, images: [image], room: 100 }),
+    ).toEqual([]);
   });
 
   it("persists a background completion's ids to the draft with no composer mounted", async () => {
