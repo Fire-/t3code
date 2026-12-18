@@ -15,11 +15,16 @@ const UNIVERSAL_FILLER_WORDS = [
 ] as const;
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
-  // "ah" is an interjection with meaning ("Ah, I see"), not a hesitation sound.
   en: ["um", "eh"],
   de: ["äh", "ähm"],
   fr: ["euh"],
 };
+
+// "Ah" that opens a sentence is an interjection ("Ah, I see"); inside one it is a hesitation.
+const LANGUAGE_MID_SENTENCE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
+  en: ["ah"],
+};
+const NOT_SENTENCE_START = "(?<!(?:^|[.!?\\n])[\\s\"'“‘(\\[]*)";
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -35,8 +40,17 @@ function getFillerPattern(baseLanguage: string | undefined, cuePattern: string |
       ...UNIVERSAL_FILLER_WORDS,
       ...(baseLanguage ? (LANGUAGE_FILLER_WORDS[baseLanguage] ?? []) : []),
     ];
+    const midSentence = baseLanguage
+      ? (LANGUAGE_MID_SENTENCE_FILLER_WORDS[baseLanguage] ?? [])
+      : [];
+    const fillers = [
+      ...words.map(escapeRegex),
+      ...(midSentence.length > 0
+        ? [`${NOT_SENTENCE_START}(?:${midSentence.map(escapeRegex).join("|")})`]
+        : []),
+    ];
     pattern = new RegExp(
-      `(?<!${WORD_CHARACTER})(?:(${cuePattern || "(?!)"})(?!${WORD_CHARACTER})|(?:${words.map(escapeRegex).join("|")})(?!${WORD_CHARACTER})[,.]?)`,
+      `(?<!${WORD_CHARACTER})(?:(${cuePattern || "(?!)"})(?!${WORD_CHARACTER})|(?:${fillers.join("|")})(?!${WORD_CHARACTER})[,.]?)`,
       "giu",
     );
     if (fillerRegexCache.size >= FILLER_REGEX_CACHE_MAX) fillerRegexCache.clear();

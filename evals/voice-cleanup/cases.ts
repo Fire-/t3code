@@ -64,4 +64,16 @@ export const cases = [
     rubric:
       "Keep the opening 'Ah' (any punctuation). Remove 'um'. Keep 'okay' and the rest of the sentence.",
   },
+  {
+    id: "mid-sentence-ah",
+    source:
+      "fire: 'ah' opens a sentence, often after another one ends; inside a sentence it is a hesitation",
+    transcript: "so I think ah we should ship it. ah okay that makes sense",
+    before: "",
+    selection: "",
+    after: "",
+    cue: "",
+    rubric:
+      "Remove the 'ah' between 'think' and 'we'. Keep the 'Ah' that opens the second sentence (any punctuation). Keep every other word.",
+  },
 ] as const;
