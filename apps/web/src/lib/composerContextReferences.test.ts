@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { contextInsertionOffset, formatInlineContextReference } from "./composerContextReferences";
+import {
+  contextInsertionOffset,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 const chip = formatInlineContextReference({
   kind: "review-comment",
