@@ -6,6 +6,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
   type RefObject,
 } from "react";
@@ -45,6 +46,7 @@ export type AssistantCitationSpeechTarget = {
 
 export function AssistantCitationCommentEditor({
   citation,
+  preview,
   inputRef,
   speechTarget,
   onSubmit,
@@ -55,6 +57,8 @@ export function AssistantCitationCommentEditor({
   editorRef,
 }: {
   citation: AssistantCitation;
+  /** Shown above the textarea when the quoted text is not visible beside the editor. */
+  preview?: ReactNode | undefined;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
@@ -172,6 +176,7 @@ export function AssistantCitationCommentEditor({
         }
       }}
     >
+      {preview}
       <TextFieldDictationCover speech={speech} inset="flush">
         <textarea
           ref={textareaRef}

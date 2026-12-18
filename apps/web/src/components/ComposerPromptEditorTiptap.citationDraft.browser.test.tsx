@@ -1,4 +1,4 @@
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,
@@ -8,8 +8,13 @@ import { expect, it } from "vite-plus/test";
 
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import "~/index.css";
+import {
+  findAssistantCitationSourceAnchor,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { act, render } from "../../test/render";
+import { AssistantSelectionToolbar } from "./chat/AssistantSelectionToolbar";
 import {
   ComposerPromptEditorTiptap as ComposerPromptEditor,
   type ComposerPromptEditorHandle,
@@ -34,22 +39,28 @@ function Composer({
   disabled = false,
   send = "clears",
   initialPrompt = promptBefore,
+  replyText = "hello world",
+  withSelectionToolbar = false,
 }: {
   question: boolean;
   editorRef: React.RefObject<ComposerPromptEditorHandle | null>;
   disabled?: boolean;
   send?: "clears" | "blocked" | "refusedLater";
   initialPrompt?: string;
+  replyText?: string;
+  withSelectionToolbar?: boolean;
 }) {
   const [prompt, setPrompt] = useState(initialPrompt);
   const [cursor, setCursor] = useState(0);
   const [answer, setAnswer] = useState("");
-  const citeSelection = () => {
-    const citationText = `${serializeAssistantCitation(citation)} `;
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const insertCitation = (
+    cited: AssistantCitation,
+    sourceAnchor: AssistantCitationSourceAnchor,
+  ) => {
+    const citationText = `${serializeAssistantCitation(cited)} `;
     const boundary = prompt.length > 0 && !/\s$/.test(prompt) ? " " : "";
     const nextValue = `${prompt}${boundary}${citationText}`;
-    const sourceAnchor = findAssistantCitationSourceAnchor(document, citation);
-    if (!sourceAnchor) throw new Error("Citation source did not resolve");
     editorRef.current?.requestCitationComment({
       previousValue: prompt,
       value: nextValue,
@@ -59,18 +70,36 @@ function Composer({
     });
     setPrompt(nextValue);
     setCursor(nextValue.length);
+    return true;
+  };
+  const citeSelection = () => {
+    const sourceAnchor = findAssistantCitationSourceAnchor(document, citation);
+    if (!sourceAnchor) throw new Error("Citation source did not resolve");
+    insertCitation(citation, sourceAnchor);
   };
   return (
     <>
-      <div data-assistant-citation-viewport="">
+      <div ref={setViewport} data-assistant-citation-viewport="">
         <p
+          className="whitespace-pre-wrap"
           data-assistant-citation-source={citation.messageId}
           data-assistant-citation-environment={citation.environmentId}
           data-assistant-citation-thread={citation.threadId}
         >
-          hello world
+          {replyText}
         </p>
       </div>
+      {withSelectionToolbar ? (
+        <AssistantSelectionToolbar
+          viewport={viewport}
+          isWorking={false}
+          threadRef={{
+            environmentId: citation.environmentId,
+            threadId: citation.threadId,
+          }}
+          onCite={insertCitation}
+        />
+      ) : null}
       <button type="button" onClick={citeSelection}>
         Cite
       </button>
@@ -201,4 +230,66 @@ it("keeps the citation comment open and draft intact when undoing past the comme
   // Redo in the comment field still restores the undone comment text.
   await userEvent.keyboard("{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}");
   await expect.element(comment).toHaveValue("ab");
+});
+
+it("shows a clamped preview of the cited reply text above the comment textarea", async () => {
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  const longReply = [
+    "Line one of the assistant reply that the user selected.",
+    "Line two adds more context to the quoted passage.",
+    "Line three fills out the third visible preview line.",
+    "Line four should be clamped in the popover preview.",
+    "Line five stays intact in the saved citation itself.",
+  ].join("\n");
+  await using screen = await render(
+    <Composer
+      question={false}
+      editorRef={editorRef}
+      initialPrompt=""
+      replyText={longReply}
+      withSelectionToolbar
+    />,
+  );
+
+  const source = screen.container.querySelector<HTMLElement>("[data-assistant-citation-source]")!;
+  await act(async () => {
+    const range = document.createRange();
+    range.selectNodeContents(source);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+
+  await userEvent.click(page.getByRole("button", { name: "Cite selection in composer" }));
+
+  const comment = page.getByLabelText("Comment on selected text");
+  await expect.element(comment).toHaveFocus();
+
+  const editor = document.querySelector<HTMLElement>('[data-citation-comment-editor="true"]')!;
+  const preview = editor.querySelector<HTMLElement>('[data-citation-comment-preview="true"]')!;
+  const textarea = editor.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Comment on selected text"]',
+  )!;
+  expect(preview).not.toBeNull();
+  await expect.element(page.elementLocator(preview)).toBeVisible();
+  expect(preview.textContent).toBe(longReply);
+  expect(preview.compareDocumentPosition(textarea) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(preview.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    textarea.getBoundingClientRect().top,
+  );
+  expect(getComputedStyle(preview).webkitLineClamp).toBe("3");
+  expect(preview.scrollHeight).toBeGreaterThan(preview.clientHeight);
+
+  await userEvent.keyboard("looks good{Enter}");
+  await expect.element(comment).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("status")).toHaveAttribute(
+    "data-prompt",
+    `${serializeAssistantCitation({
+      ...citation,
+      text: longReply,
+      start: 0,
+      end: longReply.length,
+      comment: "looks good",
+    })} `,
+  );
 });
