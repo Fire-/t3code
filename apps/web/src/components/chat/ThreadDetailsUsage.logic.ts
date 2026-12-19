@@ -10,8 +10,10 @@ import {
   collectLimitPools,
   collectProviderUsageLimits,
   displayLimitWindows,
+  droidUsagePool,
   hubRoutes,
   instanceHubs,
+  isDroidCoreModel,
   isUnroutedCustomModel,
   modelRoute,
   sortUsageWindows,
@@ -54,10 +56,22 @@ export function resolveThreadDetailsLimits(
       ? { ...fallbackOwn, windows: fallbackWindows! }
       : fallbackOwn);
   if (!own) return null;
+  const limits = modelLimits(provider, model, own);
   const hubs = instanceHubs(provider, sources);
-  if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };
+  if (limitsNotice(limits) === null || hubs.length === 0) return { kind: "instance", limits };
   // An instance sent to a hub reads no limits of its own; its hub pools the accounts it spends.
-  return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits: own };
+  return hubPool(provider.driver, model, providers, hubs, now) ?? { kind: "instance", limits };
+}
+
+/** Droid Core windows meter only Droid Core models, so another model's card leaves them out. */
+function modelLimits(
+  provider: ServerProvider,
+  model: string | null,
+  limits: ServerProviderUsageLimits,
+): ServerProviderUsageLimits {
+  if (provider.driver !== "droid" || isDroidCoreModel(provider, model)) return limits;
+  const windows = limits.windows.filter((window) => droidUsagePool(window) !== "core");
+  return windows.length === limits.windows.length ? limits : { ...limits, windows };
 }
 
 export function resolveThreadHttpQuotas(
