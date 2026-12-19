@@ -104,7 +104,6 @@ const FactoryBillingLimits = Schema.Struct({
       core: Schema.optional(FactoryPool),
     }),
   ),
-  overagePreference: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const FactoryComputeUsage = Schema.Struct({
@@ -151,12 +150,12 @@ export function droidUsageResponsesToLimits(
   compute: typeof FactoryComputeUsage.Type | undefined,
   checkedAt: string,
 ): ServerProviderUsageLimits {
-  const preference = limits?.overagePreference;
-  // Droid Core models fall back to their own pool only when the organization chose that over
-  // extra usage, which is Factory's default.
-  const corePool =
-    preference === undefined || preference === "droidCore" ? limits?.limits?.core : undefined;
-  const windows = [...poolWindows(limits?.limits?.standard, false), ...poolWindows(corePool, true)];
+  // Factory keeps serving Droid Core models from their own pool once the standard pool runs out
+  // even when overagePreference is not "droidCore", so that field does not decide whether it shows.
+  const windows = [
+    ...poolWindows(limits?.limits?.standard, false),
+    ...poolWindows(limits?.limits?.core, true),
+  ];
   if (
     compute?.orgUsageMs !== undefined &&
     Number.isFinite(compute.orgUsageMs) &&
