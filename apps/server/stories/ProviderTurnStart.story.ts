@@ -244,6 +244,108 @@ describe("Spec: Provider turn startup", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+  it.effect("tells the provider when the user sent each message, above any sender note", () => {
+    const zoned = Story.make({ name: "provider-turn-start-time-line", timeZone: "UTC" });
+    const thread = Thread.ref("time-line");
+    const agentNote =
+      "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]";
+    return zoned(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "First")),
+      Story.turnStarts(thread, "[01-01 00:00 UTC]\nFirst"),
+      // The gap counts from when the previous run finished, not from its message.
+      Story.advance("5 minutes"),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      Story.advance("2 minutes"),
+      Story.when(Thread.send(thread, "Continue")),
+      Story.turnStarts(thread, "[01-01 00:07 UTC Δ2m]\nContinue"),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      // Imports strip the time line only from the very start of the text (stripTurnTimeLine).
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.send(thread, "Run the report", { createdBy: "agent", creationSource: "mcp" }),
+      ),
+      Story.turnStarts(thread, `[01-01 00:08 UTC Δ1m]\n${agentNote}\n\nRun the report`),
+      Story.emit(Provider.turnCompleted(thread)),
+
+      // The sender's device zone wins over the server's, and is stored on the message.
+      Story.when(Thread.send(thread, "From Tokyo", { timeZone: "Asia/Tokyo" })),
+      Story.turnStarts(thread, "[01-01 09:08 GMT+9 Δ1m]\nFrom Tokyo"),
+      Story.projection(thread, (p) => {
+        assert.equal(p.messages.at(-1)?.timeZone, "Asia/Tokyo");
+        assert.equal(p.messages.at(-1)?.text, "From Tokyo");
+      }),
+      Story.emit(Provider.turnCompleted(thread)),
+    );
+  });
+
+  it.effect("puts a steer's time line above the note that an agent sent it", () => {
+    const zoned = Story.make({ name: "provider-steer-time-line", timeZone: "UTC" });
+    const thread = Thread.ref("steer-time-line");
+    return zoned(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "First")),
+      Story.turnStarts(thread, "[01-01 00:00 UTC]\nFirst"),
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.steer(thread, "What did the app report?", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("steer-sender"),
+        }),
+      ),
+      Story.call(Provider.steerTurn, {
+        threadId: thread,
+        text: `[01-01 00:01 UTC Δ1m]\n[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?`,
+      }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.turnCompleted(thread)),
+    );
+  });
+
+  it.effect("gives a carried steer and the restart message their own time lines", () => {
+    const zoned = Story.make({ name: "provider-carried-steer-time-lines", timeZone: "UTC" });
+    const thread = Thread.ref("carried-steer-time-lines");
+    return zoned(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "First")),
+      Story.turnStarts(thread, "[01-01 00:00 UTC]\nFirst"),
+      Story.advance("1 minute"),
+      Story.when(
+        Thread.steer(thread, "Second steer", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("steer-sender"),
+        }),
+      ),
+      Story.call(Provider.steerTurn, { threadId: thread }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(thread, { status: "pending" })),
+      Story.advance("1 minute"),
+      Story.when(Thread.restart(thread, "New instruction")),
+      Story.turnInterrupts(thread),
+      Story.turnStarts(
+        thread,
+        `[01-01 00:01 UTC Δ1m]\n[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\nSecond steer\n\nUser message:\n[01-01 00:02 UTC Δ1m]\nNew instruction`,
+      ),
+    );
+  });
+
+  it.effect("stamps a steering restart with no carried steer exactly as before", () => {
+    const zoned = Story.make({ name: "provider-restart-time-line", timeZone: "UTC" });
+    const thread = Thread.ref("restart-time-line");
+    return zoned(
+      Story.when(Thread.create(thread)),
+      Story.when(Thread.send(thread, "First")),
+      Story.turnStarts(thread, "[01-01 00:00 UTC]\nFirst"),
+      Story.advance("2 minutes"),
+      Story.when(Thread.restart(thread, "New instruction")),
+      Story.turnInterrupts(thread),
+      Story.turnStarts(thread, "[01-01 00:02 UTC Δ2m]\nNew instruction"),
+    );
+  });
 });
 
 const scripted = Story.make({
