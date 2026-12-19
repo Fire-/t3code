@@ -1,7 +1,11 @@
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import type { AssistantCitation } from "@t3tools/contracts";
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import {
+  collectAssistantCitations,
+  collectTaskCitations,
+  type TaskCitation,
+} from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
@@ -39,6 +43,11 @@ export type ComposerPromptSegment =
   | {
       type: "citation";
       citation: AssistantCitation;
+      source: string;
+    }
+  | {
+      type: "task-citation";
+      taskCitation: TaskCitation;
       source: string;
     }
   | {
@@ -135,12 +144,15 @@ export function collectComposerPromptInlineTokens(text: string) {
       ? inlineTokens
       : [...inlineTokens, ...models].sort((left, right) => left.start - right.start);
   const citations = collectAssistantCitations(text);
+  const taskCitations = collectTaskCitations(text);
   const references = collectComposerContextReferences(text);
-  if (citations.length === 0 && references.length === 0) return tokens;
+  if (citations.length === 0 && taskCitations.length === 0 && references.length === 0)
+    return tokens;
 
   // An unfinished @ mention can otherwise consume the start of a link label.
   const links = [
     ...citations.map((match) => ({ ...match, type: "citation" as const })),
+    ...taskCitations.map((match) => ({ ...match, type: "task-citation" as const })),
     ...references.map((match) => ({ ...match, type: "context-reference" as const })),
   ];
   return [
@@ -170,6 +182,12 @@ function splitPromptTextIntoComposerSegments(text: string): ComposerPromptSegmen
 
     if (match.type === "citation") {
       segments.push({ type: "citation", citation: match.citation, source: match.source });
+    } else if (match.type === "task-citation") {
+      segments.push({
+        type: "task-citation",
+        taskCitation: match.citation,
+        source: match.source,
+      });
     } else if (match.type === "context-reference") {
       segments.push({
         type: "context-reference",
