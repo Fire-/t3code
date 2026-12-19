@@ -150,8 +150,9 @@ export function droidUsageResponsesToLimits(
   compute: typeof FactoryComputeUsage.Type | undefined,
   checkedAt: string,
 ): ServerProviderUsageLimits {
-  // Factory keeps serving Droid Core models from their own pool once the standard pool runs out
-  // even when overagePreference is not "droidCore", so that field does not decide whether it shows.
+  // Droid Core models draw on their own pool once the standard pool runs out, whatever
+  // overagePreference says: that setting only decides whether Droid moves sessions on other
+  // models onto a Droid Core model.
   const windows = [
     ...poolWindows(limits?.limits?.standard, false),
     ...poolWindows(limits?.limits?.core, true),

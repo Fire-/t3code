@@ -18,6 +18,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  pairDroidCoreWindows,
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
@@ -305,6 +306,16 @@ describe("Droid pools", () => {
   ] as const)("judges %s", (_name, windows, model, expected) => {
     const limited = { ...droid, usageLimits: { checkedAt: droid.checkedAt, windows } };
     expect(exhaustedUsageWindow(limited, now, model)).toEqual(expected);
+  });
+
+  it("pairs each standard window with the core window of the same span", () => {
+    const fiveHour = { ...weekly, id: "fiveHour", kind: "session", label: "5-hour" } as const;
+    expect(pairDroidCoreWindows([fiveHour, weekly, coreWeekly, coreMonthly, managed])).toEqual([
+      { window: fiveHour, core: undefined },
+      { window: weekly, core: coreWeekly },
+      { window: coreMonthly, core: undefined },
+      { window: managed, core: undefined },
+    ]);
   });
 });
 

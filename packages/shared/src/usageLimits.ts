@@ -64,6 +64,18 @@ export function droidUsagePool(window: Pick<ServerProviderUsageWindow, "id">) {
   return base === window.id ? "standard" : "core";
 }
 
+/** Each Droid window beside the Droid Core window of the same span, which then is not listed alone. */
+export function pairDroidCoreWindows<W extends Pick<ServerProviderUsageWindow, "id">>(
+  windows: readonly W[],
+): ReadonlyArray<{ readonly window: W; readonly core: W | undefined }> {
+  const byId = new Map(windows.map((window) => [window.id, window]));
+  return windows.flatMap((window) => {
+    const pool = droidUsagePool(window);
+    if (pool === "core" && byId.has(window.id.replace(/Core$/, ""))) return [];
+    return [{ window, core: pool === "standard" ? byId.get(`${window.id}Core`) : undefined }];
+  });
+}
+
 export function isDroidCoreModel(provider: ServerProvider, model: string | null): boolean {
   return (
     model !== null &&
