@@ -63,10 +63,13 @@ const make = Effect.gen(function* () {
             input.transcript,
             input.draft,
             input.options.speechCorrectionWord,
-            mergeSpeechVocabulary(
-              dictionary.map(({ term }) => term),
-              threadTerms,
-            ),
+            {
+              terms: mergeSpeechVocabulary(
+                dictionary.map(({ term }) => term),
+                threadTerms,
+              ),
+              citedText: input.citedText,
+            },
           ),
           modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
         });

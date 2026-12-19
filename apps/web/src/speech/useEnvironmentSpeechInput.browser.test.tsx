@@ -56,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
   cleanupConversations: [] as unknown[],
+  cleanupCitedTexts: [] as unknown[],
   recordingConversations: [] as unknown[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
@@ -176,11 +177,12 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     draft: unknown,
     options: SpeechPostProcessingOptions,
     _canSend: () => boolean,
-    conversation?: unknown,
+    context?: { readonly conversation?: unknown; readonly citedText?: unknown },
   ) =>
     Effect.sync(() => {
       mocks.cleanupCalls.push(prepared.environmentId);
-      mocks.cleanupConversations.push(conversation);
+      mocks.cleanupConversations.push(context?.conversation);
+      mocks.cleanupCitedTexts.push(context?.citedText);
       mocks.cleanupDraft(draft);
       mocks.cleanupOptions.push(options);
       return { text: `Cleaned ${transcript}` };
@@ -266,6 +268,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
   mocks.cleanupConversations = [];
+  mocks.cleanupCitedTexts = [];
   mocks.recordingConversations = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
@@ -725,12 +728,13 @@ it("names the draft's thread and project on the draft's environment, and omits t
   ]);
 });
 
-function TextFieldProbe(props: { readonly threadId?: string }) {
+function TextFieldProbe(props: { readonly threadId?: string; readonly citedText?: string }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const speech = useTextFieldSpeech({
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: "project-1" as ProjectId,
     threadId: props.threadId as ThreadId | undefined,
+    citedText: props.citedText,
     ownerKey: "text-field",
     text: "",
     textareaRef,
@@ -750,6 +754,18 @@ it("names the thread a text field's dictation goes into, for transcription and c
   await act(() => mocks.voice.stop());
   expect(mocks.recordingConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
   expect(mocks.cleanupConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
+  expect(mocks.cleanupCitedTexts).toEqual([undefined]);
+});
+
+it("gives cleanup the passage a citation comment is about", async () => {
+  setup({ destination: THREAD_ENV });
+  chooseTranscriptCleanup(true);
+  await using _screen = await render(
+    <TextFieldProbe threadId="thread-1" citedText="Qwen 3 ASR takes a context prompt." />,
+  );
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCitedTexts).toEqual(["Qwen 3 ASR takes a context prompt."]);
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

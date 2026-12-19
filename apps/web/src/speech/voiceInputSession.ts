@@ -59,6 +59,8 @@ export type VoiceRecordingContext = {
   readonly projectWords: SpeechCustomWords;
   /** The thread and project the draft belongs to, on the draft's environment. */
   readonly conversation: SpeechConversationContext;
+  /** The passage a citation comment is about, which cleanup reads for names and terms. */
+  readonly citedText?: string | undefined;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
   readonly cleanupPrepared: PreparedConnection | null;
@@ -159,6 +161,7 @@ export class VoiceInputSession {
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly conversation: SpeechConversationContext;
+          readonly citedText: string | undefined;
           readonly cleanupGrant: string | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
@@ -184,6 +187,7 @@ export class VoiceInputSession {
         });
         recordingPreferences = {
           conversation: context.conversation,
+          citedText: context.citedText,
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
@@ -256,7 +260,7 @@ export class VoiceInputSession {
           cleanupContext(options.draft),
           preferences.cleanup,
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
-          preferences.conversation,
+          { conversation: preferences.conversation, citedText: preferences.citedText },
         ),
         options,
       ).then((result) => result.text);

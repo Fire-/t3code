@@ -88,6 +88,7 @@ export function AssistantCitationCommentEditor({
     environmentId: environmentId ?? citation.environmentId,
     projectId,
     threadId: environmentId ? threadId : citation.threadId,
+    citedText: citation.text,
     ownerKey:
       speechTarget?.ownerKey ??
       JSON.stringify([

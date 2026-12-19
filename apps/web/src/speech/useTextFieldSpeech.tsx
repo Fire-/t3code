@@ -22,6 +22,8 @@ export function useTextFieldSpeech(input: {
   readonly projectId?: ProjectId | null | undefined;
   /** The thread the text goes into, so dictation favors its names and jargon. */
   readonly threadId?: ThreadId | null | undefined;
+  /** The passage a citation comment is about; cleanup reads it for names and terms. */
+  readonly citedText?: string | undefined;
   readonly ownerKey: string;
   readonly label?: string | null | undefined;
   readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
@@ -40,6 +42,7 @@ export function useTextFieldSpeech(input: {
     environmentId: input.environmentId,
     projectId: input.projectId,
     threadId: input.threadId,
+    citedText: input.citedText,
     ownerKey: input.ownerKey,
     label: input.label,
     persistentDraft: input.persistentDraft,

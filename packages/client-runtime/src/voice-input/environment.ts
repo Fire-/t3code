@@ -355,7 +355,10 @@ export const postProcessEnvironmentTranscript = (
   },
   options: SpeechPostProcessingOptions,
   canSend: () => boolean,
-  conversation?: SpeechConversationContext,
+  context: {
+    readonly conversation?: SpeechConversationContext | undefined;
+    readonly citedText?: string | undefined;
+  } = {},
 ) =>
   request({
     group: "voice",
@@ -367,7 +370,13 @@ export const postProcessEnvironmentTranscript = (
     run: ({ client, headers }) =>
       client.postProcess({
         headers,
-        payload: { transcript, draft, options, ...(conversation ? { conversation } : {}) },
+        payload: {
+          transcript,
+          draft,
+          options,
+          ...(context.conversation ? { conversation: context.conversation } : {}),
+          ...(context.citedText ? { citedText: context.citedText } : {}),
+        },
       }),
   });
 
