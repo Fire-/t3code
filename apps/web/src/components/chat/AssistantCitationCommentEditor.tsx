@@ -113,6 +113,7 @@ export function AssistantCitationCommentEditor({
     disabled: speechEnvironmentId === null,
     projectId,
     threadId: contextEnvironmentId ? threadId : citation?.threadId,
+    citedText: citation?.text,
     ownerKey:
       speechTarget?.ownerKey ??
       JSON.stringify([

@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "./assistantCitations.ts";
 import { NonBlankString, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
@@ -402,6 +403,10 @@ export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
   }),
   /** The conversation the transcript goes into; its names and jargon guide cleanup spelling. */
   conversation: Schema.optionalKey(SpeechConversationContext),
+  /** The passage a citation comment is about; the speech often names what it says. */
+  citedText: Schema.optionalKey(
+    Schema.String.check(Schema.isMaxLength(ASSISTANT_CITATION_MAX_TEXT_LENGTH)),
+  ),
 });
 export type EnvironmentSpeechPostProcessingRequest =
   typeof EnvironmentSpeechPostProcessingRequest.Type;

@@ -110,6 +110,8 @@ type HookInput = {
   readonly projectName?: string | null | undefined;
   /** The draft's thread on that environment, whose recent names and jargon guide dictation. */
   readonly threadId?: ThreadId | null | undefined;
+  /** The passage a citation comment is about; cleanup reads it for names and terms. */
+  readonly citedText?: string | undefined;
   readonly ownerKey: string;
   readonly disabled?: boolean | undefined;
   /**
@@ -401,6 +403,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
           ...(current.input.threadId ? { threadId: current.input.threadId } : {}),
           ...(current.input.projectId ? { projectId: current.input.projectId } : {}),
         },
+        citedText: current.input.citedText,
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,

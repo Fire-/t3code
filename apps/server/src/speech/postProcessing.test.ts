@@ -103,6 +103,7 @@ const dictation = (
   input: {
     readonly conversation?: EnvironmentSpeechPostProcessingRequest["conversation"];
     readonly dictionary?: ReadonlyArray<string>;
+    readonly citedText?: string;
   } = {},
 ): EnvironmentSpeechPostProcessingRequest => ({
   options: {
@@ -112,6 +113,7 @@ const dictation = (
   transcript: "compare it with quinn",
   draft: { text: "", selection: { start: 0, end: 0 } },
   ...(input.conversation ? { conversation: input.conversation } : {}),
+  ...(input.citedText ? { citedText: input.citedText } : {}),
 });
 
 describe("SpeechPostProcessing", () => {
@@ -147,6 +149,19 @@ describe("SpeechPostProcessing", () => {
       ).pipe(Effect.provide(harness.layer));
       expect(harness.lookups).toEqual([]);
       expect(harness.prompts[0]).not.toContain("conversation_terms");
+      expect(harness.prompts[0]).not.toContain("cited_text");
+    }),
+  );
+
+  it.effect("gives cleanup the passage a citation comment is about, before the transcript", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness([]);
+      yield* Effect.flatMap(SpeechPostProcessing.SpeechPostProcessing, (cleanup) =>
+        cleanup.process(dictation({ citedText: "Qwen 3 ASR takes a context prompt." })),
+      ).pipe(Effect.provide(harness.layer));
+      const prompt = harness.prompts[0]!;
+      expect(prompt).toContain("<cited_text>\nQwen 3 ASR takes a context prompt.\n</cited_text>\n");
+      expect(prompt.indexOf("<cited_text>")).toBeLessThan(prompt.indexOf("<transcript>"));
     }),
   );
 });
