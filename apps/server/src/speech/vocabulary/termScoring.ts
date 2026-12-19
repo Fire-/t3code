@@ -169,6 +169,35 @@ function accumulate(
 const decayed = (entry: Decayed, now: number, halfLife: number) =>
   entry.score * 2 ** (-(now - entry.at) / halfLife);
 
+const ALPHABETIC = /^[a-z]+$/;
+const SAME_SOUND_SPELLINGS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/qu/g, "kw"],
+  [/ph/g, "f"],
+  [/ck/g, "k"],
+  [/wh/g, "w"],
+  [/x/g, "ks"],
+  [/z/g, "s"],
+  [/c(?=[eiy])/g, "s"],
+  [/[cq]/g, "k"],
+  [/(.)\1+/g, "$1"],
+];
+const LATER_VOWELS = /(?<!^)[aeiouy]/g;
+// Shorter keys match too many unrelated words ("mise" and "Muse").
+const MIN_SOUND_KEY = 3;
+
+/**
+ * A rough key for how a lowercase word sounds: its first letter and later consonants, after
+ * spellings of one sound are merged. "qwen" and "quinn" share one.
+ */
+export function soundKey(word: string): string | undefined {
+  if (!ALPHABETIC.test(word)) return undefined;
+  let sound = word;
+  for (const [spelling, replacement] of SAME_SOUND_SPELLINGS)
+    sound = sound.replace(spelling, replacement);
+  const key = sound.replace(LATER_VOWELS, "");
+  return key.length >= MIN_SOUND_KEY ? key : undefined;
+}
+
 export function makeTermScores(isCommon: (word: string) => boolean): TermScores {
   const counted = new Set<string>();
   const stats = new Map<string, WordStats>();
@@ -299,10 +328,21 @@ export function makeTermScores(isCommon: (word: string) => boolean): TermScores 
       for (const [key, value] of values)
         ranked.set(key, (ranked.get(key) ?? 0) + (mix * value) / max);
     }
-    return [...ranked]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, limit)
-      .map(([key]) => display(key));
+    const terms: string[] = [];
+    const sounds = new Set<string>();
+    for (const [key] of [...ranked].sort((a, b) => b[1] - a[1])) {
+      if (terms.length >= limit) break;
+      const term = display(key);
+      // A misheard name ("Quinn" for "Qwen") gets repeated in the conversation. Listing both
+      // would tell cleanup the wrong spelling is a real term too. Acronyms are spelled out.
+      const sound = term === term.toUpperCase() ? undefined : soundKey(key);
+      if (sound !== undefined) {
+        if (sounds.has(sound)) continue;
+        sounds.add(sound);
+      }
+      terms.push(term);
+    }
+    return terms;
   };
 
   return { add, has: (messageId) => counted.has(messageId), top };

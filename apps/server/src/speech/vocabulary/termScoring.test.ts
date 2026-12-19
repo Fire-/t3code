@@ -4,6 +4,7 @@ import {
   makeCommonWords,
   makeTermScores,
   messageWords,
+  soundKey,
   TERM_HALF_LIFE_MS,
   type TermMessage,
 } from "./termScoring.ts";
@@ -116,5 +117,33 @@ describe("makeTermScores", () => {
       terms.add(message("the sentAt field is 4 GB with context and Deepgram"));
     terms.add(message("the conteXt Deepgram"));
     expect(terms.top({ threadId: "thread-a", now: 0, limit: 10 })).toEqual(["Deepgram"]);
+  });
+
+  it("keeps only the stronger of two terms that sound alike, and fills the slot", () => {
+    const terms = makeTermScores(isCommon);
+    for (let i = 0; i < 3; i += 1) terms.add(message("Qwen and Deepgram"));
+    for (let i = 0; i < 2; i += 1) terms.add(message("Quinn and Parakeet"));
+    expect(terms.top({ threadId: "thread-a", now: 0, limit: 3 })).toEqual([
+      "Qwen",
+      "Deepgram",
+      "Parakeet",
+    ]);
+  });
+
+  it("does not compare acronyms by sound", () => {
+    const terms = makeTermScores(isCommon);
+    for (let i = 0; i < 3; i += 1) terms.add(message("the SSH is on"));
+    for (let i = 0; i < 2; i += 1) terms.add(message("the Sash is on"));
+    expect(terms.top({ threadId: "thread-a", now: 0, limit: 10 })).toEqual(["SSH", "Sash"]);
+  });
+});
+
+describe("soundKey", () => {
+  it("matches spellings of one sound and keeps different words apart", () => {
+    expect(soundKey("quinn")).toBe(soundKey("qwen"));
+    expect(soundKey("phonics")).toBe(soundKey("fonix"));
+    expect(soundKey("parakeet")).not.toBe(soundKey("parquet"));
+    expect(soundKey("mise")).toBeUndefined();
+    expect(soundKey("gpt-5")).toBeUndefined();
   });
 });
