@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   groupOnboardingProjects,
   isNewOnboardingProject,
+  isOutsideImportWindow,
   partitionOnboardingProjects,
   resolveOnboardingProjectId,
 } from "./projectImport.logic";
@@ -42,6 +43,19 @@ describe("partitionOnboardingProjects", () => {
       available: [recent, older],
       recent: [recent],
     });
+  });
+});
+
+describe("isOutsideImportWindow", () => {
+  it("flags folders whose newest conversation is older than 30 days", () => {
+    expect(isOutsideImportWindow("2026-07-01T12:00:00.000Z", now)).toBe(true);
+    expect(isOutsideImportWindow("2026-07-23T12:00:00.000Z", now)).toBe(false);
+    expect(isOutsideImportWindow("2026-08-20T12:00:00.000Z", now)).toBe(false);
+  });
+
+  it("does not flag unknown or future activity", () => {
+    expect(isOutsideImportWindow(null, now)).toBe(false);
+    expect(isOutsideImportWindow("2026-09-01T12:00:00.000Z", now)).toBe(false);
   });
 });
 
