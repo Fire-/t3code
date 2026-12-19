@@ -651,14 +651,14 @@ function CorePoolLine({
   readonly now: number;
 }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const popover = use(SegmentPopoverContext) ?? undefined;
   const m = useMessages();
   const displayed = usageLimitDisplayPercent(pool.remainingPercent, showUsed);
-  const member = pool.members.length === 1 ? pool.members[0] : undefined;
-  const refill = member ? formatResetsIn(member.window, now, m, "refill") : null;
-  const content = (
-    <>
-      <span className="flex items-baseline gap-1.5 text-xs text-muted-foreground tabular-nums">
+  const [member] = pool.members;
+  const refill =
+    member && pool.members.length === 1 ? formatResetsIn(member.window, now, m, "refill") : null;
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-border/60 pt-3 md:col-span-2">
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
         {DROID_CORE_MODEL_GROUP}
         <span className="font-semibold text-foreground">{displayed}%</span>
         {showUsed ? (
@@ -666,6 +666,7 @@ function CorePoolLine({
         ) : (
           <T context="remaining usage percentage">left</T>
         )}
+        {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
         {refill ? <span className="ms-auto">{refill}</span> : null}
       </span>
       <span aria-hidden className="relative block h-2 overflow-hidden rounded-full bg-muted">
@@ -674,32 +675,6 @@ function CorePoolLine({
           style={{ width: `${displayed}%`, backgroundColor: color }}
         />
       </span>
-    </>
-  );
-  return (
-    <div className="border-t border-border/60 pt-2 md:col-span-2">
-      {member && !member.account.redeem ? (
-        <PopoverTrigger
-          handle={popover}
-          payload={{
-            account: member.account,
-            window: member.window,
-            reset: pool.resets.find((reset) => reset.member.account.key === member.account.key),
-            redeem: null,
-          }}
-          openOnHover
-          render={
-            <button
-              type="button"
-              className="-mx-1.5 -mb-1 flex w-[calc(100%+0.75rem)] cursor-pointer flex-col gap-1.5 rounded-md px-1.5 py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-            />
-          }
-        >
-          {content}
-        </PopoverTrigger>
-      ) : (
-        <div className="flex flex-col gap-1.5 py-1">{content}</div>
-      )}
     </div>
   );
 }
