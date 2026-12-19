@@ -13,6 +13,7 @@ import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import * as SpeechRecordings from "./SpeechRecordings.ts";
 import * as SpeechService from "./SpeechService.ts";
 import type { loadNativeSpeechModel } from "./native.ts";
 import { SILERO_VAD } from "./silero.ts";
@@ -546,6 +547,58 @@ it.effect("a streamed dictation keeps its text when the dictionary pass fails", 
     expect(native.transcribe.mock.calls[0]?.[0]).toHaveLength(2);
     expect(native.dispose).toHaveBeenCalledTimes(1);
   }).pipe(Effect.scoped, Effect.provide(layer));
+});
+
+it.effect("keeps the audio and each transcript step when recordings are on", () => {
+  const { native, layer } = makeHarness();
+  const kept: Array<{ samples: number; details: SpeechRecordings.SpeechRecordingDetails }> = [];
+  const recordings = Layer.succeed(
+    SpeechRecordings.SpeechRecordings,
+    SpeechRecordings.SpeechRecordings.of({
+      enabled: Effect.succeed(true),
+      keepRecording: (audio, details) =>
+        Effect.sync(() => {
+          kept.push({ samples: audio.length, details });
+        }),
+      keepCleanup: () => Effect.void,
+    }),
+  );
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    native.supportsVocabulary = true;
+    native.finish.mockResolvedValueOnce("Use DeepSeq for implementation.");
+    native.transcribe.mockResolvedValueOnce({ text: "Use DeepSeek for implementation." });
+    yield* Effect.gen(function* () {
+      const stream = yield* speech.startStream({
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechCustomWords: [{ term: "DeepSeek", aliases: [] }],
+      });
+      yield* stream.feed(pcm());
+      yield* stream.feed(pcm());
+      yield* stream.finish;
+    }).pipe(Effect.scoped);
+    yield* Effect.promise(() => vi.waitFor(() => expect(kept).toHaveLength(1)));
+    expect(kept[0]).toMatchObject({
+      samples: 2,
+      details: {
+        kind: "stream",
+        modelId: PRIMARY_MODEL_ID,
+        stages: {
+          streamed: "Use DeepSeq for implementation.",
+          finalPass: "Use DeepSeek for implementation.",
+          transcript: "Use DeepSeek for implementation.",
+        },
+        options: { recognitionWords: ["DeepSeek"] },
+      },
+    });
+
+    yield* speech.transcribe(pcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+    yield* Effect.promise(() => vi.waitFor(() => expect(kept).toHaveLength(2)));
+    expect(kept[1]).toMatchObject({
+      samples: 1,
+      details: { kind: "batch", stages: { recognized: "hello", transcript: "hello" } },
+    });
+  }).pipe(Effect.provide(layer.pipe(Layer.provide(recordings))));
 });
 
 it.effect("a streamed dictation without dictionary terms is decoded once", () => {
