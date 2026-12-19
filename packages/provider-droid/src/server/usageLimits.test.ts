@@ -56,10 +56,18 @@ const fullComputeResponse = {
 };
 
 describe("Droid usage limits", () => {
-  it("maps full billing and compute responses to four windows", () => {
+  it("maps full billing and compute responses to standard, Droid Core, and compute windows", () => {
     const limits = droidUsageResponsesToLimits(fullBillingResponse, fullComputeResponse, checkedAt);
-    expect(limits.windows).toHaveLength(4);
-    expect(limits.windows.slice(0, 3)).toEqual([
+    expect(limits.windows.map(({ id }) => id)).toEqual([
+      "fiveHour",
+      "fiveHourCore",
+      "weekly",
+      "weeklyCore",
+      "monthly",
+      "monthlyCore",
+      "managedComputers",
+    ]);
+    expect(limits.windows.filter((window) => droidUsagePool(window) === "standard")).toEqual([
       {
         id: "fiveHour",
         kind: "session",
@@ -84,7 +92,13 @@ describe("Droid usage limits", () => {
         resetsAt: "2026-11-14T03:07:43.512Z",
       },
     ]);
-    const managedComputers = limits.windows[3];
+    expect(limits.windows.find((window) => window.id === "monthlyCore")).toEqual({
+      id: "monthlyCore",
+      kind: "monthly",
+      label: "Droid Core monthly",
+      usedPercent: 0,
+    });
+    const managedComputers = limits.windows[6];
     expect(managedComputers).toMatchObject({
       id: "managedComputers",
       kind: "other",
@@ -100,7 +114,7 @@ describe("Droid usage limits", () => {
     expect(limits.unavailable).toBeUndefined();
   });
 
-  it("adds the Droid Core pool when Droid Core is the overage fallback, skipping uncapped windows", () => {
+  it("adds the Droid Core pool whatever the overage preference says, skipping uncapped windows", () => {
     const billing = {
       limits: {
         standard: fullBillingResponse.limits.standard,
@@ -110,7 +124,7 @@ describe("Droid usage limits", () => {
           monthly: { usedPercent: 0, windowEnd: null, unlimited: true },
         },
       },
-      overagePreference: "droidCore",
+      overagePreference: "extraUsage",
     };
     const limits = droidUsageResponsesToLimits(billing, undefined, checkedAt);
     expect(limits.windows.map(({ id, label }) => [id, label, droidUsagePool({ id })])).toEqual([
@@ -188,7 +202,14 @@ describe("Droid usage limits", () => {
       const limits = yield* readDroidUsageLimits({ FACTORY_API_KEY: " test-key " }).pipe(
         Effect.provideService(HttpClient.HttpClient, client),
       );
-      expect(limits.windows.map((window) => window.id)).toEqual(["fiveHour", "weekly", "monthly"]);
+      expect(limits.windows.map((window) => window.id)).toEqual([
+        "fiveHour",
+        "fiveHourCore",
+        "weekly",
+        "weeklyCore",
+        "monthly",
+        "monthlyCore",
+      ]);
       expect(requests.map((request) => request.url).sort()).toEqual([
         "https://api.factory.ai/api/billing/limits",
         "https://api.factory.ai/api/organization/compute-usage",
