@@ -9,6 +9,7 @@ import {
   droidUsageResponsesToLimits,
   readDroidUsageLimits,
 } from "./usageLimits.ts";
+import { droidUsagePool } from "@t3tools/shared/usageLimits";
 
 const checkedAt = "2026-11-05T00:00:00.000Z";
 
@@ -97,6 +98,36 @@ describe("Droid usage limits", () => {
       url: "https://app.factory.ai/settings/usage",
     });
     expect(limits.unavailable).toBeUndefined();
+  });
+
+  it("adds the Droid Core pool when Droid Core is the overage fallback, skipping uncapped windows", () => {
+    const billing = {
+      limits: {
+        standard: fullBillingResponse.limits.standard,
+        core: {
+          fiveHour: { usedPercent: 0, windowEnd: null },
+          weekly: { usedPercent: 2, windowEnd: "2026-11-07T00:00:00.000Z" },
+          monthly: { usedPercent: 0, windowEnd: null, unlimited: true },
+        },
+      },
+      overagePreference: "droidCore",
+    };
+    const limits = droidUsageResponsesToLimits(billing, undefined, checkedAt);
+    expect(limits.windows.map(({ id, label }) => [id, label, droidUsagePool({ id })])).toEqual([
+      ["fiveHour", "5-hour", "standard"],
+      ["fiveHourCore", "Droid Core 5-hour", "core"],
+      ["weekly", "Weekly", "standard"],
+      ["weeklyCore", "Droid Core weekly", "core"],
+      ["monthly", "Monthly", "standard"],
+    ]);
+    expect(limits.windows[3]).toEqual({
+      id: "weeklyCore",
+      kind: "weekly",
+      label: "Droid Core weekly",
+      usedPercent: 2,
+      windowDurationMins: 10080,
+      resetsAt: "2026-11-07T00:00:00.000Z",
+    });
   });
 
   it("omits resetsAt when Factory reports a null window end", () => {

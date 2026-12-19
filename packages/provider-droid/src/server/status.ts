@@ -10,6 +10,7 @@ import type { DroidSettings } from "../settings.ts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { causeErrorTag } from "@t3tools/shared/observability";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { DROID_CORE_MODEL_GROUP } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -63,7 +64,7 @@ const MODEL_PROVIDER_LABELS = new Map([
   ["anthropic", "Anthropic"],
   ["openai", "OpenAI"],
   ["google", "Google"],
-  ["factory", "Droid Core"],
+  ["factory", DROID_CORE_MODEL_GROUP],
   ["xai", "xAI"],
 ]);
 

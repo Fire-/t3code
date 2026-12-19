@@ -88,20 +88,23 @@ export function droidUsageLimitNotice(
 const FactoryWindow = Schema.Struct({
   usedPercent: Schema.optional(Schema.Number),
   windowEnd: Schema.optional(Schema.NullOr(Schema.String)),
+  unlimited: Schema.optional(Schema.Boolean),
+});
+
+const FactoryPool = Schema.Struct({
+  fiveHour: Schema.optional(FactoryWindow),
+  weekly: Schema.optional(FactoryWindow),
+  monthly: Schema.optional(FactoryWindow),
 });
 
 const FactoryBillingLimits = Schema.Struct({
   limits: Schema.optional(
     Schema.Struct({
-      standard: Schema.optional(
-        Schema.Struct({
-          fiveHour: Schema.optional(FactoryWindow),
-          weekly: Schema.optional(FactoryWindow),
-          monthly: Schema.optional(FactoryWindow),
-        }),
-      ),
+      standard: Schema.optional(FactoryPool),
+      core: Schema.optional(FactoryPool),
     }),
   ),
+  overagePreference: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const FactoryComputeUsage = Schema.Struct({
@@ -115,27 +118,45 @@ const FACTORY_USAGE_LINK = {
   url: "https://app.factory.ai/settings/usage",
 } as const;
 
-const STANDARD_WINDOWS = [
-  { id: "fiveHour", kind: "session", label: "5-hour", windowDurationMins: 300 },
-  { id: "weekly", kind: "weekly", label: "Weekly", windowDurationMins: 10_080 },
-  { id: "monthly", kind: "monthly", label: "Monthly" },
+const POOL_WINDOWS = [
+  { key: "fiveHour", kind: "session", label: "5-hour", mins: 300 },
+  { key: "weekly", kind: "weekly", label: "Weekly", mins: 10_080 },
+  { key: "monthly", kind: "monthly", label: "Monthly", mins: undefined },
 ] as const;
+
+function poolWindows(
+  pool: typeof FactoryPool.Type | undefined,
+  core: boolean,
+): ServerProviderUsageWindow[] {
+  return POOL_WINDOWS.flatMap(({ key, kind, label, mins }) => {
+    const window = pool?.[key];
+    if (window?.usedPercent === undefined || !Number.isFinite(window.usedPercent)) return [];
+    // An uncapped window reads as 0% used with no end, so it has nothing to show.
+    if (window.unlimited) return [];
+    return [
+      {
+        id: core ? `${key}Core` : key,
+        kind,
+        label: core ? `Droid Core ${label.toLowerCase()}` : label,
+        usedPercent: clampPercent(window.usedPercent),
+        ...(mins === undefined ? {} : { windowDurationMins: mins }),
+        ...(window.windowEnd ? { resetsAt: window.windowEnd } : {}),
+      },
+    ];
+  });
+}
 
 export function droidUsageResponsesToLimits(
   limits: typeof FactoryBillingLimits.Type | undefined,
   compute: typeof FactoryComputeUsage.Type | undefined,
   checkedAt: string,
 ): ServerProviderUsageLimits {
-  const windows: ServerProviderUsageWindow[] = [];
-  for (const definition of STANDARD_WINDOWS) {
-    const window = limits?.limits?.standard?.[definition.id];
-    if (window?.usedPercent === undefined || !Number.isFinite(window.usedPercent)) continue;
-    windows.push({
-      ...definition,
-      usedPercent: clampPercent(window.usedPercent),
-      ...(window.windowEnd ? { resetsAt: window.windowEnd } : {}),
-    });
-  }
+  const preference = limits?.overagePreference;
+  // Droid Core models fall back to their own pool only when the organization chose that over
+  // extra usage, which is Factory's default.
+  const corePool =
+    preference === undefined || preference === "droidCore" ? limits?.limits?.core : undefined;
+  const windows = [...poolWindows(limits?.limits?.standard, false), ...poolWindows(corePool, true)];
   if (
     compute?.orgUsageMs !== undefined &&
     Number.isFinite(compute.orgUsageMs) &&

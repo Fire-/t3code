@@ -51,6 +51,55 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+/** The group Droid lists Factory's own models under. */
+export const DROID_CORE_MODEL_GROUP = "Droid Core";
+
+/**
+ * The Droid pool a Factory window meters. Every model spends the standard pool; once it runs out,
+ * Droid Core models fall back to the core pool.
+ */
+export function droidUsagePool(window: Pick<ServerProviderUsageWindow, "id">) {
+  const base = window.id.replace(/Core$/, "");
+  if (base !== "fiveHour" && base !== "weekly" && base !== "monthly") return undefined;
+  return base === window.id ? "standard" : "core";
+}
+
+export function isDroidCoreModel(provider: ServerProvider, model: string | null): boolean {
+  return (
+    model !== null &&
+    provider.models.find((entry) => entry.slug === model)?.subProvider === DROID_CORE_MODEL_GROUP
+  );
+}
+
+const reopensAt = (window: ServerProviderUsageWindow) =>
+  Date.parse(window.resetsAt ?? "") || Number.POSITIVE_INFINITY;
+
+/** A pool reopens once every exhausted window in it has reset. */
+function lastToReopen(windows: readonly ServerProviderUsageWindow[]) {
+  let last: ServerProviderUsageWindow | undefined;
+  for (const window of windows) if (!last || reopensAt(window) > reopensAt(last)) last = window;
+  return last;
+}
+
+function droidExhaustedWindow(
+  provider: ServerProvider,
+  exhausted: readonly ServerProviderUsageWindow[],
+  model: string | null,
+) {
+  // A custom model runs on the user's own key, outside Factory's pools.
+  if (model !== null && provider.models.find((entry) => entry.slug === model)?.byok) return;
+  const standard = lastToReopen(
+    exhausted.filter((window) => droidUsagePool(window) === "standard"),
+  );
+  const hasCorePool = provider.usageLimits?.windows.some(
+    (window) => droidUsagePool(window) === "core",
+  );
+  if (!standard || !hasCorePool || !isDroidCoreModel(provider, model)) return standard;
+  const core = lastToReopen(exhausted.filter((window) => droidUsagePool(window) === "core"));
+  // Either pool reopening lets a Droid Core model run again.
+  return core && (reopensAt(core) < reopensAt(standard) ? core : standard);
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -95,6 +144,8 @@ export function exhaustedUsageWindow(
         )
           return limits.find(({ id }) => id === "totalPercentUsed");
         return limits.filter(({ id }) => id === "apiPercentUsed" || id === "autoPercentUsed")[1];
+      case "droid":
+        return droidExhaustedWindow(provider, exhausted, null);
       case "antigravity": {
         const pools = new Set<string>();
         return limits.find(({ id }) => {
@@ -134,6 +185,8 @@ export function exhaustedUsageWindow(
       return exhausted.find(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
       );
+    case "droid":
+      return droidExhaustedWindow(provider, exhausted, model);
     default:
       return exhausted[0];
   }

@@ -214,6 +214,26 @@ describe("Droid models follow the hub their endpoint names", () => {
     });
   });
 
+  it("shows Droid Core windows only on a Droid Core model's card", () => {
+    const limits: ServerProviderUsageLimits = {
+      checkedAt,
+      windows: [
+        { id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 100 },
+        { id: "weeklyCore", kind: "weekly", label: "Droid Core weekly", usedPercent: 2 },
+      ],
+    };
+    const models = [
+      droidServedModel("claude-opus-5-5"),
+      { ...droidServedModel("mistral-5-flash"), subProvider: "Droid Core" },
+    ];
+    const labels = (model: string) => {
+      const resolved = resolveDroid(model, models, limits, []);
+      return resolved?.kind === "instance" ? resolved.limits.windows.map((w) => w.label) : resolved;
+    };
+    expect(labels("claude-opus-5-5")).toEqual(["Weekly"]);
+    expect(labels("mistral-5-flash")).toEqual(["Weekly", "Droid Core weekly"]);
+  });
+
   it("shows no bar for a custom model with no resolvable route, whatever Factory reports", () => {
     const sources = [
       hub("Hub", [{ id: "a.json", models: ["claude-opus-5-5"], limits: limitsAt(10) }]),
