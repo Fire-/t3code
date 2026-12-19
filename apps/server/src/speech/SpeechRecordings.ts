@@ -35,6 +35,8 @@ export interface SpeechCleanupDetails {
   /** The cleanup model's reply as returned, before T3 checks or adjusts it. */
   readonly output: string;
   readonly instructions: "default" | "custom";
+  /** The prompt cleanup built, before the provider appends its reply format, so a kept cleanup can be replayed. */
+  readonly prompt: string;
   readonly model: string;
 }
 

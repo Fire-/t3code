@@ -9,13 +9,14 @@ import {
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { describe, expect } from "vite-plus/test";
+import { describe, expect, vi } from "vite-plus/test";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SpeechPostProcessing from "./postProcessing.ts";
 import { acceptCleanedTranscript } from "./postProcessing.ts";
+import * as SpeechRecordings from "./SpeechRecordings.ts";
 import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
 
 const request = (transcript: string, draft: string): EnvironmentSpeechPostProcessingRequest => ({
@@ -60,6 +61,7 @@ describe("acceptCleanedTranscript", () => {
 const makeHarness = (terms: ReadonlyArray<string>) => {
   const prompts: Array<string> = [];
   const lookups: Array<Parameters<ConversationTerms.ConversationTerms["Service"]["top"]>[0]> = [];
+  const kept: Array<SpeechRecordings.SpeechCleanupDetails> = [];
   const runner: TextGenerationOperations.Runner = (request) =>
     Effect.sync(() => {
       prompts.push(request.prompt);
@@ -90,13 +92,24 @@ const makeHarness = (terms: ReadonlyArray<string>) => {
             ready: Effect.void,
           }),
         ),
+        Layer.succeed(
+          SpeechRecordings.SpeechRecordings,
+          SpeechRecordings.SpeechRecordings.of({
+            enabled: Effect.succeed(true),
+            keepRecording: () => Effect.void,
+            keepCleanup: (details) =>
+              Effect.sync(() => {
+                kept.push(details);
+              }),
+          }),
+        ),
         ProviderRegistry.layerEmpty,
         ServerSettings.ServerSettingsService.layerTest(),
         NodeServices.layer,
       ),
     ),
   );
-  return { prompts, lookups, layer };
+  return { prompts, lookups, kept, layer };
 };
 
 const dictation = (
@@ -162,6 +175,31 @@ describe("SpeechPostProcessing", () => {
       const prompt = harness.prompts[0]!;
       expect(prompt).toContain("<cited_text>\nQwen 3 ASR takes a context prompt.\n</cited_text>\n");
       expect(prompt.indexOf("<cited_text>")).toBeLessThan(prompt.indexOf("<transcript>"));
+    }),
+  );
+
+  it.effect("keeps the prompt cleanup sent, word list included, with the cleanup record", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(["Qwen"]);
+      yield* Effect.flatMap(SpeechPostProcessing.SpeechPostProcessing, (cleanup) =>
+        cleanup.process(
+          dictation({
+            conversation: { threadId: ThreadId.make("thread-1") },
+            citedText: "Qwen 3 ASR takes a context prompt.",
+          }),
+        ),
+      ).pipe(Effect.provide(harness.layer));
+      yield* Effect.promise(() => vi.waitFor(() => expect(harness.kept).toHaveLength(1)));
+      const kept = harness.kept[0]!;
+      expect(kept).toMatchObject({
+        transcript: "compare it with quinn",
+        output: "Compare it with Qwen.",
+      });
+      expect(kept.prompt).toContain("<conversation_terms>\nQwen\n</conversation_terms>");
+      expect(kept.prompt).toContain(
+        "<cited_text>\nQwen 3 ASR takes a context prompt.\n</cited_text>",
+      );
+      expect(harness.prompts[0]!.startsWith(kept.prompt)).toBe(true);
     }),
   );
 });

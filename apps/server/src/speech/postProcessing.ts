@@ -86,21 +86,22 @@ const make = Effect.gen(function* () {
             })
           : [];
         const dictionary = normalizeSpeechCustomWords(input.options.speechCustomWords);
+        const prompt = buildTranscriptionPostProcessingPrompt(
+          instructions,
+          input.transcript,
+          input.draft,
+          input.options.speechCorrectionWord,
+          {
+            terms: mergeSpeechVocabulary(
+              dictionary.map(({ term }) => term),
+              threadTerms,
+            ),
+            citedText: input.citedText,
+          },
+        );
         const generated = yield* textGeneration.generateTranscriptionPostProcessing({
           cwd,
-          prompt: buildTranscriptionPostProcessingPrompt(
-            instructions,
-            input.transcript,
-            input.draft,
-            input.options.speechCorrectionWord,
-            {
-              terms: mergeSpeechVocabulary(
-                dictionary.map(({ term }) => term),
-                threadTerms,
-              ),
-              citedText: input.citedText,
-            },
-          ),
+          prompt,
           modelSelection,
         });
         if (Option.isSome(recordings)) {
@@ -112,6 +113,7 @@ const make = Effect.gen(function* () {
               output: generated.transcription,
               instructions:
                 instructions === DEFAULT_SPEECH_POST_PROCESSING_PROMPT ? "default" : "custom",
+              prompt,
               model: `${cleanedBy.instanceId}/${cleanedBy.model}`,
             })
             .pipe(Effect.forkDetach);
