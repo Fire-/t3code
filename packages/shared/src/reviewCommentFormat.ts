@@ -18,6 +18,8 @@ import {
 export type ReviewCommentLine = DiffExcerptLine;
 
 export const FILE_COMMENT_SECTION_TITLE = "File comment";
+/** The section of a cite from a published HTML render, which is a page and not a workspace file. */
+export const HTML_RENDER_SECTION_TITLE = "HTML render";
 const FILE_EXCERPT_SECTION_TITLE = "File excerpt";
 
 // Matches ReviewCommentContextRecord schema limits in @t3tools/contracts.
@@ -94,8 +96,14 @@ export function isFileReviewSectionId(sectionId: string): boolean {
 export function isFileQuoteReviewComment(comment: {
   readonly sectionId: string;
   readonly text: string;
+  readonly quote?: unknown;
 }): boolean {
-  return isFileReviewSectionId(comment.sectionId) && comment.text.trim().length === 0;
+  // A file cite with a quote is a comment on quoted text, not an excerpt of selected lines.
+  return (
+    isFileReviewSectionId(comment.sectionId) &&
+    comment.text.trim().length === 0 &&
+    comment.quote === undefined
+  );
 }
 
 export function resolveReviewCommentSectionTitle(comment: {

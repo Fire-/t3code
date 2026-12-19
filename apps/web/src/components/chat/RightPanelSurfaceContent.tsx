@@ -89,6 +89,8 @@ interface RightPanelSurfaceContentProps {
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  /** The composer's touch dock, when it is visible beside the panel. */
+  readonly citeChipAnchor: HTMLElement | null;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
   readonly workspaceMutationId: string | null;
@@ -226,6 +228,7 @@ function FilePanel(
       projectId={files.projectId}
       threadRef={threadRef}
       composerDraftTarget={props.composerDraftTarget}
+      citeChipAnchor={props.citeChipAnchor}
       keybindings={props.keybindings}
       availableEditors={files.availableEditors}
       openInShortcutEnabled={props.visible && shown}
