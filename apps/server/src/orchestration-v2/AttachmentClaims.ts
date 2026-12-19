@@ -2,6 +2,7 @@ import * as FileSystem from "effect/FileSystem";
 import {
   ChatAttachmentId,
   getProviderAttachmentLimitError,
+  imageOriginalOf,
   type ChatAttachment,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -163,6 +164,18 @@ export const claimPendingAttachments = Effect.fn("AttachmentClaims.claimPendingA
         }),
       { concurrency: 1 },
     ).pipe(Effect.onError(() => releaseClaimedAttachments(claimedPaths)));
-    return { attachments, claimedPaths } satisfies ClaimedAttachments;
+    const claimedIds = new Map(
+      input.attachments.map((attachment, index) => [attachment.id, attachments[index]!.id]),
+    );
+    return {
+      attachments: attachments.map((attachment) => {
+        const originalOf = imageOriginalOf(attachment);
+        const claimedOriginalOf = originalOf === undefined ? undefined : claimedIds.get(originalOf);
+        return claimedOriginalOf === undefined
+          ? attachment
+          : { ...attachment, originalOf: claimedOriginalOf };
+      }),
+      claimedPaths,
+    } satisfies ClaimedAttachments;
   },
 );
