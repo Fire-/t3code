@@ -13668,7 +13668,6 @@
   "fd70fd2901ce4695": "An Chat anhängen",
   "f5c8b08a9b00899b": "Screenshot-Pfad kann nicht kopiert werden",
   "a46a40ee11ab130e": "Aufnahmepfad kann nicht kopiert werden",
-  "b0f0eb1ac68d5dc8": "Zwischenablage-API nicht verfügbar.",
   "409b7b3fddc75973": "Aufnahme kann nicht gestoppt werden",
   "cb25da6e6a0ee47f": "Aufnahme kann nicht gestartet werden",
   "51c6114e19228270": "Screenshot kann nicht erstellt werden",
@@ -23844,8 +23843,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
@@ -23869,11 +23881,21 @@
     " in den Versionskontrolle-Einstellungen."
   ],
   "a21254b9f28477f8": [["label"], " Konto für ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Diese Anmeldung ist nicht mehr angemeldet, daher verwendet ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " das Standardkonto."
   ],
   "4e1b110c75783939": "Überschreibung entfernen",
