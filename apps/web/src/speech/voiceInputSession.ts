@@ -16,6 +16,7 @@ import type {
   ClientSettings,
   EnvironmentId,
   EnvironmentSpeechStatus,
+  SpeechConversationContext,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
@@ -56,6 +57,10 @@ export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
   readonly projectWords: SpeechCustomWords;
+  /** The thread and project the draft belongs to, on the draft's environment. */
+  readonly conversation: SpeechConversationContext;
+  /** The passage a citation comment is about, which cleanup reads for names and terms. */
+  readonly citedText?: string | undefined;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
   readonly cleanupPrepared: PreparedConnection | null;
@@ -155,6 +160,8 @@ export class VoiceInputSession {
     let recordingPreferences:
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
+          readonly conversation: SpeechConversationContext;
+          readonly citedText: string | undefined;
           readonly cleanupGrant: string | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
@@ -179,6 +186,8 @@ export class VoiceInputSession {
           hints: [cue, context.projectName ?? ""],
         });
         recordingPreferences = {
+          conversation: context.conversation,
+          citedText: context.citedText,
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
@@ -216,6 +225,13 @@ export class VoiceInputSession {
           prepared: key.prepared,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
+          getConversation: () => {
+            const context = this.target?.readContext();
+            if (!context || !key.prepared) return undefined;
+            return context.environmentId === key.prepared.environmentId
+              ? context.conversation
+              : undefined;
+          },
           onText: (preview) => {
             if (!this.disposed) this.publishActivity({ ...this.activity, preview });
           },
@@ -244,6 +260,7 @@ export class VoiceInputSession {
           cleanupContext(options.draft),
           preferences.cleanup,
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
+          { conversation: preferences.conversation, citedText: preferences.citedText },
         ),
         options,
       ).then((result) => result.text);
