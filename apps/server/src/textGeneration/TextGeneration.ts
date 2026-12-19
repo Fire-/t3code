@@ -214,7 +214,9 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         null,
         (service, modelSelection) =>
-          service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+          service
+            .generateTranscriptionPostProcessing({ ...input, modelSelection })
+            .pipe(Effect.map((result) => ({ ...result, modelSelection }))),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
