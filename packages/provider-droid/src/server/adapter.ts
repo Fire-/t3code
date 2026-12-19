@@ -725,6 +725,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       let known: DroidKnownSettings = {};
       /** `load_session` takes no settings, so the next turn sends them whatever `known` says. */
       let settingsOwed = false;
+      /**
+       * Droid moved the session onto a Droid Core model once Standard usage ran out. Asking for the
+       * thread's model again only makes Droid switch back to Core and compact the conversation for
+       * the model change, so turns stay on Core until Droid returns on its own or the model changes.
+       */
+      let coreHold: { readonly requestedModelId: string; readonly modelId: string } | undefined;
       /** What the next settings frame must set `disabledToolIds` to; set by a load that lacks them. */
       let owedDisabledToolIds: ReadonlyArray<string> | undefined;
       /** The model list the latest `initialize_session` or `load_session` reported. */
@@ -1685,9 +1691,17 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           return;
         }
         const answeredBy = mapped.state.assistantModel?.modelId;
+        const requested = mapped.state.requestedModel;
         if (answeredBy !== undefined && mapped.state.reroutedModels.has(answeredBy)) {
           // Droid keeps the model it rerouted to for the session and sends no `settings_updated`.
           known = { ...known, modelId: answeredBy };
+          if (mapped.state.coreSwitchNotice && requested !== undefined && !requested.router) {
+            coreHold = { requestedModelId: requested.modelId, modelId: answeredBy };
+          }
+        } else if (answeredBy !== undefined && answeredBy === coreHold?.requestedModelId) {
+          // Standard usage reset and Droid went back to the thread's model by itself.
+          known = { ...known, modelId: answeredBy };
+          coreHold = undefined;
         }
         turn.mapper = mapped.state;
         yield* emitMapped(state, mapped.events);
@@ -2008,6 +2022,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         });
       });
 
+      const withCoreHold = (settings: DroidSessionSettings): DroidSessionSettings =>
+        coreHold !== undefined &&
+        !settings.router &&
+        settings.modelId === coreHold.requestedModelId &&
+        known.modelId === coreHold.modelId
+          ? { ...settings, modelId: coreHold.modelId, reasoningEffort: undefined }
+          : settings;
+
       /** The settings a turn or thread asks for, against the models the session reported. Records the ask. */
       const desiredSettings = (
         policy: ProviderAdapter.ProviderAdapterRuntimePolicy,
@@ -2031,9 +2053,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (state === null || state.providerThread.id !== providerThread.id || ended || closing) {
           return;
         }
-        const desired = desiredSettings(
-          { ...asked.runtimePolicy, runtimeMode },
-          asked.modelSelection,
+        const desired = withCoreHold(
+          desiredSettings({ ...asked.runtimePolicy, runtimeMode }, asked.modelSelection),
         );
         if (settingsOwed || !droidHoldsSettings(known, desired)) yield* sendSettings(desired);
       }, restartGate.withPermits(1));
@@ -2592,9 +2613,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         // when it would change something Droid is known to hold. The runtime mode stays the source
         // of truth for autonomy: a raise the thread took arrives here as the turn's mode, and any
         // other level Droid raised on its own is sent back.
-        const desired = continuation
+        const asking = continuation
           ? undefined
           : desiredSettings(turnInput.runtimePolicy, turnInput.modelSelection);
+        if (asking !== undefined && asking.modelId !== coreHold?.requestedModelId) {
+          coreHold = undefined;
+        }
+        const desired = asking === undefined ? undefined : withCoreHold(asking);
         if (desired !== undefined && (settingsOwed || !droidHoldsSettings(known, desired))) {
           yield* sendSettings(desired);
         }
@@ -2656,12 +2681,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
               sessionUsage,
               contextUsage: state.providerThread.contextUsage ?? undefined,
               requestedModel:
-                desired === undefined
+                asking === undefined || desired === undefined
                   ? undefined
                   : {
-                      modelId: desired.modelId,
-                      router: desired.router,
+                      modelId: asking.modelId,
+                      router: asking.router,
                       selection: turnInput.modelSelection,
+                      ...(desired.modelId === asking.modelId ? {} : { held: desired.modelId }),
                     },
             }),
             errorMessage: undefined,

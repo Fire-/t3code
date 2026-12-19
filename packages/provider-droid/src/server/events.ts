@@ -99,6 +99,8 @@ export interface DroidRequestedModel {
   readonly router: boolean;
   /** The thread's selection as the user made it. */
   readonly selection: ModelSelection;
+  /** The Droid Core model the session stays on instead, while Standard usage is used up. */
+  readonly held?: string | undefined;
 }
 
 interface StreamSurface {
@@ -159,6 +161,8 @@ export interface DroidMapperState {
   readonly requestedModel: DroidRequestedModel | undefined;
   /** Models already announced as a reroute this turn, so each is announced once. */
   readonly reroutedModels: ReadonlySet<string>;
+  /** Droid said this turn that Standard usage ran out and it moved the session onto Droid Core. */
+  readonly coreSwitchNotice: boolean;
   /** Session-wide counts at turn start and now; undefined while unknown. */
   readonly turnBaseline: DroidTokenCounts | undefined;
   readonly sessionUsage: DroidTokenCounts | undefined;
@@ -208,6 +212,7 @@ export function createDroidTurnState(input: {
     assistantModel: undefined,
     requestedModel: input.requestedModel,
     reroutedModels: new Set(),
+    coreSwitchNotice: false,
     turnBaseline: input.sessionUsage,
     sessionUsage: input.sessionUsage,
     contextUsage: input.contextUsage,
@@ -859,7 +864,12 @@ function rerouteNotice(
 ): DroidMapResult | undefined {
   const { modelId, apiProvider, reasoningEffort } = answeredBy;
   const requested = state.requestedModel;
-  if (requested === undefined || modelId === undefined || state.reroutedModels.has(modelId)) {
+  if (
+    requested === undefined ||
+    modelId === undefined ||
+    modelId === requested.held ||
+    state.reroutedModels.has(modelId)
+  ) {
     return undefined;
   }
   const rerouted = requested.router
@@ -869,7 +879,9 @@ function rerouteNotice(
   const answered = `${modelId}${apiProvider === undefined ? "" : ` (${apiProvider})`}`;
   const message = requested.router
     ? `Droid left the ${requested.modelId} router and answered with ${answered}. Switching back to ${requested.modelId} on your next message.`
-    : `Droid answered with ${answered} instead of the requested ${requested.modelId}. Switching back to ${requested.modelId} on your next message.`;
+    : state.coreSwitchNotice
+      ? `Staying on ${answered} until Standard usage resets or you pick another model.`
+      : `Droid answered with ${answered} instead of the requested ${requested.modelId}. Switching back to ${requested.modelId} on your next message.`;
   return systemNotice(
     { ...state, reroutedModels: new Set([...state.reroutedModels, modelId]) },
     ctx,
@@ -889,6 +901,9 @@ function rerouteNotice(
   );
 }
 
+/** "Your Standard usage is used up, so this session switched to GLM-5.3 (Droid Core) as …" */
+const CORE_SWITCH_NOTICE = /switched to .+ \(Droid Core\)/;
+
 /** Droid explains a model switch, a failed sign-in and the like in messages only the user sees. */
 function droidNotice(
   state: DroidMapperState,
@@ -899,7 +914,10 @@ function droidNotice(
   const messageId = asTrimmed(message["id"]);
   const text = droidMessageText(message["content"]).trim();
   if (messageId === undefined || text.length === 0) return unchanged(state);
-  return systemNotice(state, ctx, `${ctx.providerTurn.id}:notice:${messageId}`, text, now);
+  const noticed = systemNotice(state, ctx, `${ctx.providerTurn.id}:notice:${messageId}`, text, now);
+  return CORE_SWITCH_NOTICE.test(text)
+    ? { ...noticed, state: { ...noticed.state, coreSwitchNotice: true } }
+    : noticed;
 }
 
 /**

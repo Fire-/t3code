@@ -2013,6 +2013,52 @@ describe("model reroute notice [VAL-HIST-014]", () => {
     );
   });
 
+  const coreSwitch = {
+    type: "create_message",
+    message: {
+      id: "core-switch",
+      role: "user",
+      systemNotice: true,
+      visibility: "user_only",
+      content: [
+        {
+          type: "text",
+          text: "Your Standard usage is used up, so this session switched to GLM-5.3 (Droid Core) as your overage preference asks. It switches back when Standard usage resets.",
+        },
+      ],
+    },
+  } satisfies Notification;
+
+  it("after Droid moves the session to Droid Core, the notice says it stays there", () => {
+    const { events, state } = feed([coreSwitch, answered("glm-5.3", MESSAGE_ID, "databricks")], {
+      state: requestedState(),
+    });
+    const [droidSays, t3Says, ...others] = notices(events);
+    assert.strictEqual(others.length, 0);
+    assert.include(droidSays?.message, "(Droid Core)");
+    assert.strictEqual(
+      t3Says?.message,
+      "Staying on glm-5.3 (databricks) until Standard usage resets or you pick another model.",
+    );
+    assert.isTrue(state.coreSwitchNotice);
+  });
+
+  it("a turn held on the Droid Core model notices neither it nor Droid's return to the thread's model", () => {
+    const held = createDroidTurnState({
+      firstItemOrdinal: 101,
+      requestedModel: {
+        modelId: REQUESTED,
+        router: false,
+        selection: { instanceId: INSTANCE, model: REQUESTED },
+        held: "glm-5.3",
+      },
+    });
+    const { events } = feed([answered("glm-5.3", "m1"), answered(REQUESTED, "m2")], {
+      state: held,
+    });
+    assert.strictEqual(notices(events).length, 0);
+  });
+
   it("[VAL-HIST-014] later messages from the same rerouted model add no more notices, another model adds one", () => {
     const { perNotification, state } = feed(
       [answered("gpt-5-codex", "m1"), answered("gpt-5-codex", "m2")],

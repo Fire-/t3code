@@ -699,6 +699,69 @@ describe("DroidAdapterV2 reroute notice", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  describe("after Droid moves the session to Droid Core", () => {
+    const coreSwitch = {
+      type: "create_message",
+      message: {
+        id: "core-switch",
+        role: "user",
+        systemNotice: true,
+        visibility: "user_only",
+        content: [
+          {
+            type: "text",
+            text: `Your Standard usage is used up, so this session switched to ${OTHER_MODEL} (Droid Core) as your overage preference asks.`,
+          },
+        ],
+      },
+    } as const;
+    const switchedTurn = Effect.fnUntraced(function* (
+      opened: OpenRuntime,
+      fake: FakeDroid,
+      thread: Parameters<typeof startTurn>[1],
+    ) {
+      yield* startTurn(opened.runtime, thread, { runOrdinal: 1 });
+      yield* fake.current().emit(coreSwitch);
+      yield* fake.current().emit(assistantReply(OTHER_MODEL, "r1-0"));
+      yield* fake.current().emit(completed(1));
+      yield* opened.takeEvent(isTerminal);
+    });
+
+    it.effect("turns stay on the Core model until Droid returns to the thread's model", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeDroid({ availableModels: MODELS });
+        const opened = yield* openRuntime(fake);
+        const thread = yield* ensure(opened);
+
+        yield* switchedTurn(opened, fake, thread);
+        assert.include(noticesOf(opened.all).at(-1)?.message, `Staying on ${OTHER_MODEL}`);
+        yield* replyTurn(opened, fake, thread, 2, [OTHER_MODEL]);
+        yield* replyTurn(opened, fake, thread, 3, [MODEL]);
+        yield* replyTurn(opened, fake, thread, 4, [MODEL]);
+
+        assert.deepStrictEqual(settingsFrames(fake), [], "no turn asked Droid to switch back");
+        assert.strictEqual(noticesOf(opened.all).length, 2, "only turn 1's two notices");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("picking another model ends the hold", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeDroid({ availableModels: MODELS });
+        const opened = yield* openRuntime(fake);
+        const thread = yield* ensure(opened);
+
+        yield* switchedTurn(opened, fake, thread);
+        yield* replyTurn(opened, fake, thread, 2, [NO_EFFORT_MODEL], { model: NO_EFFORT_MODEL });
+        yield* replyTurn(opened, fake, thread, 3, [MODEL]);
+
+        assert.deepStrictEqual(settingsFrames(fake), [
+          frame(NO_EFFORT_MODEL, "high"),
+          frame(MODEL, "high"),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+  });
+
   it.effect(
     "[VAL-HIST-014] a router reply that names no router left it (a refusal retry pins a model): one notice, and the next turn asks for the router again",
     () =>
