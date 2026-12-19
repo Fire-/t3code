@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
@@ -21,6 +21,7 @@ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIn
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import { useTextFieldSpeech } from "./useTextFieldSpeech";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -54,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
+  cleanupConversations: [] as unknown[],
   recordingConversations: [] as unknown[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
@@ -123,6 +125,9 @@ vi.mock("../hooks/useSettings", () => ({
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../state/server", async () => ({
+  primaryServerKeybindingsAtom: (await import("effect/reactivity")).Atom.make([]),
+}));
 vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/voice-input")>()),
   getEnvironmentSpeechStatus: (prepared: PreparedConnection) =>
@@ -170,9 +175,12 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     transcript: string,
     draft: unknown,
     options: SpeechPostProcessingOptions,
+    _canSend: () => boolean,
+    conversation?: unknown,
   ) =>
     Effect.sync(() => {
       mocks.cleanupCalls.push(prepared.environmentId);
+      mocks.cleanupConversations.push(conversation);
       mocks.cleanupDraft(draft);
       mocks.cleanupOptions.push(options);
       return { text: `Cleaned ${transcript}` };
@@ -257,6 +265,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
+  mocks.cleanupConversations = [];
   mocks.recordingConversations = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
@@ -714,6 +723,33 @@ it("names the draft's thread and project on the draft's environment, and omits t
     {},
     undefined,
   ]);
+});
+
+function TextFieldProbe(props: { readonly threadId?: string }) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const speech = useTextFieldSpeech({
+    environmentId: THREAD_ENV as EnvironmentId,
+    projectId: "project-1" as ProjectId,
+    threadId: props.threadId as ThreadId | undefined,
+    ownerKey: "text-field",
+    text: "",
+    textareaRef,
+    onTextChange: () => {},
+  });
+  useLayoutEffect(() => {
+    mocks.voice = speech;
+  });
+  return <textarea ref={textareaRef} />;
+}
+
+it("names the thread a text field's dictation goes into, for transcription and cleanup", async () => {
+  setup({ destination: THREAD_ENV });
+  chooseTranscriptCleanup(true);
+  await using _screen = await render(<TextFieldProbe threadId="thread-1" />);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.recordingConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
+  expect(mocks.cleanupConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

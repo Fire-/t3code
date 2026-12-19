@@ -1,6 +1,6 @@
 const quoteCue = (cue: string) => JSON.stringify(cue);
 
-/** Builds the cleanup prompt: instructions, the transcript, and the draft around the insertion point. */
+/** Builds the cleanup prompt: instructions, spelling terms, the draft around the insertion point, and the transcript. */
 export function buildTranscriptionPostProcessingPrompt(
   instructions: string,
   transcript: string,
@@ -9,11 +9,16 @@ export function buildTranscriptionPostProcessingPrompt(
     readonly selection: { readonly start: number; readonly end: number };
   },
   correctionCue = "",
+  terms: ReadonlyArray<string> = [],
 ): string {
   const cue = correctionCue.trim();
   const cueInstructions = cue
     ? `\n\nCorrection cue: ${quoteCue(cue)}. Only when this cue clearly marks a spoken self-correction, apply the correction the speaker made and omit the cue from the result. The correction may revise, add to, or retract earlier speech. Preserve everything else. If the cue is an intended part of the sentence, keep it. Use the surrounding context to decide; do not assume every occurrence is a correction.`
     : "";
+  const termsBlock =
+    terms.length > 0
+      ? `\n\n<conversation_terms>\n${terms.join(", ")}\n</conversation_terms>\nNames and terms from the user's dictionary and recent conversations, for spelling only. Replace a transcript word with one of these only when it sounds the same or nearly the same and the sentence is clearly about that thing, such as a name that makes no sense as written. Keep every other word as transcribed, including words that merely resemble a term, and never add a term the speaker did not say.`
+      : "";
   const cursor = Math.max(0, Math.min(draft.selection.start, draft.text.length));
   const selectionEnd = Math.max(cursor, Math.min(draft.selection.end, draft.text.length));
   const replacesSelection = selectionEnd > cursor;
@@ -25,7 +30,7 @@ export function buildTranscriptionPostProcessingPrompt(
     : "";
   // The transcript comes last: with the draft as the final block, models without reasoning
   // (Haiku 5.5 with reasoning off) often return composer_before instead of the new speech.
-  return `${instructions}${cueInstructions}
+  return `${instructions}${cueInstructions}${termsBlock}
 
 ${placement} Use the composer draft and insertion position to resolve ambiguity and correct likely recognition errors in the transcript. The draft can clarify the topic, references, terminology, and how the new speech fits with nearby text. Prefer an interpretation supported by the draft when the speech plausibly matches it. Do not invent content, change clear speech, or include existing composer text in the result.
 <composer_before>

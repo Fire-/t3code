@@ -22,6 +22,7 @@ import type {
   SettingsSecretValue,
   SpeechAcceleration,
   SpeechModelUnloadTimeout,
+  SpeechConversationContext,
   SpeechTranscriptionOptions,
   SpeechPostProcessingOptions,
 } from "@t3tools/contracts";
@@ -354,6 +355,7 @@ export const postProcessEnvironmentTranscript = (
   },
   options: SpeechPostProcessingOptions,
   canSend: () => boolean,
+  conversation?: SpeechConversationContext,
 ) =>
   request({
     group: "voice",
@@ -363,7 +365,10 @@ export const postProcessEnvironmentTranscript = (
     canSend,
     timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
     run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, draft, options } }),
+      client.postProcess({
+        headers,
+        payload: { transcript, draft, options, ...(conversation ? { conversation } : {}) },
+      }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (

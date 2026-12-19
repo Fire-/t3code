@@ -400,6 +400,8 @@ export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
     text: Schema.String.check(Schema.isMaxLength(100_000)),
     selection: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
   }),
+  /** The conversation the transcript goes into; its names and jargon guide cleanup spelling. */
+  conversation: Schema.optionalKey(SpeechConversationContext),
 });
 export type EnvironmentSpeechPostProcessingRequest =
   typeof EnvironmentSpeechPostProcessingRequest.Type;

@@ -97,7 +97,11 @@ export function AssistantCitationCommentEditor({
       mountedRef.current = false;
     };
   }, []);
-  const { environmentId: contextEnvironmentId, projectId } = use(ComposerContextActionsContext);
+  const {
+    environmentId: contextEnvironmentId,
+    projectId,
+    threadId,
+  } = use(ComposerContextActionsContext);
   const speechEnvironmentId = contextEnvironmentId ?? citation?.environmentId ?? null;
   const updateComment = (text: string) => {
     setComment(text);
@@ -108,6 +112,7 @@ export function AssistantCitationCommentEditor({
     environmentId: speechEnvironmentId ?? EnvironmentId.make("environment/unavailable"),
     disabled: speechEnvironmentId === null,
     projectId,
+    threadId: contextEnvironmentId ? threadId : citation?.threadId,
     ownerKey:
       speechTarget?.ownerKey ??
       JSON.stringify([
