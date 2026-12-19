@@ -23,6 +23,7 @@ const cleanup: SpeechRecordings.SpeechCleanupDetails = {
   draft: null,
   output: "Ah, that works.",
   instructions: "default",
+  prompt: "Clean this.\n\n<transcript>\nah that works\n</transcript>",
   model: "custom/transcriber",
 };
 
@@ -80,5 +81,8 @@ it.effect("keeps the audio, every transcript step and cleanup, and prunes old en
     expect((yield* fs.readFile(path.join(directory, wav))).byteLength).toBe(44 + 32_000);
     const entry = JSON.parse(yield* fs.readFileString(path.join(directory, json)));
     expect(entry).toMatchObject({ durationMs: 1000, stages: details.stages, kind: "stream" });
+    const cleanupName = names.find((name) => name.endsWith("-cleanup.json"))!;
+    const cleanupEntry = JSON.parse(yield* fs.readFileString(path.join(directory, cleanupName)));
+    expect(cleanupEntry).toMatchObject({ prompt: cleanup.prompt, output: cleanup.output });
   }).pipe(Effect.provide(layerWith(true))),
 );

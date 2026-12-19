@@ -45,14 +45,15 @@ const make = Effect.gen(function* () {
         // Providers run in a working directory; cleanup must not read a checkout.
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
         const modelSelection = resolveSpeechPostProcessingModelSelection(settings, providers);
+        const prompt = buildTranscriptionPostProcessingPrompt(
+          instructions,
+          input.transcript,
+          input.draft,
+          input.options.speechCorrectionWord,
+        );
         const generated = yield* textGeneration.generateTranscriptionPostProcessing({
           cwd,
-          prompt: buildTranscriptionPostProcessingPrompt(
-            instructions,
-            input.transcript,
-            input.draft,
-            input.options.speechCorrectionWord,
-          ),
+          prompt,
           modelSelection,
         });
         if (Option.isSome(recordings)) {
@@ -64,6 +65,7 @@ const make = Effect.gen(function* () {
               output: generated.transcription,
               instructions:
                 instructions === DEFAULT_SPEECH_POST_PROCESSING_PROMPT ? "default" : "custom",
+              prompt,
               model: `${cleanedBy.instanceId}/${cleanedBy.model}`,
             })
             .pipe(Effect.forkDetach);
