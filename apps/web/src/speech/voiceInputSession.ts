@@ -158,6 +158,7 @@ export class VoiceInputSession {
     let recordingPreferences:
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
+          readonly conversation: SpeechConversationContext;
           readonly cleanupGrant: string | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
@@ -182,6 +183,7 @@ export class VoiceInputSession {
           hints: [cue, context.projectName ?? ""],
         });
         recordingPreferences = {
+          conversation: context.conversation,
           cleanupGrant,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
@@ -254,6 +256,7 @@ export class VoiceInputSession {
           cleanupContext(options.draft),
           preferences.cleanup,
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
+          preferences.conversation,
         ),
         options,
       ).then((result) => result.text);

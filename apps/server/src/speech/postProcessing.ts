@@ -12,8 +12,14 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/TranscriptionPostProcessing.ts";
-import { applySpeechAliases } from "./customWords.ts";
+import {
+  applySpeechAliases,
+  mergeSpeechVocabulary,
+  normalizeSpeechCustomWords,
+  SPEECH_VOCABULARY_LIMIT,
+} from "./customWords.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
+import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
 
 export class SpeechPostProcessing extends Context.Service<
   SpeechPostProcessing,
@@ -29,6 +35,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const conversationTerms = yield* ConversationTerms.ConversationTerms;
   return SpeechPostProcessing.of({
     process: Effect.fn("SpeechPostProcessing.process")(
       function* (input) {
@@ -41,6 +48,14 @@ const make = Effect.gen(function* () {
           DEFAULT_SPEECH_POST_PROCESSING_PROMPT;
         // Providers run in a working directory; cleanup must not read a checkout.
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
+        const threadTerms = input.conversation
+          ? yield* conversationTerms.top({
+              threadId: input.conversation.threadId,
+              projectId: input.conversation.projectId,
+              limit: SPEECH_VOCABULARY_LIMIT,
+            })
+          : [];
+        const dictionary = normalizeSpeechCustomWords(input.options.speechCustomWords);
         const generated = yield* textGeneration.generateTranscriptionPostProcessing({
           cwd,
           prompt: buildTranscriptionPostProcessingPrompt(
@@ -48,6 +63,10 @@ const make = Effect.gen(function* () {
             input.transcript,
             input.draft,
             input.options.speechCorrectionWord,
+            mergeSpeechVocabulary(
+              dictionary.map(({ term }) => term),
+              threadTerms,
+            ),
           ),
           modelSelection: resolveSpeechPostProcessingModelSelection(settings, providers),
         });
