@@ -33,6 +33,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
+import * as TurnTimeLine from "./TurnTimeLine.ts";
 import { makePersistenceLayers, makeProviderSession } from "../../testkit/PersistenceFixtures.ts";
 
 const threadId = ThreadId.make("thread:control-reads");
@@ -260,6 +261,31 @@ it.effect("controls and replies read only their exact durable targets", () =>
     const now = yield* DateTime.now;
     const events = fixtureEvents(now);
     yield* eventSink.write({ events });
+    const steer = events.find(
+      (event): event is Extract<OrchestrationV2DomainEvent, { type: "message.updated" }> =>
+        event.type === "message.updated",
+    )!;
+    yield* Effect.forEach(
+      [
+        { id: "message:control-reads-earlier", role: "user", minutes: 2 },
+        { id: "message:control-reads-reply", role: "assistant", minutes: 1 },
+      ] as const,
+      ({ id, role, minutes }) => {
+        const createdAt = DateTime.subtract(now, { minutes });
+        return store.apply({
+          ...steer,
+          id: EventId.make(`control:${id}`),
+          payload: {
+            ...steer.payload,
+            id: MessageId.make(id),
+            role,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        });
+      },
+      { discard: true },
+    );
     yield* sql`INSERT INTO orchestration_v2_projection_messages
       (message_id, thread_id, run_id, node_id, role, streaming, created_at, updated_at, payload_json)
       VALUES ('message:unrelated-obsolete', ${threadId}, ${runId}, ${nodeId}, 'assistant', 0,
@@ -413,7 +439,11 @@ it.effect("controls and replies read only their exact durable targets", () =>
         messageId,
       });
       yield* reply.respond({ threadId, providerSessionId, requestId, decision: "accept" });
-      assert.deepEqual(calls, ["interrupt", "Use the smaller fix.", "reply"]);
+      assert.deepEqual(calls, [
+        "interrupt",
+        "[01-01 00:00 UTC Δ2m]\nUse the smaller fix.",
+        "reply",
+      ]);
       const wrongSession = ProviderSessionId.make("session:wrong");
       assert.equal(
         (yield* Effect.exit(
@@ -473,7 +503,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
       yield* interrupt;
       assert.deepEqual(calls, [
         "interrupt",
-        "Use the smaller fix.",
+        "[01-01 00:00 UTC Δ2m]\nUse the smaller fix.",
         "reply",
         "interrupt",
         "interrupt",
@@ -489,6 +519,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
               McpAppModelContext.layerEmpty,
             ),
           ),
+          Layer.provide(Layer.succeed(TurnTimeLine.TurnTimeZone, Effect.succeed("UTC"))),
         ),
       ),
     );
