@@ -19907,7 +19907,7 @@
   "f7f02a74c7e47854": "프로젝트 사전",
   "d2ab60edcbe5bf62": "공유 사전",
   "e6e21aa4f4962202": "Keep recordings",
-  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
+  "380e01f8805b1def": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.",
   "a723a1d6aaf921e4": "정리 모델이 저장되지 않았습니다",
   "cd9b1c1e88f7f0e7": "정리 모델",
   "d3b8e536205dde84": "받아쓰기 정리에 사용할 모델로, 더 저렴하거나 빠른 모델 등을 지정합니다. 사용하지 않으면 이 환경에 구성된 텍스트 생성 모델을 사용합니다.",

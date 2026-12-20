@@ -21068,7 +21068,7 @@
   "f7f02a74c7e47854": "dictionnaire du projet",
   "d2ab60edcbe5bf62": "dictionnaire partagé",
   "e6e21aa4f4962202": "Keep recordings",
-  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
+  "380e01f8805b1def": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.",
   "a723a1d6aaf921e4": "Modèle de nettoyage non enregistré",
   "cd9b1c1e88f7f0e7": "Modèle de nettoyage",
   "d3b8e536205dde84": "Modèle pour le nettoyage des transcriptions, par exemple un modèle moins cher ou plus rapide. Désactivé, le modèle de génération de texte configuré pour cet environnement est utilisé.",

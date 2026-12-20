@@ -19572,7 +19572,7 @@
   "f7f02a74c7e47854": "项目词典",
   "d2ab60edcbe5bf62": "共享词典",
   "e6e21aa4f4962202": "Keep recordings",
-  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
+  "380e01f8805b1def": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.",
   "a723a1d6aaf921e4": "未保存文本整理模型",
   "cd9b1c1e88f7f0e7": "文本整理模型",
   "d3b8e536205dde84": "整理转写文本所用的模型，例如更便宜或更快的模型。关闭时使用此环境配置的文本生成模型。",

@@ -52,7 +52,7 @@ it.effect("keeps nothing while the setting is off", () =>
   }).pipe(Effect.provide(layerWith(false))),
 );
 
-it.effect("keeps the audio, every transcript step and cleanup, and prunes only old audio", () =>
+it.effect("keeps the audio, every transcript step and cleanup, and never deletes old entries", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-12-17T12:00:00.000Z"));
     const recordings = yield* SpeechRecordings.SpeechRecordings;
@@ -60,23 +60,18 @@ it.effect("keeps the audio, every transcript step and cleanup, and prunes only o
     const path = yield* Path.Path;
     const { directory } = yield* listRecordings;
     yield* fs.makeDirectory(directory, { recursive: true });
-    const staleAudio = "2026-12-03T11-59-59-999Z-0123abcd.wav";
-    const staleTranscript = "2026-12-03T11-59-59-999Z-0123abcd.json";
-    const staleCleanup = "2026-12-03T11-59-59-999Z-0123abce-cleanup.json";
-    const recentAudio = "2026-12-03T12-00-00-001Z-0123abcf.wav";
-    const unrelated = "notes.txt";
-    for (const name of [staleAudio, staleTranscript, staleCleanup, recentAudio, unrelated]) {
-      yield* fs.writeFileString(path.join(directory, name), "");
-    }
+    const old = [
+      "2026-11-01T00-00-00-000Z-0123abcd.wav",
+      "2026-11-01T00-00-00-000Z-0123abcd.json",
+      "2026-11-01T00-00-00-001Z-0123abce-cleanup.json",
+    ];
+    for (const name of old) yield* fs.writeFileString(path.join(directory, name), "");
 
     yield* recordings.keepRecording(new Float32Array(16_000), details);
     yield* recordings.keepCleanup(cleanup);
 
     const { names } = yield* listRecordings;
-    expect(names).not.toContain(staleAudio);
-    expect(names).toEqual(
-      expect.arrayContaining([staleTranscript, staleCleanup, recentAudio, unrelated]),
-    );
+    expect(names).toEqual(expect.arrayContaining(old));
     const kept = names.filter((name) => name.startsWith("2026-12-17"));
     const wav = kept.find((name) => name.endsWith(".wav"))!;
     const json = wav.replace(/\.wav$/, ".json");

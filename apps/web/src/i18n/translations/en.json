@@ -20701,7 +20701,7 @@
   "f7f02a74c7e47854": "project dictionary",
   "d2ab60edcbe5bf62": "shared dictionary",
   "e6e21aa4f4962202": "Keep recordings",
-  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
+  "380e01f8805b1def": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.",
   "a723a1d6aaf921e4": "Cleanup model not saved",
   "cd9b1c1e88f7f0e7": "Cleanup model",
   "d3b8e536205dde84": "Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.",

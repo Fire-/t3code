@@ -20039,7 +20039,7 @@
   "f7f02a74c7e47854": "プロジェクトの辞書",
   "d2ab60edcbe5bf62": "共有辞書",
   "e6e21aa4f4962202": "Keep recordings",
-  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
+  "380e01f8805b1def": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.",
   "a723a1d6aaf921e4": "整形モデルを保存できませんでした",
   "cd9b1c1e88f7f0e7": "整形モデル",
   "d3b8e536205dde84": "文字起こしの整形に使うモデルです (安価なモデルや高速なモデルなど)。無効の場合は、この環境で設定したテキスト生成モデルを使用します。",

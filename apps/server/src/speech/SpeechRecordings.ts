@@ -1,7 +1,6 @@
 import { encodeSpeechWav } from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -11,13 +10,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-/** Kept audio is deleted after this long; the small transcript and cleanup records stay as a dataset. */
-const SPEECH_AUDIO_RETENTION = Duration.days(14);
-
 const SAMPLE_RATE = 16_000;
-// Entry names start with a fixed-width UTC stamp, so names sort and compare by time.
-const ENTRY_NAME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}(?:\.wav|\.json|-cleanup\.json)$/;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 export interface SpeechRecordingDetails {
@@ -40,7 +33,7 @@ export interface SpeechCleanupDetails {
   readonly model: string;
 }
 
-/** Opt-in local archive of dictation audio and transcripts, for testing transcription. */
+/** Opt-in local archive of dictation audio, transcripts and cleanups, kept until removed by hand, for testing and tuning transcription and cleanup. */
 export class SpeechRecordings extends Context.Service<
   SpeechRecordings,
   {
@@ -70,16 +63,6 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
-  const prune = Effect.fn("SpeechRecordings.prune")(function* (now: DateTime.DateTime) {
-    const cutoff = entryStamp(DateTime.subtractDuration(now, SPEECH_AUDIO_RETENTION));
-    const stale = (yield* fs.readDirectory(directory)).filter(
-      (name) => ENTRY_NAME.test(name) && name.endsWith(".wav") && name < cutoff,
-    );
-    yield* Effect.forEach(stale, (name) => fs.remove(path.join(directory, name)), {
-      discard: true,
-    });
-  });
-
   const write = Effect.fn("SpeechRecordings.write")(
     function* (
       details: Readonly<Record<string, unknown>>,
@@ -96,7 +79,6 @@ const make = Effect.gen(function* () {
       yield* fs.makeDirectory(directory, { recursive: true });
       if (audio) yield* fs.writeFile(`${base}.wav`, encodeSpeechWav(audio), { mode: 0o600 });
       yield* fs.writeFileString(`${base}${suffix}`, `${json}\n`, { mode: 0o600 });
-      yield* prune(now);
     },
     Effect.catch((cause) => Effect.logWarning("Could not keep a speech recording", cause)),
   );
