@@ -5,6 +5,7 @@ import {
   type EnvironmentSpeechStatus,
   type SpeechAcceleration,
   type SpeechAudioEncoding,
+  type SpeechConversationContext,
   type SpeechModelUnloadTimeout,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
@@ -19,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -27,7 +29,9 @@ import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   makeSpeechTextCorrector,
+  mergeSpeechVocabulary,
   normalizeSpeechCustomWords,
+  SPEECH_VOCABULARY_LIMIT,
   speechRecognitionWords,
 } from "./customWords.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
@@ -44,8 +48,21 @@ import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
 
 const PREPARED_MODEL_IDLE_MS = 5 * 60_000;
+export const FINAL_PASS_MODEL_ID = "handy-computer/Qwen3-ASR-1.7B-gguf";
+const FINAL_PASS_TIMEOUT = "30 seconds";
+
+function concatAudio(chunks: ReadonlyArray<Float32Array>): Float32Array {
+  const recording = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    recording.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return recording;
+}
 
 export class SpeechInvalidAudioError extends Schema.TaggedError<SpeechInvalidAudioError>()(
   "SpeechInvalidAudioError",
@@ -154,6 +171,7 @@ export type SpeechStream = {
 export type SpeechStreamWire = {
   readonly audioEncoding: SpeechAudioEncoding;
   readonly partialText: boolean;
+  readonly conversation?: SpeechConversationContext | undefined;
 };
 const DEFAULT_STREAM_WIRE: SpeechStreamWire = { audioEncoding: "float32", partialText: true };
 
@@ -222,6 +240,9 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const store = yield* SpeechModelStore.SpeechModelStore;
   const cleanupTagger = yield* SpeechCleanupTagger.SpeechCleanupTagger;
+  const conversationTerms = Option.getOrUndefined(
+    yield* Effect.serviceOption(ConversationTerms.ConversationTerms),
+  );
   const nativeRuntime = yield* NativeSpeechRuntime;
   const scope = yield* Effect.scope;
   const clock = yield* Clock.Clock;
@@ -236,6 +257,10 @@ const make = Effect.gen(function* () {
   let loadedAcceleration: string | undefined;
   let autoCpuModel: string | undefined;
   let loading: Promise<LoadedModel> | undefined;
+  let finalPassModel: LoadedModel | undefined;
+  let finalPassAcceleration: string | undefined;
+  let finalPassLoading: Promise<LoadedModel> | undefined;
+  let finalPassLoadAbort: AbortController | undefined;
   const discoverGpuDevices = yield* Effect.tryPromise({
     try: () => nativeRuntime.listNativeSpeechGpuDevices(),
     catch: (cause) => new SpeechOperationError({ operation: "discover GPU devices", cause }),
@@ -262,7 +287,7 @@ const make = Effect.gen(function* () {
   const clearUnloadTimer = () => Queue.offerUnsafe(unloadRequests, null);
   const scheduleUnload = (minimumDelayMs = 0) => {
     clearUnloadTimer();
-    if (!model || closing || unloadTimeout === "never") return;
+    if ((!model && !finalPassModel) || closing || unloadTimeout === "never") return;
     Queue.offerUnsafe(unloadRequests, {
       deadline: now() + Math.max(minimumDelayMs, UNLOAD_MILLISECONDS[unloadTimeout]),
     });
@@ -280,17 +305,39 @@ const make = Effect.gen(function* () {
     forgetModel(target);
     await target.dispose();
   };
+  const forgetFinalPassModel = (target: LoadedModel) => {
+    if (finalPassModel !== target) return;
+    finalPassModel = undefined;
+    finalPassAcceleration = undefined;
+  };
+  const disposeFinalPassModel = async () => {
+    finalPassLoadAbort?.abort();
+    finalPassLoadAbort = undefined;
+    const target = finalPassModel;
+    if (!target) return;
+    forgetFinalPassModel(target);
+    await target.dispose();
+  };
   const unloadModel = () => {
     lifetime.abort();
     lifetime = new AbortController();
-    return disposeModel();
+    return Promise.all([disposeModel(), disposeFinalPassModel()]).then(() => undefined);
   };
   // Stops the isolated process without waiting for native work to settle.
+  const disposeDetached = (target: LoadedModel) => {
+    try {
+      void target.dispose().catch(() => undefined);
+    } catch {
+      // Ignore synchronous dispose failures; the process is already being discarded.
+    }
+  };
   const dropModel = (target: LoadedModel) => {
     forgetModel(target);
-    void Promise.resolve()
-      .then(() => target.dispose())
-      .catch(() => undefined);
+    disposeDetached(target);
+  };
+  const dropFinalPassModel = (target: LoadedModel) => {
+    forgetFinalPassModel(target);
+    disposeDetached(target);
   };
 
   // Auto placement may land on a GPU the native engine cannot actually run; one retry on
@@ -303,7 +350,7 @@ const make = Effect.gen(function* () {
       closing = true;
       clearUnloadTimer();
       lifetime.abort();
-      await disposeModel();
+      await Promise.all([disposeModel(), disposeFinalPassModel()]);
     }).pipe(Effect.andThen(cleanupTagger.release)),
   );
 
@@ -315,14 +362,16 @@ const make = Effect.gen(function* () {
             Effect.gen(function* () {
               yield* Effect.sleep(Math.max(0, request.deadline - now()));
               if (closing) return;
-              if (activeOperation || activeTranscriptions || loading) {
+              if (activeOperation || activeTranscriptions || loading || finalPassLoading) {
                 scheduleUnload(1000);
                 return;
               }
-              yield* Effect.promise(() => disposeModel().catch(() => undefined)).pipe(
-                Effect.andThen(cleanupTagger.release),
-                Effect.uninterruptible,
-              );
+              yield* Effect.promise(() =>
+                Promise.all([
+                  disposeModel().catch(() => undefined),
+                  disposeFinalPassModel().catch(() => undefined),
+                ]),
+              ).pipe(Effect.andThen(cleanupTagger.release), Effect.uninterruptible);
             }),
           ),
     ),
@@ -480,6 +529,57 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const loadFinalPassModel = async (
+    modelPath: string,
+    requestedAcceleration: SpeechAcceleration,
+    vadPath?: string,
+  ): Promise<LoadedModel> => {
+    for (let pending = finalPassLoading; pending; pending = finalPassLoading)
+      await pending.catch(() => undefined);
+    lifetime.signal.throwIfAborted();
+    if (finalPassModel && finalPassAcceleration === requestedAcceleration) {
+      scheduleUnload();
+      return finalPassModel;
+    }
+    const previous = finalPassModel;
+    if (previous) forgetFinalPassModel(previous);
+    const loadAbort = new AbortController();
+    const loadSignal = AbortSignal.any([loadAbort.signal, lifetime.signal]);
+    finalPassLoadAbort = loadAbort;
+    const pending = (async () => {
+      if (previous) await previous.dispose();
+      loadSignal.throwIfAborted();
+      const loaded = await nativeRuntime.loadNativeSpeechModel(
+        modelPath,
+        loadSignal,
+        undefined,
+        requestedAcceleration,
+        vadPath,
+      );
+      if (closing || loadSignal.aborted) {
+        await loaded.dispose();
+        loadSignal.throwIfAborted();
+        throw new SpeechBusyError({ operation: "final-pass model preparation" });
+      }
+      finalPassModel = loaded;
+      finalPassAcceleration = requestedAcceleration;
+      scheduleUnload();
+      return loaded;
+    })();
+    const release = () => {
+      if (finalPassLoading === pending) finalPassLoading = undefined;
+      if (finalPassLoadAbort === loadAbort) finalPassLoadAbort = undefined;
+    };
+    finalPassLoading = pending;
+    loadSignal.addEventListener("abort", release, { once: true });
+    try {
+      return await pending;
+    } finally {
+      loadSignal.removeEventListener("abort", release);
+      release();
+    }
+  };
+
   const speechError = (operation: string, cause: unknown): SpeechError =>
     isSpeechError(cause) ? cause : new SpeechOperationError({ operation, cause });
 
@@ -487,7 +587,9 @@ const make = Effect.gen(function* () {
     Effect.tryPromise({ try: run, catch: (cause) => speechError(operation, cause) });
 
   // A failed load or discarded stream can also leave no model to start the idle timer.
-  const releaseIfUnloaded = Effect.suspend(() => (model ? Effect.void : cleanupTagger.release));
+  const releaseIfUnloaded = Effect.suspend(() =>
+    model || finalPassModel ? Effect.void : cleanupTagger.release,
+  );
 
   // The busy slot is released by a finalizer, so interrupting the fiber frees it at
   // once instead of waiting for native work that may never settle.
@@ -572,7 +674,12 @@ const make = Effect.gen(function* () {
           ? "cpu"
           : "accelerated",
       modelUnloadTimeout: settings.speechModelUnloadTimeout,
-      modelLoadState: activeOperation || loading ? "busy" : model ? "loaded" : "unloaded",
+      modelLoadState:
+        activeOperation || loading || finalPassLoading
+          ? "busy"
+          : model || finalPassModel
+            ? "loaded"
+            : "unloaded",
       gpuDevices,
     };
   });
@@ -893,11 +1000,38 @@ const make = Effect.gen(function* () {
     const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
     const customWords = dictionary.map(({ term }) => term);
     const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
+    const readConversationTerms = Effect.fn("SpeechService.readConversationTerms")(function* () {
+      if (!wire.conversation || !conversationTerms) return [];
+      return yield* conversationTerms.top({
+        threadId: wire.conversation.threadId,
+        projectId: wire.conversation.projectId,
+        limit: SPEECH_VOCABULARY_LIMIT,
+      });
+    });
+    const qwenDefinition = getSpeechModel(FINAL_PASS_MODEL_ID);
+    const canUseQwenFinalPass =
+      wire.conversation !== undefined &&
+      qwenDefinition !== undefined &&
+      definition.id !== qwenDefinition.id &&
+      downloading?.modelId !== qwenDefinition.id &&
+      !(options.speechTranslateToEnglish && definition.supportsTranslation && language !== "en") &&
+      (options.speechLanguage === "auto" ||
+        qwenDefinition.languages.includes(options.speechLanguage));
     let correct: (text: string) => string = (text) => text;
-    const [modelPath, installedVadPath] = yield* Effect.all(
-      [installedModelPath(definition), store.installedPath(SILERO_VAD)],
+    const [modelPath, installedVadPath, qwenModelPath] = yield* Effect.all(
+      [
+        installedModelPath(definition),
+        store.installedPath(SILERO_VAD),
+        canUseQwenFinalPass
+          ? store.installedPath(qwenDefinition)
+          : Effect.succeed<string | undefined>(undefined),
+      ],
       { concurrency: "unbounded" },
     );
+    const streamVocabularyWords =
+      wire.conversation !== undefined && definition.id === FINAL_PASS_MODEL_ID
+        ? mergeSpeechVocabulary(customWords, options.speechHints, yield* readConversationTerms())
+        : recognitionWords;
     let streamModel = yield* attempt(operation, () =>
       loadModel(modelPath, definition, signal, settings.speechAcceleration, installedVadPath),
     );
@@ -909,6 +1043,9 @@ const make = Effect.gen(function* () {
     // (sent with nearly every recording) are not worth a second decode.
     const finalPass = () =>
       streamModel.supportsStreaming && streamModel.supportsVocabulary && customWords.length > 0;
+    const qwenFinalPass = () =>
+      qwenModelPath !== undefined && qwenDefinition !== undefined && !translateToEnglish;
+    const shouldBufferAudio = () => qwenFinalPass() || finalPass();
     const finalVadPath = finalPass()
       ? yield* silenceModelPath(streamModel, options, false)
       : undefined;
@@ -920,8 +1057,8 @@ const make = Effect.gen(function* () {
         streamModel.supportsTranslation &&
         language !== "en";
       const vocabulary =
-        streamModel.supportsVocabulary && !translateToEnglish && recognitionWords.length
-          ? recognitionWords
+        streamModel.supportsVocabulary && !translateToEnglish && streamVocabularyWords.length
+          ? streamVocabularyWords
           : undefined;
       const hint = nativeSpeechLanguage(streamModel.languages, language);
       nativeOptions = {
@@ -952,7 +1089,7 @@ const make = Effect.gen(function* () {
       loaded = streamModel;
       await beginStream();
       let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
-      const replay = finalPass() ? [...received] : received.splice(0, received.length);
+      const replay = shouldBufferAudio() ? [...received] : received.splice(0, received.length);
       for (const chunk of replay) {
         if (closed || signal.aborted) throw new Error("Speech stream is closed.");
         update = await streamModel.feed(chunk);
@@ -966,6 +1103,17 @@ const make = Effect.gen(function* () {
         await recoverOnCpu(cause);
       }
     });
+    // Start loading Qwen in the background while the user speaks so it is ready on finish.
+    let qwenLoadError: unknown;
+    const qwenReady =
+      qwenFinalPass() && qwenModelPath !== undefined
+        ? loadFinalPassModel(qwenModelPath, settings.speechAcceleration, installedVadPath).catch(
+            (cause: unknown) => {
+              qwenLoadError = cause;
+              return undefined;
+            },
+          )
+        : undefined;
     let busy = false;
     // Client revisions stay monotonic across a native restart, whose own counter resets.
     let revisionBase = 0;
@@ -992,7 +1140,7 @@ const make = Effect.gen(function* () {
               message: "Speech stream audio limit exceeded.",
             });
           const pcm = decodeSpeechPcm(bytes, wire.audioEncoding);
-          if (finalPass() || shouldRetainForRetry()) received.push(pcm);
+          if (shouldBufferAudio() || shouldRetainForRetry()) received.push(pcm);
           let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
           try {
             update = await streamModel.feed(pcm);
@@ -1022,9 +1170,9 @@ const make = Effect.gen(function* () {
           };
         }),
       finish: run(async () => {
-        let text: string;
+        let streamedText: string;
         try {
-          text = await streamModel.finish().catch(async (cause: unknown) => {
+          streamedText = await streamModel.finish().catch(async (cause: unknown) => {
             await recoverOnCpu(cause);
             if (closed || signal.aborted) throw cause;
             return streamModel.finish();
@@ -1033,38 +1181,152 @@ const make = Effect.gen(function* () {
           started = false;
           throw cause;
         }
-        if (text && finalPass()) {
-          const recording = new Float32Array(
-            received.reduce((sum, chunk) => sum + chunk.length, 0),
-          );
-          let offset = 0;
-          for (const chunk of received.splice(0, received.length)) {
-            recording.set(chunk, offset);
-            offset += chunk.length;
-          }
-          const inference = streamModel;
-          text = await inference
-            .transcribe(recording, nativeOptions, options.speechSilenceFiltering, finalVadPath)
-            .then(
-              (result) => result.text || text,
-              () => {
-                // The streamed text stands; a model that failed a run is not reused.
-                dropModel(inference);
-                return text;
-              },
-            );
-        }
+        const recording =
+          streamedText && shouldBufferAudio() && received.length > 0
+            ? concatAudio(received.splice(0, received.length))
+            : undefined;
         finished = true;
-        return correct(text);
+        return { streamedText, recording };
       }).pipe(
-        Effect.flatMap((text) =>
-          finalizeTranscript(
-            text,
-            options,
-            translateToEnglish ? "en" : language === "auto" ? undefined : language,
-            definition.id,
-            customWords,
-          ),
+        Effect.flatMap(({ streamedText, recording }) =>
+          Effect.gen(function* () {
+            const defaultLanguage = translateToEnglish
+              ? "en"
+              : language === "auto"
+                ? undefined
+                : language;
+            if (!streamedText || !recording) {
+              return yield* finalizeTranscript(
+                correct(streamedText),
+                options,
+                defaultLanguage,
+                definition.id,
+                customWords,
+              );
+            }
+            let finalPassText: string | undefined;
+            let finalPassModelId: string | undefined;
+            let finalLanguage = defaultLanguage;
+            let finalCorrect = correct;
+
+            if (qwenFinalPass() && qwenDefinition && qwenReady) {
+              const threadTerms = yield* readConversationTerms();
+              const qwenVocabulary = mergeSpeechVocabulary(
+                customWords,
+                options.speechHints,
+                threadTerms,
+              );
+              const qwenLanguage = effectiveSpeechLanguage(qwenDefinition, options.speechLanguage);
+              const runQwenPass = Effect.gen(function* () {
+                const loadedQwen = yield* Effect.tryPromise({
+                  try: (abortSignal) => {
+                    const onAbort = () => finalPassLoadAbort?.abort();
+                    abortSignal.addEventListener("abort", onAbort, { once: true });
+                    return qwenReady.finally(() =>
+                      abortSignal.removeEventListener("abort", onAbort),
+                    );
+                  },
+                  catch: (cause) => speechError("final-pass model preparation", cause),
+                });
+                if (!loadedQwen) {
+                  return yield* speechError(
+                    "final-pass model preparation",
+                    qwenLoadError ?? new Error("Final-pass model did not load."),
+                  );
+                }
+                const qwenVadPath =
+                  options.speechSilenceFiltering || !loadedQwen.supportsLongForm
+                    ? (vadPath ??
+                      finalVadPath ??
+                      installedVadPath ??
+                      (yield* acquireSilenceModel("recording")))
+                    : undefined;
+                const qwenHint = nativeSpeechLanguage(loadedQwen.languages, qwenLanguage);
+                const qwenOptions = {
+                  timestamps: "none" as const,
+                  ...(qwenHint ? { language: qwenHint } : {}),
+                  ...(loadedQwen.supportsVocabulary && qwenVocabulary.length > 0
+                    ? { vocabulary: qwenVocabulary }
+                    : {}),
+                };
+                const result = yield* Effect.tryPromise({
+                  try: (abortSignal) => {
+                    const onAbort = () => dropFinalPassModel(loadedQwen);
+                    abortSignal.addEventListener("abort", onAbort, { once: true });
+                    return loadedQwen
+                      .transcribe(
+                        recording,
+                        qwenOptions,
+                        options.speechSilenceFiltering,
+                        qwenVadPath,
+                      )
+                      .finally(() => abortSignal.removeEventListener("abort", onAbort));
+                  },
+                  catch: (cause) => {
+                    dropFinalPassModel(loadedQwen);
+                    return speechError("final-pass inference", cause);
+                  },
+                });
+                return { text: result.text, supportsVocabulary: loadedQwen.supportsVocabulary };
+              });
+
+              const qwenResult = yield* runQwenPass.pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("speech.final-pass.failed", {
+                    modelId: qwenDefinition.id,
+                    cause,
+                  }).pipe(Effect.as(undefined)),
+                ),
+                Effect.timeoutOption(FINAL_PASS_TIMEOUT),
+              );
+
+              if (Option.isNone(qwenResult)) {
+                yield* Effect.logWarning("speech.final-pass.timed-out", {
+                  modelId: qwenDefinition.id,
+                });
+              } else if (qwenResult.value && qwenResult.value.text.trim()) {
+                finalPassText = qwenResult.value.text;
+                finalPassModelId = qwenDefinition.id;
+                finalLanguage = qwenLanguage === "auto" ? undefined : qwenLanguage;
+                finalCorrect = makeSpeechTextCorrector(
+                  qwenResult.value.supportsVocabulary && qwenVocabulary.length > 0
+                    ? []
+                    : customWords,
+                  dictionary,
+                );
+              }
+            }
+
+            if (finalPassText === undefined && finalPass()) {
+              const inference = streamModel;
+              const parakeetResult = yield* Effect.tryPromise({
+                try: () =>
+                  inference.transcribe(
+                    recording,
+                    nativeOptions,
+                    options.speechSilenceFiltering,
+                    finalVadPath,
+                  ),
+                catch: () => {
+                  // The streamed text stands; a model that failed a run is not reused.
+                  dropModel(inference);
+                  return undefined;
+                },
+              }).pipe(Effect.orElseSucceed(() => undefined));
+              if (parakeetResult?.text.trim()) {
+                finalPassText = parakeetResult.text;
+                finalPassModelId = definition.id;
+              }
+            }
+
+            return yield* finalizeTranscript(
+              finalCorrect(finalPassText ?? streamedText),
+              options,
+              finalLanguage,
+              finalPassModelId ?? definition.id,
+              customWords,
+            );
+          }),
         ),
       ),
     };
@@ -1133,6 +1395,11 @@ const make = Effect.gen(function* () {
           yield* attempt("model removal", async () => {
             await loading?.catch(() => undefined);
             if (loadedModelId === modelId) await disposeModel();
+            if (modelId === FINAL_PASS_MODEL_ID) {
+              finalPassLoadAbort?.abort();
+              await finalPassLoading?.catch(() => undefined);
+              await disposeFinalPassModel();
+            }
           });
           yield* store
             .remove(definition)
