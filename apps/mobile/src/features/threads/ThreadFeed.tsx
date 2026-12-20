@@ -76,6 +76,7 @@ import {
   IDLE_COMPACTING_LABELS,
   fileQuotePreview,
   resolveUserMessageFileCards,
+  resolveSteerMarker,
   resolveUserMessagePresentation,
   splitUserMessageFileQuotes,
   withoutVoiceReferences,
@@ -394,7 +395,6 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { useForkFromRun } from "./useForkFromRun";
-import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
 import { fileChipClipboardPath, fileChipMenu, resolveFileChipTarget } from "./fileChipMenu";
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
@@ -2714,11 +2714,7 @@ function renderFeedEntry(
       const bubbleBodyVisible = foldRowId === null || foldExpanded;
       const intentBadge = entry.userMessageGrouping.continuesSteer
         ? null
-        : resolveUserMessageIntentBadge(
-            message.inputIntent,
-            message.projectedItem?.item.status === "pending",
-            props.m,
-          );
+        : resolveSteerMarker(message, props.m);
       const referenceIds = new Set(
         collectComposerContextReferences(renderedText).map((reference) => reference.contextId),
       );
@@ -2983,10 +2979,16 @@ function renderFeedEntry(
               {intentBadge ? (
                 <View
                   accessible
-                  accessibilityLabel={intentBadge.accessibilityLabel}
+                  accessibilityLabel={`${intentBadge.label}. ${intentBadge.description}`}
                   className="flex-row items-center gap-1"
                 >
-                  <SymbolView name="arrow.uturn.forward" size={12} tintColor={iconSubtleColor} />
+                  <SymbolView
+                    name={
+                      intentBadge.state === "undelivered" ? "slash.circle" : "arrow.uturn.forward"
+                    }
+                    size={12}
+                    tintColor={iconSubtleColor}
+                  />
                   <Text className="font-t3-medium text-xs text-foreground-secondary">
                     {intentBadge.label}
                   </Text>
