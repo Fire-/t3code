@@ -579,7 +579,7 @@ function KeepRecordingsRow() {
       settingKeys={["speechKeepRecordings"]}
       {...setting("speech-keep-recordings")}
       title={gt`Keep recordings`}
-      description={gt`Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.`}
+      description={gt`Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.`}
       control={
         <Switch
           aria-label={gt`Keep recordings`}

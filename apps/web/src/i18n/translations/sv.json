@@ -20845,7 +20845,7 @@
   "f7f02a74c7e47854": "projektordlistan",
   "d2ab60edcbe5bf62": "den gemensamma ordlistan",
   "e6e21aa4f4962202": "Keep recordings",
-  "6208330c5b6e447a": "Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.",
+  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
   "a723a1d6aaf921e4": "Rensningsmodellen sparades inte",
   "cd9b1c1e88f7f0e7": "Rensningsmodell",
   "d3b8e536205dde84": "Modell för rensning av transkriptioner, till exempel en billigare eller snabbare. När den är inaktiverad används modellen för textgenerering som konfigurerats för miljön.",

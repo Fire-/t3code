@@ -11,8 +11,8 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-/** Kept recordings are deleted after this long. */
-const SPEECH_RECORDING_RETENTION = Duration.days(14);
+/** Kept audio is deleted after this long; the small transcript and cleanup records stay as a dataset. */
+const SPEECH_AUDIO_RETENTION = Duration.days(14);
 
 const SAMPLE_RATE = 16_000;
 // Entry names start with a fixed-width UTC stamp, so names sort and compare by time.
@@ -71,9 +71,9 @@ const make = Effect.gen(function* () {
   );
 
   const prune = Effect.fn("SpeechRecordings.prune")(function* (now: DateTime.DateTime) {
-    const cutoff = entryStamp(DateTime.subtractDuration(now, SPEECH_RECORDING_RETENTION));
+    const cutoff = entryStamp(DateTime.subtractDuration(now, SPEECH_AUDIO_RETENTION));
     const stale = (yield* fs.readDirectory(directory)).filter(
-      (name) => ENTRY_NAME.test(name) && name < cutoff,
+      (name) => ENTRY_NAME.test(name) && name.endsWith(".wav") && name < cutoff,
     );
     yield* Effect.forEach(stale, (name) => fs.remove(path.join(directory, name)), {
       discard: true,

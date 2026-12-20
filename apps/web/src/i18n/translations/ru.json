@@ -22311,7 +22311,7 @@
   "f7f02a74c7e47854": "словарь проекта",
   "d2ab60edcbe5bf62": "общий словарь",
   "e6e21aa4f4962202": "Keep recordings",
-  "6208330c5b6e447a": "Save each dictation’s audio and transcripts in the environment’s state folder for 14 days, to test transcription changes against.",
+  "ae28071eec8fd884": "Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. Audio is deleted after 14 days.",
   "a723a1d6aaf921e4": "Модель очистки не сохранена",
   "cd9b1c1e88f7f0e7": "Модель очистки",
   "d3b8e536205dde84": "Модель для очистки расшифровки, например более дешёвая или быстрая. Если отключено, используется модель генерации текста этого окружения.",
