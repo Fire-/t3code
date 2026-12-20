@@ -44,6 +44,19 @@ export const cases = [
       "Return only the phrase about turning on the microphone. No camera, surrounding draft text, or extra directions.",
   },
   {
+    id: "draft-echo",
+    source:
+      "Haiku 5.5 with reasoning off returned composer_before instead of the new speech when the draft ended the prompt",
+    transcript: "Are there any license considerations I need to be aware of?",
+    before:
+      "So, does that mean it would actually be safe to push these as forks of other projects? ",
+    selection: "",
+    after: "",
+    cue: "",
+    rubric:
+      "Return only the question about license considerations. Do not include the existing question about forks.",
+  },
+  {
     id: "literal-cue",
     transcript: "the button says scratch that but it does not delete anything",
     before: "",
