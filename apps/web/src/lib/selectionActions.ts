@@ -7,6 +7,10 @@ const RELEASE_INSET = { x: 16, y: 14 };
 
 export type SelectionPoint = { x: number; y: number };
 
+// Touch selections keep changing under browser-owned drag handles, so their actions
+// wait for the selection to settle before they appear.
+const SELECTION_TOUCH_SETTLE_MS = 300;
+
 type SelectionToolbarSpace = {
   bounds: SelectionRect;
   viewport: { width: number; height: number };
@@ -93,19 +97,22 @@ export function observeSelectionActions({
    * interval. The action must then sit clear of the spot where a following click lands.
    */
   immediateMultiClick?: boolean;
-  /** `release` is where a single-click mouse or pen drag let go; null for every other selection. */
-  onSelection: (release: SelectionPoint | null) => void;
+  /** `release` is where a single-click mouse drag let go; null for touch, pen, and every other selection. */
+  onSelection: (release: SelectionPoint | null, touch: boolean) => void;
   onDismiss: (reason: "interaction" | "cancel") => void;
 }) {
   const document = element.ownerDocument;
   const view = document.defaultView!;
   let pointerDown = false;
   let gestureActive = false;
+  let touchGesture = false;
+  // The consumer shows touch offers as a chip that tracks its selection, not the
+  // pointer, so a touch offer outlives taps and scrolls that leave the selection be.
+  let touchOffer = false;
   let dismissed = false;
   let restorable = false;
   let timer: number | null = null;
   let frame: number | null = null;
-  let touch = false;
 
   const isActionTarget = (target: EventTarget | null) =>
     target !== null && (getActionElement?.()?.contains(target as Node) ?? false);
@@ -117,7 +124,7 @@ export function observeSelectionActions({
   };
   const cancel = () => {
     cancelPending();
-    pointerDown = gestureActive = false;
+    pointerDown = gestureActive = touchGesture = touchOffer = false;
     dismissed = true;
     restorable = false;
   };
@@ -126,17 +133,21 @@ export function observeSelectionActions({
     onDismiss("cancel");
   };
   const onContextMenu = () => {
+    // A touch long-press fires contextmenu while it selects text; that is not a
+    // menu request.
+    if (touchGesture) return;
     cancel();
     onDismiss("interaction");
   };
-  const schedule = (delay: number, point: SelectionPoint | null = null) => {
+  const schedule = (delay: number, touch: boolean, point: SelectionPoint | null = null) => {
+    touchOffer = touch;
     restorable = true;
     cancelPending();
     timer = view.setTimeout(() => {
       timer = null;
       frame = view.requestAnimationFrame(() => {
         frame = null;
-        onSelection(point);
+        onSelection(point, touch);
       });
     }, delay);
   };
@@ -146,7 +157,12 @@ export function observeSelectionActions({
       cancel();
       return;
     }
+    if (touchOffer) {
+      pointerDown = event.button === 0;
+      return;
+    }
     cancelPending();
+    touchGesture = false;
     pointerDown = event.button === 0;
     const inside = element.contains(event.target as Node);
     gestureActive = false;
@@ -160,8 +176,9 @@ export function observeSelectionActions({
     const target = event.target as Element | null;
     if (target?.closest("button, [role=button]")) return;
     gestureActive = event.button === 0 && !event.defaultPrevented;
+    // Pens drive the same long-press selection UI as fingers.
+    touchGesture = gestureActive && (event.pointerType === "touch" || event.pointerType === "pen");
     dismissed = !gestureActive;
-    touch = event.pointerType === "touch";
   };
   const onPointerUp = (event: PointerEvent) => {
     // Preventing pointerdown (for example on a toolbar) can suppress mouseup.
@@ -172,12 +189,22 @@ export function observeSelectionActions({
     pointerDown = false;
     if (!gestureActive) return;
     gestureActive = false;
+    // A touch tap's compatibility mouseup must not speak for its gesture; touch
+    // selections settle through selectionchange.
+    if (touchGesture) return;
     if (event.detail >= 2) {
-      schedule(immediateMultiClick ? 0 : SELECTION_MULTI_CLICK_INTERVAL_MS);
+      schedule(immediateMultiClick ? 0 : SELECTION_MULTI_CLICK_INTERVAL_MS, false);
     } else {
-      // Under a finger the actions would be hidden.
-      schedule(0, touch ? null : { x: event.clientX, y: event.clientY });
+      schedule(0, false, { x: event.clientX, y: event.clientY });
     }
+  };
+  const onPointerCancel = () => {
+    // Android ends a long-press with pointercancel once it owns the selection.
+    if (touchGesture) {
+      pointerDown = gestureActive = false;
+      return;
+    }
+    dismiss();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.currentTarget === document && event.composedPath().includes(element)) return;
@@ -195,15 +222,24 @@ export function observeSelectionActions({
       dismissed = false;
     }
   };
+  const onResize = () => {
+    // Android resizes the page as its keyboard opens or closes, so a long-press that
+    // blurs a text field resizes it mid-gesture. A touch offer does not sit at the
+    // selection, so the resize leaves nothing stale.
+    if (touchGesture || touchOffer) return;
+    dismiss();
+  };
   const onFocusIn = (event: FocusEvent) => {
     if (isActionTarget(event.target)) cancel();
     else if (!pointerDown && getActionElement?.()) dismiss();
   };
   const onScroll = () => {
+    if (touchOffer) return;
     cancelPending();
     // Autoscroll during a drag must not cancel that gesture's eventual release.
     if (!pointerDown) {
-      if (restoreAfterScroll && !dismissed && restorable) schedule(SELECTION_SCROLL_SETTLE_MS);
+      if (restoreAfterScroll && !dismissed && restorable)
+        schedule(SELECTION_SCROLL_SETTLE_MS, false);
       else dismissed = true;
     }
     onDismiss("cancel");
@@ -213,14 +249,14 @@ export function observeSelectionActions({
   element.addEventListener("pointerdown", onSelectionStart);
   view.addEventListener("pointerup", onPointerUp);
   view.addEventListener("mouseup", onMouseUp);
-  view.addEventListener("pointercancel", dismiss);
+  view.addEventListener("pointercancel", onPointerCancel);
   element.addEventListener("keydown", onKeyDown);
   document.addEventListener("keydown", onKeyDown);
   document.addEventListener("focusin", onFocusIn);
   element.addEventListener("contextmenu", onContextMenu, true);
   element.addEventListener("scroll", onScroll, true);
   view.addEventListener("blur", dismiss);
-  view.addEventListener("resize", dismiss);
+  view.addEventListener("resize", onResize);
 
   return {
     get pending() {
@@ -229,10 +265,15 @@ export function observeSelectionActions({
     cancel,
     selectionChanged() {
       if (isActionTarget(document.activeElement)) return;
-      if (pointerDown || gestureActive) {
+      if (touchGesture) {
+        // Browser-owned handles keep changing a touch selection; hide the actions
+        // while they move and offer them once it settles.
+        onDismiss("cancel");
+        schedule(SELECTION_TOUCH_SETTLE_MS, true);
+      } else if (pointerDown || gestureActive) {
         onDismiss("cancel");
       } else if (!dismissed && timer === null && frame === null) {
-        schedule(0);
+        schedule(0, false);
       }
     },
     dispose() {
@@ -241,14 +282,14 @@ export function observeSelectionActions({
       element.removeEventListener("pointerdown", onSelectionStart);
       view.removeEventListener("pointerup", onPointerUp);
       view.removeEventListener("mouseup", onMouseUp);
-      view.removeEventListener("pointercancel", dismiss);
+      view.removeEventListener("pointercancel", onPointerCancel);
       element.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
       element.removeEventListener("contextmenu", onContextMenu, true);
       element.removeEventListener("scroll", onScroll, true);
       view.removeEventListener("blur", dismiss);
-      view.removeEventListener("resize", dismiss);
+      view.removeEventListener("resize", onResize);
     },
   };
 }

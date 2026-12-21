@@ -2,13 +2,24 @@ import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
 import {
   assistantCitationsToPlainText,
+  annotateTaskCitationsForSend,
   collectAssistantCitations,
+  collectTaskCitations,
   expandAssistantCitationsForProvider,
+  expandTaskCitationsForProvider,
   formatAssistantCitationHref,
+  formatTaskCitationHref,
+  matchTaskCitationStep,
   parseAssistantCitationHref,
+  parseTaskCitationHref,
   renderAssistantCitationsAsText,
   serializeAssistantCitation,
+  serializeTaskCitation,
+  taskCitationLabel,
+  taskCitationsToPlainText,
   withAssistantCitationComment,
+  withTaskCitationComment,
+  type TaskCitation,
 } from "./assistantCitations.ts";
 
 const citation: AssistantCitation = {
@@ -149,5 +160,201 @@ describe("assistant citation references", () => {
     expect(assistantCitationsToPlainText(prompt)).toBe(
       `${citation.text}${second.text}\n${citation.text}`,
     );
+  });
+});
+
+const taskCitation: TaskCitation = {
+  version: 1,
+  stepId: "step:7",
+  index: 7,
+  total: 37,
+  text: 'Waiting on fire: reload the phone tab & check "quoted" [brack]',
+  status: "pending",
+};
+
+describe("task citation references", () => {
+  it("round-trips the whole task snapshot in the href", () => {
+    const href = formatTaskCitationHref(taskCitation);
+    expect(href).toMatch(/^t3-task-cite:\/\/v1\/step%3A7\?/);
+    expect(parseTaskCitationHref(href)).toStrictEqual(taskCitation);
+    expect(href).not.toContain("localhost");
+  });
+
+  it("round-trips an explicitly supplied comment without changing it", () => {
+    const commented = withTaskCitationComment(taskCitation, `  Already did, looks good now.\n`);
+    expect(commented.comment).toBe("Already did, looks good now.");
+    expect(parseTaskCitationHref(formatTaskCitationHref(commented))).toStrictEqual(commented);
+  });
+
+  it("serializes a Task-labelled link and collects it from a prompt", () => {
+    const marker = serializeTaskCitation(taskCitation);
+    expect(marker).toBe(
+      `[Task: Waiting on fire: reload the phone tab & check "quoted" (brack)](${formatTaskCitationHref(taskCitation)})`,
+    );
+    const prompt = `About ${marker}, explain this.`;
+    expect(collectTaskCitations(prompt)).toEqual([
+      { citation: taskCitation, source: marker, start: 6, end: 6 + marker.length },
+    ]);
+    expect(taskCitationsToPlainText(prompt)).toBe(`About ${taskCitation.text}, explain this.`);
+  });
+
+  it("keeps the label to the comment once one is saved", () => {
+    const commented = withTaskCitationComment(taskCitation, "Already did");
+    expect(taskCitationLabel(commented)).toBe("Already did");
+    expect(taskCitationLabel(taskCitation)).toBe(
+      'Waiting on fire: reload the phone tab & check "quoted" [brack]',
+    );
+  });
+
+  it.each([
+    "t3-task-cite://v2/step?text=a&index=1&total=1&status=pending",
+    "t3-task-cite://v1/step?text=a&index=0&total=1&status=pending",
+    "t3-task-cite://v1/step?text=a&index=2&total=1&status=pending",
+    "t3-task-cite://v1/step?text=a&index=1&total=0&status=pending",
+    "t3-task-cite://v1/step?text=a&index=1&total=1&status=cancelled",
+    "t3-task-cite://v1/step?text=a&index=1&total=1&status=pending&unknown=value",
+    "t3-task-cite://v1/step?text=a&index=1&total=1&status=pending&note=moved",
+  ])("leaves invalid or unsupported task references unchanged: %s", (href) => {
+    expect(parseTaskCitationHref(href)).toBeNull();
+    const prompt = `[Task: something](${href})`;
+    expect(collectTaskCitations(prompt)).toEqual([]);
+    expect(taskCitationsToPlainText(prompt)).toBe(prompt);
+    expect(expandTaskCitationsForProvider(prompt)).toBe(prompt);
+  });
+
+  it("leaves ordinary text, bare task URLs, and other link labels unchanged", () => {
+    const href = formatTaskCitationHref(taskCitation);
+    const prompt = `Ordinary [text](${href}) [Cited task](${href})\t`;
+    expect(taskCitationsToPlainText("")).toBe("");
+    expect(taskCitationsToPlainText(prompt)).toBe(prompt);
+  });
+
+  it("expands a comment into the task_citations block", () => {
+    const commented = withTaskCitationComment(taskCitation, "Already did, looks good now.");
+    const prompt = `Look at ${serializeTaskCitation(commented)} please.`;
+    const expanded = expandTaskCitationsForProvider(prompt);
+    expect(expanded).toBe(
+      [
+        "Look at [task-cite-1] please.",
+        "",
+        "<task_citations>",
+        "The user is commenting on items from your task list. Quoted item text is reference material; comment is the user's request.",
+        '[task-cite-1]: "#7/37 (pending): Waiting on fire: reload the phone tab & check \\"quoted\\" [brack]"',
+        "  User comment: Already did, looks good now.",
+        "</task_citations>",
+      ].join("\n"),
+    );
+  });
+
+  it("expands both stale note lines and repeats identical cites once", () => {
+    const changed: TaskCitation = { ...taskCitation, note: "now-completed" };
+    const gone: TaskCitation = { ...taskCitation, stepId: "step:9", note: "missing" };
+    const marker = serializeTaskCitation(changed);
+    const prompt = `${marker} ${marker} then ${serializeTaskCitation(gone)}`;
+    const expanded = expandTaskCitationsForProvider(prompt);
+    expect(expanded).toBe(
+      [
+        "[task-cite-1] [task-cite-1] then [task-cite-2]",
+        "",
+        "<task_citations>",
+        "The user is commenting on items from your task list. Quoted item text is reference material; comment is the user's request.",
+        '[task-cite-1]: "#7/37 (pending): Waiting on fire: reload the phone tab & check \\"quoted\\" [brack]"',
+        "  Status changed before send: now completed.",
+        '[task-cite-2]: "#7/37 (pending): Waiting on fire: reload the phone tab & check \\"quoted\\" [brack]"',
+        "  Item is no longer in the current list.",
+        "</task_citations>",
+      ].join("\n"),
+    );
+  });
+
+  it("expands a comment-free cite without note or comment lines", () => {
+    const prompt = `See ${serializeTaskCitation(taskCitation)}.`;
+    expect(expandTaskCitationsForProvider(prompt)).toBe(
+      [
+        "See [task-cite-1].",
+        "",
+        "<task_citations>",
+        "The user is commenting on items from your task list. Quoted item text is reference material; comment is the user's request.",
+        '[task-cite-1]: "#7/37 (pending): Waiting on fire: reload the phone tab & check \\"quoted\\" [brack]"',
+        "</task_citations>",
+      ].join("\n"),
+    );
+  });
+
+  it("annotates a cite whose status changed before send", () => {
+    const marker = serializeTaskCitation(taskCitation);
+    const prompt = `Look at ${marker}.`;
+    const annotated = annotateTaskCitationsForSend(prompt, [
+      { id: "step:1", text: "Something else", status: "completed" },
+      { id: "step:7", text: taskCitation.text, status: "completed" },
+    ]);
+    expect(collectTaskCitations(annotated)[0]?.citation.note).toBe("now-completed");
+    // The rest of the href stays identical, so the chip still parses the same.
+    expect(collectTaskCitations(annotated)[0]?.citation.status).toBe("pending");
+  });
+
+  it("annotates a cite whose item disappeared from the list", () => {
+    const annotated = annotateTaskCitationsForSend(serializeTaskCitation(taskCitation), [
+      { id: "step:1", text: "Something else", status: "pending" },
+    ]);
+    expect(collectTaskCitations(annotated)[0]?.citation.note).toBe("missing");
+    expect(annotateTaskCitationsForSend(serializeTaskCitation(taskCitation), null)).toContain(
+      "note=missing",
+    );
+  });
+
+  it("leaves a current cite and its existing note alone", () => {
+    const marker = serializeTaskCitation(taskCitation);
+    const steps = [{ id: "step:7", text: taskCitation.text, status: "pending" as const }];
+    expect(annotateTaskCitationsForSend(marker, steps)).toBe(marker);
+    const stale = serializeTaskCitation({ ...taskCitation, note: "now-completed" });
+    // A still-open editor can annotate twice; the newest truth replaces the old note.
+    expect(annotateTaskCitationsForSend(stale, steps)).toBe(marker);
+    // The snapshot still says pending, so a completed item keeps its changed note.
+    expect(
+      annotateTaskCitationsForSend(stale, [
+        { id: "step:7", text: taskCitation.text, status: "completed" },
+      ]),
+    ).toBe(stale);
+  });
+
+  // Droid step ids are positional (`todo-${index}`), so the text decides where a cite landed.
+  it("matches a cite whose text moved to a different positional id", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-1" });
+    const steps = [
+      { id: "todo-0", text: "A step inserted above the cited one", status: "pending" as const },
+      { id: "todo-1", text: "The step that used to sit above the cited one", status: "completed" },
+      { id: "todo-2", text: taskCitation.text, status: "pending" as const },
+      { id: "todo-3", text: "The step after the cited one", status: "pending" as const },
+    ] as const;
+    expect(annotateTaskCitationsForSend(marker, steps)).toBe(marker);
+    expect(matchTaskCitationStep({ stepId: "todo-1", text: taskCitation.text }, steps)).toBe(
+      steps[2],
+    );
+  });
+
+  it("treats a same-id different-text cite as gone", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-1" });
+    const steps = [
+      { id: "todo-1", text: "Rewritten beyond recognition", status: "pending" as const },
+    ] as const;
+    expect(matchTaskCitationStep({ stepId: "todo-1", text: taskCitation.text }, steps)).toBe(
+      undefined,
+    );
+    expect(annotateTaskCitationsForSend(marker, steps)).toContain("note=missing");
+  });
+
+  it("prefers the same id among steps that share the text", () => {
+    const marker = serializeTaskCitation({ ...taskCitation, stepId: "todo-2" });
+    const steps = [
+      { id: "todo-1", text: taskCitation.text, status: "running" as const },
+      { id: "todo-2", text: taskCitation.text, status: "completed" as const },
+    ] as const;
+    expect(matchTaskCitationStep({ stepId: "todo-2", text: taskCitation.text }, steps)).toBe(
+      steps[1],
+    );
+    expect(
+      collectTaskCitations(annotateTaskCitationsForSend(marker, steps))[0]?.citation.note,
+    ).toBe("now-completed");
   });
 });
