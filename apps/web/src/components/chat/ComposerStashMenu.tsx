@@ -1,7 +1,7 @@
 import { mSource, msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 
@@ -64,7 +64,7 @@ export function stashEntrySnippet(
   entry: PromptStashEntry,
   resolve: MessageResolver = mSource,
 ): { readonly text: string; readonly direction: TextDirection | undefined } {
-  const lines = assistantCitationsToPlainText(
+  const lines = citationsToPlainText(
     composerFileLinksToPlainText(
       replaceComposerContextReferences(entry.prompt, (reference) => reference.label),
     ),
