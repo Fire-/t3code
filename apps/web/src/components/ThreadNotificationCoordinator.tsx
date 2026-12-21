@@ -25,7 +25,7 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
-import { environmentThreadShells } from "../state/threads";
+import { childThreadApprovalsAtom, environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -41,7 +41,9 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import {
   createThreadNotificationGate,
+  escalationNotificationBody,
   isSnoozedForNotification,
+  takeNewEscalations,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
@@ -68,6 +70,8 @@ type ToastId = ReturnType<typeof toastManager.add>;
 interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
+  /** Parents with a child awaiting approval, watched for their escalations. */
+  escalationWatches: Map<ThreadId, () => void>;
   reconnecting: boolean;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
@@ -91,6 +95,7 @@ export function startThreadNotifications(
   >();
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
   let notificationSequence = 0;
+  const announcedEscalations = new Set<string>();
   let scopedProjectKeys: ReadonlySet<string> | null = null;
   const inProjectScope = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
     scopedProjectKeys === null || scopedProjectKeys.has(`${environmentId}:${thread.projectId}`);
@@ -182,8 +187,12 @@ export function startThreadNotifications(
     state: NotificationState,
     kind: ThreadNotificationKind,
     m: MessageResolver,
+    /** An escalated child approval: always an approval, described by its own text. */
+    escalationBody?: string,
   ) => {
-    const { thread, status } = state;
+    const { thread } = state;
+    const status = escalationBody === undefined ? state.status : "approval";
+    const body = escalationBody ?? thread.title;
     if (
       !inProjectScope(environmentId, thread) ||
       registry
@@ -234,7 +243,7 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: body,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -276,7 +285,7 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
@@ -372,6 +381,7 @@ export function startThreadNotifications(
     }
     entry.reconnecting = false;
     entry.previous = next;
+    watchEscalations(environmentId, entry);
     entry.gate.retain(new Set(next.keys()));
     const now = Date.now();
     for (const [prior, state] of changed) {
@@ -386,9 +396,48 @@ export function startThreadNotifications(
     }
   };
 
+  const watchEscalations = (environmentId: EnvironmentId, entry: WatchedEnvironment) => {
+    const asking = new Set(
+      [...entry.previous.values()]
+        .filter((state) => state.subagentRequest === "approval")
+        .map((state) => state.thread.id),
+    );
+    for (const [threadId, stop] of entry.escalationWatches) {
+      if (asking.has(threadId)) continue;
+      stop();
+      entry.escalationWatches.delete(threadId);
+    }
+    for (const threadId of asking) {
+      if (entry.escalationWatches.has(threadId)) continue;
+      entry.escalationWatches.set(
+        threadId,
+        registry.subscribe(
+          childThreadApprovalsAtom({ environmentId, threadId }),
+          (approvals) => {
+            for (const escalated of takeNewEscalations(approvals, announcedEscalations)) {
+              const state = entry.previous.get(threadId);
+              if (state === undefined || state.thread.archivedAt !== null) continue;
+              void getMessages().then((m) =>
+                present(
+                  environmentId,
+                  state,
+                  "input",
+                  m,
+                  escalationNotificationBody(escalated, state.thread.title, m),
+                ),
+              );
+            }
+          },
+          { immediate: true },
+        ),
+      );
+    }
+  };
+
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
     const entry: WatchedEnvironment = {
       previous: new Map(),
+      escalationWatches: new Map(),
       reconnecting: false,
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
@@ -441,6 +490,8 @@ export function startThreadNotifications(
       unsubscribeShell();
       unsubscribeRequests();
       unsubscribeDelegated();
+      for (const stop of entry.escalationWatches.values()) stop();
+      entry.escalationWatches.clear();
       entry.gate.clear();
     };
     return entry;
