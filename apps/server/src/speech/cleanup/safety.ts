@@ -97,6 +97,13 @@ function isProtected(word: string, terms: ProtectedTerms): boolean {
 const CLOSERS = "\"'”’)]}»";
 const endsTerminal = (word: string) => endsWithAny(trimEndChars(word, CLOSERS), ".?!。？！");
 
+/**
+ * An interjection that opens a sentence carries meaning ("Ah, I see"); the tagger labels a
+ * leading "Ah," filler. Inside a sentence, "ah" is usually a hesitation heard as "uh".
+ */
+const opensWithInterjection = (words: ReadonlyArray<string>, i: number) =>
+  ["ah", "oh", "wow"].includes(norm(words[i]!)) && (i === 0 || endsTerminal(words[i - 1]!));
+
 export const startsUppercaseLetter = (word: string) => {
   const first = chars(trimStartChars(word, "\"'([{“‘«"))[0];
   return first !== undefined && isUppercase(first);
@@ -441,6 +448,12 @@ export function enforce(
   terms: ProtectedTerms,
 ): number {
   let restored = 0;
+  actions.forEach((action, i) => {
+    if (action === "filler" && opensWithInterjection(words, i)) {
+      actions[i] = "keep";
+      restored += 1;
+    }
+  });
   let start = 0;
   while (start < actions.length) {
     if (actions[start] === "keep") {
