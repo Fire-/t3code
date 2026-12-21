@@ -3,6 +3,7 @@ import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -16,12 +17,20 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as Workflows from "../workflows/Workflows.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
+import { WEBHOOK_MAX_FILES_BODY_BYTES } from "./webhookFiles.ts";
 
 /** The relay enforces the same cap. */
 export const WEBHOOK_MAX_BODY_BYTES = 1024 * 1024;
 
 // The relay records this outcome header.
 const WEBHOOK_OUTCOME_HEADER = "x-t3-hook-outcome";
+
+const encodeFields = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+);
+
+const isMultipart = (contentType: string | undefined) =>
+  (contentType ?? "").split(";", 1)[0]!.trim().toLowerCase() === "multipart/form-data";
 
 const json = (
   status: number,
@@ -61,23 +70,61 @@ export const layer = HttpApiBuilder.group(
         });
       }
       const contentLength = Number(request.headers["content-length"] ?? "0");
-      if (!Number.isFinite(contentLength) || contentLength > WEBHOOK_MAX_BODY_BYTES) {
-        return json(413, { error: "body_too_large" }, "body_too_large");
-      }
-      // Chunked requests carry no content-length, so the reader itself is capped.
-      const body = yield* request.arrayBuffer.pipe(
-        Effect.map((buffer) => new Uint8Array(buffer)),
-        Effect.provideService(
-          HttpIncomingMessage.MaxBodySize,
-          ByteSize.bytes(WEBHOOK_MAX_BODY_BYTES),
-        ),
-        Effect.option,
-      );
+      const relaySource = request.headers["x-t3-relay-delivery-id"] !== undefined;
       const tooLarge = (error: string) =>
         Metrics.increment(Metrics.webhookDeliveriesTotal, {
           outcome: "body_too_large",
-          source: request.headers["x-t3-relay-delivery-id"] ? "relay" : "direct",
+          source: relaySource ? "relay" : "direct",
         }).pipe(Effect.as(json(413, { error }, "body_too_large")));
+      // Only a task that accepts files reads a larger body, and it streams it to disk. The relay
+      // caps what it forwards, so a relayed request keeps the usual cap.
+      const fileCap = relaySource ? WEBHOOK_MAX_BODY_BYTES : WEBHOOK_MAX_FILES_BODY_BYTES;
+      const filesResult =
+        Number.isFinite(contentLength) &&
+        contentLength <= fileCap &&
+        isMultipart(request.headers["content-type"]) &&
+        !params.hookId.startsWith(Workflows.HOOK_PREFIX)
+          ? yield* scheduledTasks
+              .receiveWebhookFiles({
+                hookId: params.hookId,
+                token: params.token,
+                headers: request.headers,
+                body: request.stream,
+                maxBytes: fileCap,
+                maxTextBytes: WEBHOOK_MAX_BODY_BYTES,
+              })
+              .pipe(Effect.result)
+          : undefined;
+      if (filesResult !== undefined && Result.isFailure(filesResult)) {
+        yield* Effect.logWarning("Webhook file intake failed").pipe(
+          Effect.annotateLogs({ hookId: params.hookId }),
+        );
+        return json(500, { error: "internal_error" }, "error");
+      }
+      const files =
+        filesResult?.success._tag === "received" ? filesResult.success.files : undefined;
+      if (filesResult?.success._tag === "rejected") {
+        return filesResult.success.reason === "too_large"
+          ? yield* tooLarge("body_too_large")
+          : json(400, { error: "invalid_multipart" }, "invalid");
+      }
+      if (files === undefined) {
+        if (!Number.isFinite(contentLength) || contentLength > WEBHOOK_MAX_BODY_BYTES) {
+          return json(413, { error: "body_too_large" }, "body_too_large");
+        }
+      }
+      // Chunked requests carry no content-length, so the reader itself is capped.
+      const body =
+        files !== undefined
+          ? Option.some(new Uint8Array(0))
+          : yield* request.arrayBuffer.pipe(
+              Effect.map((buffer) => new Uint8Array(buffer)),
+              Effect.provideService(
+                HttpIncomingMessage.MaxBodySize,
+                ByteSize.bytes(WEBHOOK_MAX_BODY_BYTES),
+              ),
+              Effect.option,
+            );
       if (Option.isNone(body)) return yield* tooLarge("body_too_large_or_unreadable");
       if (body.value.byteLength > WEBHOOK_MAX_BODY_BYTES) {
         return yield* tooLarge("body_too_large");
@@ -148,7 +195,10 @@ export const layer = HttpApiBuilder.group(
           query: queryIndex === -1 ? "" : request.url.slice(queryIndex + 1),
           headers,
           body: body.value,
-          bodyText: new TextDecoder().decode(body.value),
+          // A multipart body's text parts, never its file bytes.
+          bodyText:
+            files === undefined ? new TextDecoder().decode(body.value) : encodeFields(files.fields),
+          ...(files === undefined ? {} : { files }),
           ...(relayDeliveryId ? { relayDeliveryId } : {}),
           ...(relayReceivedAt ? { receivedAt: relayReceivedAt } : {}),
         })

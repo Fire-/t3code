@@ -48,6 +48,19 @@ describe("scheduleDraftForTask", () => {
     ).toStrictEqual({ type: "webhook", signature: null, maxDeliveryAgeMinutes: null, dedupe: {} });
   });
 
+  it("sends Accept files only once a task has turned it on", () => {
+    const draft = scheduleDraftForTask({ schedule: { type: "webhook", signature: null } });
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("acceptFiles");
+    expect(scheduleFromDraft({ ...draft, acceptFiles: true })).toMatchObject({ acceptFiles: true });
+    const accepting = scheduleDraftForTask({
+      schedule: { type: "webhook", signature: null, acceptFiles: true },
+    });
+    expect(accepting.acceptFiles).toBe(true);
+    expect(scheduleFromDraft({ ...accepting, acceptFiles: false })).toMatchObject({
+      acceptFiles: false,
+    });
+  });
+
   it("round-trips webhook filters and refuses an invalid one", () => {
     const filters = [
       { path: "headers.x-github-event", op: "equals", value: "pull_request" },

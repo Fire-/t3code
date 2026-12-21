@@ -57,6 +57,7 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as T3ProjectFileLoader from "../src/project/T3ProjectFileLoader.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
+import * as DocumentText from "../src/provider/DocumentText.ts";
 import * as ProviderInstallationGate from "../src/provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
@@ -165,6 +166,7 @@ const layerLaunch = ThreadLaunch.layer.pipe(Layer.provideMerge(layerProjectOrche
  * Tests that customize a service can provide their override before providing this layer.
  */
 export const layerMcpToolkitSupport = ScheduledTaskService.layer.pipe(
+  Layer.provide(DocumentText.layer),
   Layer.provideMerge(layerLaunch),
 );
 

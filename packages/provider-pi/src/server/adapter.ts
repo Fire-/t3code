@@ -27,6 +27,7 @@ import {
   type MessageId,
   type OrchestrationV2ProviderTurnTokenUsage,
   type TurnTokenUsage,
+  isPathOnlyAttachment,
 } from "@t3tools/contracts";
 import type { PiSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
@@ -4092,7 +4093,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
           if (path === null) continue;
-          if (attachment.mimeType.startsWith("image/")) {
+          if (attachment.mimeType.startsWith("image/") && !isPathOnlyAttachment(attachment)) {
             const bytes = yield* fileSystem.readFile(path);
             images.push({
               type: "image",

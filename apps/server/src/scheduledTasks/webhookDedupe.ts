@@ -1,9 +1,10 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Keys need a deterministic digest, not random bytes.
 import * as NodeCrypto from "node:crypto";
-import { ScheduledTask, ScheduledTaskError } from "@t3tools/contracts";
+import { ChatFileAttachment, ScheduledTask, ScheduledTaskError } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import type { ReceivedWebhookFiles } from "./webhookFiles.ts";
 import { renderWebhookPrompt, type WebhookRequest } from "./webhookTemplate.ts";
 
 function key(template: string | undefined, request: WebhookRequest): string {
@@ -44,13 +45,17 @@ const claimReplayKey = Effect.fn(function* (
 
 export const acceptWebhookDedupe = Effect.fn("ScheduledTaskService.acceptWebhookDedupe")(function* (
   task: ScheduledTask,
-  request: WebhookRequest,
+  request: WebhookRequest & { readonly files?: ReceivedWebhookFiles },
   deliveryId: string,
   now: number,
   reserve: Effect.Effect<void, "first_rejected" | "rejected">,
   reserveCoalescedLog: Effect.Effect<boolean>,
   checkCapacity: Effect.Effect<void, "queue_full" | ScheduledTaskError>,
-  replaceDeliveryRequest: (ownerId: string) => Effect.Effect<void, ScheduledTaskError>,
+  /** Also given the files of the request being replaced, which no window holds any more. */
+  replaceDeliveryRequest: (
+    ownerId: string,
+    replacedFiles: ReadonlyArray<ChatFileAttachment>,
+  ) => Effect.Effect<void, ScheduledTaskError>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const dedupe = task.schedule.type === "webhook" ? task.schedule.dedupe : undefined;
@@ -61,7 +66,8 @@ export const acceptWebhookDedupe = Effect.fn("ScheduledTaskService.acceptWebhook
   if (coalesceKey === "") return "run" as const;
   const pending = yield* sql<{
     delivery_id: string;
-  }>`SELECT delivery_id FROM scheduled_task_webhook_pending
+    request_json: string;
+  }>`SELECT delivery_id, request_json FROM scheduled_task_webhook_pending
     WHERE task_id = ${task.id} AND coalesce_key = ${coalesceKey} AND state = 'pending' AND due_at > ${now}`;
   const logCoalesced = pending.length > 0 ? yield* reserveCoalescedLog : true;
   if (pending.length === 0) {
@@ -76,11 +82,18 @@ export const acceptWebhookDedupe = Effect.fn("ScheduledTaskService.acceptWebhook
     query: request.query,
     headers: request.headers,
     bodyText: request.bodyText,
+    ...(request.files === undefined
+      ? {}
+      : { attachments: request.files.files.map((file) => file.attachment) }),
   });
   if (pending.length > 0) {
+    const replaced = yield* decodePendingRequest(pending[0]!.request_json).pipe(
+      Effect.map((previous) => previous.attachments ?? []),
+      Effect.orElseSucceed(() => []),
+    );
     yield* sql`UPDATE scheduled_task_webhook_pending SET request_json = ${requestJson},
       delivery_ids_json = json_insert(delivery_ids_json, '$[#]', ${deliveryId}) WHERE delivery_id = ${pending[0]!.delivery_id}`;
-    yield* replaceDeliveryRequest(pending[0]!.delivery_id);
+    yield* replaceDeliveryRequest(pending[0]!.delivery_id, replaced);
     return logCoalesced ? ("coalesced" as const) : ("coalesced_unlogged" as const);
   }
   // Expired windows are immutable, even if the scheduler has not dispatched them yet.
@@ -120,6 +133,7 @@ const PendingRequestJson = Schema.fromJsonString(
     query: Schema.String,
     headers: Schema.Record(Schema.String, Schema.String),
     bodyText: Schema.String,
+    attachments: Schema.optional(Schema.Array(ChatFileAttachment)),
   }),
 );
 const encodePendingRequest = Schema.encodeEffect(PendingRequestJson);

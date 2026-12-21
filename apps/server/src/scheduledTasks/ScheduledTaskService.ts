@@ -1,4 +1,5 @@
 import {
+  type ChatFileAttachment,
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -43,6 +44,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Exit from "effect/Exit";
 import * as FiberMap from "effect/FiberMap";
+import * as FileSystem from "effect/FileSystem";
 import * as Duration from "effect/Duration";
 import * as Metric from "effect/Metric";
 import * as Layer from "effect/Layer";
@@ -55,7 +57,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadMessageIntake from "../orchestration-v2/ThreadMessageIntake.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -94,6 +99,11 @@ import {
 } from "./webhookDedupe.ts";
 import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookFilter.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
+import {
+  deleteWebhookFiles,
+  receiveWebhookFiles as receiveWebhookFileParts,
+  type ReceivedWebhookFiles,
+} from "./webhookFiles.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -175,9 +185,21 @@ export interface WebhookTriggerRequest extends WebhookRequest {
   readonly hookId: string;
   readonly token: string;
   readonly body: Uint8Array;
+  /** A multipart body already streamed to disk; `bodyText` is then its text fields as JSON. */
+  readonly files?: ReceivedWebhookFiles;
   readonly relayDeliveryId?: string;
   readonly receivedAt?: string;
 }
+
+const requestBodyBytes = (request: WebhookTriggerRequest) =>
+  request.files?.bodyBytes ?? request.body.byteLength;
+const requestAttachments = (request: WebhookTriggerRequest) =>
+  request.files?.files.map((file) => file.attachment) ?? [];
+
+export type WebhookFilesResult =
+  | { readonly _tag: "skip" }
+  | { readonly _tag: "rejected"; readonly reason: "too_large" | "invalid" }
+  | { readonly _tag: "received"; readonly files: ReceivedWebhookFiles };
 
 export type WebhookDeliveryOutcome =
   | "accepted"
@@ -337,6 +359,18 @@ export class ScheduledTaskService extends Context.Service<
     readonly getWebhookDelivery: (
       input: ScheduledTaskGetWebhookDeliveryInput,
     ) => Effect.Effect<ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError>;
+    /**
+     * For an enabled task that accepts files, streams a multipart body to pending attachments,
+     * checking the token before reading. `skip` leaves the body for the ordinary capped path.
+     */
+    readonly receiveWebhookFiles: (input: {
+      readonly hookId: string;
+      readonly token: string;
+      readonly headers: Readonly<Record<string, string>>;
+      readonly body: Stream.Stream<Uint8Array, unknown>;
+      readonly maxBytes: number;
+      readonly maxTextBytes: number;
+    }) => Effect.Effect<WebhookFilesResult, ScheduledTaskError>;
     /** Verifies, logs and dispatches; returns after logging while the run continues in the background. */
     readonly triggerWebhook: (
       request: WebhookTriggerRequest,
@@ -554,6 +588,21 @@ export const layer = Layer.effect(
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+    const serverConfig = yield* ServerConfig.ServerConfig;
+    const fileSystem = yield* FileSystem.FileSystem;
+    // Files are claimed into the thread the way composer uploads are.
+    const intakeServices = yield* Effect.context<
+      | ServerConfig.ServerConfig
+      | FileSystem.FileSystem
+      | DocumentText.DocumentText
+      | ThreadManagementService.ThreadManagementService
+      | ThreadLaunchService.ThreadLaunchService
+    >();
+    const sendAttachments = yield* ThreadMessageIntake.makeAttachmentSender;
+    const deleteFiles = (attachments: ReadonlyArray<ChatFileAttachment>) =>
+      deleteWebhookFiles(serverConfig.attachmentsDir, attachments).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      );
     const serviceScope = yield* Effect.scope;
     // Every outcome write names its own run, so a newer run's watch replaces the task's last one.
     // A steering task would otherwise leave one watch per occurrence on a turn that never ends.
@@ -1369,6 +1418,7 @@ export const layer = Layer.effect(
       webhook?: {
         readonly deliveryId: string;
         readonly prompt: string;
+        readonly attachments: ReadonlyArray<ChatFileAttachment>;
         readonly dispatched: Ref.Ref<boolean>;
       },
       slot?: DateTime.DateTime,
@@ -1557,42 +1607,63 @@ export const layer = Layer.effect(
         // The orchestrator queues a steer-or-start prompt that would not join the running turn as is.
         const boundMode = scheduledTaskEffectiveSendMode(active);
 
+        const attachments = webhook?.attachments ?? [];
+        const send = (input: ThreadManagementService.ThreadManagementSendInput) =>
+          attachments.length === 0
+            ? threadManagement
+                .sendToThread(input)
+                .pipe(Effect.map((sent) => sent.delivery === "queued"))
+            : // Retryable, so a replay after an accepted send neither claims nor attaches again.
+              sendAttachments({ ...input, retryable: true }).pipe(
+                Effect.map((sent) =>
+                  "delivery" in sent ? sent.delivery === "queued" : sent.run.status === "queued",
+                ),
+                Effect.provideContext(intakeServices),
+              );
+
         // A bound thread can move to another project (No project to a project) while
         // this fires. Follow it; one move needs at most two retries. Same ids replay safely.
         const sendBound = (
           threadId: ThreadId,
           projectId: ProjectId,
           retries: number,
-        ): ReturnType<typeof threadManagement.sendToThread> =>
-          threadManagement
-            .sendToThread({
-              projectId,
-              commandId,
-              threadId,
-              messageId,
-              scheduledTaskId: active.id,
-              text: prompt,
-              attachments: [],
-              mode: boundMode,
-              ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
-              createdBy: active.createdBy,
-              creationSource: active.creationSource,
-            })
-            .pipe(
-              Effect.catchTags({
-                ThreadManagementThreadNotFoundError: (error) =>
-                  retries === 0
-                    ? Effect.fail(error)
-                    : threadManagement.getThreadShell(threadId).pipe(
-                        Effect.orElseSucceed(() => null),
-                        Effect.flatMap((shell) =>
-                          shell === null || shell.projectId === projectId
-                            ? Effect.fail(error)
-                            : sendBound(threadId, shell.projectId, retries - 1),
-                        ),
+        ): Effect.Effect<boolean, Effect.Error<ReturnType<typeof send>>> =>
+          send({
+            projectId,
+            commandId,
+            threadId,
+            messageId,
+            scheduledTaskId: active.id,
+            text: prompt,
+            attachments,
+            mode: boundMode,
+            ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
+            createdBy: active.createdBy,
+            creationSource: active.creationSource,
+          }).pipe(
+            Effect.catchTags({
+              ThreadManagementThreadNotFoundError: (error) =>
+                retries === 0
+                  ? Effect.fail(error)
+                  : threadManagement.getThreadShell(threadId).pipe(
+                      Effect.orElseSucceed(() => null),
+                      Effect.flatMap((shell) =>
+                        shell === null || shell.projectId === projectId
+                          ? Effect.fail(error)
+                          : sendBound(threadId, shell.projectId, retries - 1),
                       ),
-              }),
-            );
+                    ),
+            }),
+          );
+
+        const launch = (input: ThreadLaunchService.ThreadLaunchInput) =>
+          attachments.length === 0
+            ? threadLaunch.launch(input)
+            : // Claimed files need the thread id before launch; this one is stable across retries.
+              ThreadMessageIntake.launchThread({
+                ...input,
+                threadId: ThreadId.make(commandId),
+              }).pipe(Effect.provideContext(intakeServices));
 
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
         const dispatch =
@@ -1600,7 +1671,7 @@ export const layer = Layer.effect(
             ? yield* Effect.exit(
                 resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
                   Effect.flatMap((workspaceStrategy) =>
-                    threadLaunch.launch({
+                    launch({
                       commandId,
                       projectId: active.projectId,
                       title: active.title,
@@ -1613,7 +1684,7 @@ export const layer = Layer.effect(
                         messageId,
                         scheduledTaskId: active.id,
                         text: prompt,
-                        attachments: [],
+                        attachments,
                       },
                       createdBy: active.createdBy,
                       creationSource: active.creationSource,
@@ -1630,10 +1701,7 @@ export const layer = Layer.effect(
                 // The stored selection only seeds fresh threads. A bound run
                 // follows the thread's current provider, so it passes none.
                 sendBound(boundThreadId, active.projectId, 2).pipe(
-                  Effect.map((sent) => ({
-                    threadId: boundThreadId,
-                    queued: sent.delivery === "queued",
-                  })),
+                  Effect.map((queued) => ({ threadId: boundThreadId, queued })),
                 ),
               );
 
@@ -2214,6 +2282,10 @@ export const layer = Layer.effect(
                     ? existingTask.schedule.filters
                     : undefined),
               ),
+              ...((input.schedule.acceptFiles ??
+              (existingTask?.schedule.type === "webhook" && existingTask.schedule.acceptFiles))
+                ? { acceptFiles: true }
+                : {}),
             }
           : input.schedule.type === "once"
             ? { type: "once", runAt: iso(DateTime.makeUnsafe(input.schedule.runAt)) }
@@ -2574,15 +2646,29 @@ export const layer = Layer.effect(
     });
 
     const deliveryRequestBody = (request: WebhookTriggerRequest) => {
-      const truncated = request.body.byteLength > WEBHOOK_DELIVERY_LOG_BODY_LIMIT;
+      // Files are logged by name, type and size; their bytes stay out of the log.
+      const text =
+        request.files === undefined
+          ? request.bodyText
+          : JSON.stringify({
+              fields: request.files.fields,
+              files: request.files.files.map(({ field, attachment }) => ({
+                field,
+                name: attachment.name,
+                mimeType: attachment.mimeType,
+                sizeBytes: attachment.sizeBytes,
+              })),
+            });
+      const bytes = request.files === undefined ? request.body : new TextEncoder().encode(text);
+      const truncated = bytes.byteLength > WEBHOOK_DELIVERY_LOG_BODY_LIMIT;
       return {
         truncated,
         // Streaming decode drops a character the byte limit split, instead of ending in U+FFFD.
         body: truncated
-          ? new TextDecoder().decode(request.body.subarray(0, WEBHOOK_DELIVERY_LOG_BODY_LIMIT), {
+          ? new TextDecoder().decode(bytes.subarray(0, WEBHOOK_DELIVERY_LOG_BODY_LIMIT), {
               stream: true,
             })
-          : request.bodyText,
+          : text,
       };
     };
     const replaceDeliveryRequest = (deliveryId: string, request: WebhookTriggerRequest) => {
@@ -2590,7 +2676,7 @@ export const layer = Layer.effect(
       return sql`UPDATE scheduled_task_webhook_deliveries SET
         method = ${request.method}, query = ${redactQuery(request.query)},
         headers_json = ${encodeHeadersJson(redactHeaders(request.headers))}, body = ${logged.body},
-        body_bytes = ${request.body.byteLength}, body_truncated = ${logged.truncated ? 1 : 0}
+        body_bytes = ${requestBodyBytes(request)}, body_truncated = ${logged.truncated ? 1 : 0}
         WHERE delivery_id = ${deliveryId}`.pipe(Effect.asVoid, Effect.mapError(dedupeError));
     };
 
@@ -2650,7 +2736,7 @@ export const layer = Layer.effect(
                 ${redactQuery(input.request.query)},
                 ${encodeHeadersJson(redactHeaders(input.request.headers))},
                 ${loggedBody},
-                ${input.request.body.byteLength}, ${truncated ? 1 : 0}, ${input.outcome},
+                ${requestBodyBytes(input.request)}, ${truncated ? 1 : 0}, ${input.outcome},
                 ${input.signatureVerified ? 1 : 0}, ${encodeMissingFieldsJson(input.missing)},
                 ${input.renderedPrompt === null ? null : loggedWebhookPrompt(input.renderedPrompt)},
                 ${input.error ?? null}
@@ -2779,6 +2865,7 @@ export const layer = Layer.effect(
       task: ScheduledTask,
       deliveryId: string,
       prompt: string,
+      attachments: ReadonlyArray<ChatFileAttachment>,
     ) {
       const runOutcome = (outcome: "started" | "skipped" | "failed") =>
         Effect.all([
@@ -2786,7 +2873,7 @@ export const layer = Layer.effect(
           Metrics.increment(Metrics.webhookRunsTotal, { outcome }),
         ]);
       const dispatched = yield* Ref.make(false);
-      return yield* runTask(task, "webhook", { deliveryId, prompt, dispatched }).pipe(
+      return yield* runTask(task, "webhook", { deliveryId, prompt, attachments, dispatched }).pipe(
         Effect.flatMap(({ dispatchFailed }) =>
           dispatchFailed
             ? runOutcome("failed").pipe(
@@ -2860,8 +2947,20 @@ export const layer = Layer.effect(
       }
     });
 
-    const triggerWebhook: ScheduledTaskService["Service"]["triggerWebhook"] = (request) =>
-      triggerWebhookUnobserved(request).pipe(
+    const triggerWebhook: ScheduledTaskService["Service"]["triggerWebhook"] = (request) => {
+      const replacedFiles: Array<ChatFileAttachment> = [];
+      return triggerWebhookUnobserved(request, replacedFiles).pipe(
+        // Files belong to a run or a waiting window only once accepted; a window keeps the latest.
+        Effect.onExit((exit) => {
+          const handedOff =
+            Exit.isSuccess(exit) &&
+            exit.value._tag === "accepted" &&
+            (exit.value.outcome === "accepted" || exit.value.outcome === "coalesced");
+          return deleteFiles([
+            ...(handedOff ? [] : requestAttachments(request)),
+            ...(Exit.isSuccess(exit) ? replacedFiles : []),
+          ]);
+        }),
         // Accepted deliveries may have queued a coalescing window.
         Effect.ensuring(pendingWebhooks.invalidate),
         Effect.tapError(() => observeDelivery(request, "error", undefined, undefined)),
@@ -2869,15 +2968,19 @@ export const layer = Layer.effect(
         Effect.withSpan("ScheduledTaskService.triggerWebhook", {
           attributes: {
             "scheduled_task.webhook.method": request.method,
-            "scheduled_task.webhook.body_bytes": request.body.byteLength,
+            "scheduled_task.webhook.body_bytes": requestBodyBytes(request),
             "scheduled_task.webhook.source":
               request.relayDeliveryId === undefined ? "direct" : "relay",
           },
         }),
       );
+    };
 
     // triggerWebhook owns the operation span and its task-id annotation.
-    const triggerWebhookUnobserved = Effect.fnUntraced(function* (request: WebhookTriggerRequest) {
+    const triggerWebhookUnobserved = Effect.fnUntraced(function* (
+      request: WebhookTriggerRequest,
+      replacedFiles: Array<ChatFileAttachment>,
+    ) {
       // Refused before any lookup or log, so a blocked hook neither runs nor records a delivery.
       if (webhookPolicyBlock !== undefined) {
         return yield* observeDelivery(request, "blocked_by_policy", undefined, undefined).pipe(
@@ -3022,6 +3125,7 @@ export const layer = Layer.effect(
                 secret: row.webhook_secret,
                 headers: request.headers,
                 body: request.body,
+                ...(request.files === undefined ? {} : { bodyMac: request.files.bodyMac }),
               }).pipe(Effect.provideService(Mac.Mac, mac)));
             if (!verified) {
               yield* log("rejected_signature");
@@ -3121,7 +3225,10 @@ export const layer = Layer.effect(
                       reserve,
                       takeDedupeLogSlot(task.id, DateTime.toEpochMillis(now)),
                       checkCapacity,
-                      (ownerId) => replaceDeliveryRequest(ownerId, request),
+                      (ownerId, replaced) =>
+                        replaceDeliveryRequest(ownerId, request).pipe(
+                          Effect.tap(() => Effect.sync(() => replacedFiles.push(...replaced))),
+                        ),
                     ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
                     if (
                       outcome === "pending" ||
@@ -3243,8 +3350,15 @@ export const layer = Layer.effect(
           }
           yield* observe("accepted");
           const permit = yield* webhookPermit(task.id);
-          yield* runWebhookDelivery(task, deliveryId, rendered.prompt).pipe(
+          yield* runWebhookDelivery(
+            task,
+            deliveryId,
+            rendered.prompt,
+            requestAttachments(request),
+          ).pipe(
             permit.withPermits(1),
+            // The thread keeps its own copy; an immediate delivery has no later retry.
+            Effect.ensuring(deleteFiles(requestAttachments(request))),
             Effect.ensuring(release),
             // A relay-delivered webhook is traced to the relay; the run it starts is local work
             // whose spans carry workspace paths.
@@ -3368,6 +3482,7 @@ export const layer = Layer.effect(
                   task,
                   taskJson: task === snapshot ? null : yield* encodePendingTask(task),
                   rendered: renderWebhookPrompt(task.prompt, request, frameId),
+                  attachments: request.attachments ?? [],
                 };
               }).pipe(Effect.exit);
               if (Exit.isFailure(prepared)) {
@@ -3381,15 +3496,25 @@ export const layer = Layer.effect(
                 yield* remove;
                 continue;
               }
-              const { task, taskJson, rendered } = prepared.value;
+              const { task, taskJson, rendered, attachments } = prepared.value;
               if (rendered.prompt.trim().length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
                 yield* markDeliveryFailed(entry.delivery_id, PROMPT_TOO_LONG);
                 yield* releaseFailedDelivery(entry.delivery_id);
+                yield* deleteFiles(attachments);
               } else {
                 if (taskJson !== null)
                   yield* sql`UPDATE scheduled_task_webhook_pending SET task_json = ${taskJson} WHERE delivery_id = ${entry.delivery_id}`;
                 yield* sql`UPDATE scheduled_task_webhook_deliveries SET outcome = 'accepted', error = NULL, rendered_prompt = ${loggedWebhookPrompt(rendered.prompt)}, missing_fields_json = ${encodeMissingFieldsJson(rendered.missing)} WHERE delivery_id = ${entry.delivery_id}`;
-                if (!(yield* runWebhookDelivery(task, entry.delivery_id, rendered.prompt))) return;
+                if (
+                  !(yield* runWebhookDelivery(
+                    task,
+                    entry.delivery_id,
+                    rendered.prompt,
+                    attachments,
+                  ))
+                )
+                  return;
+                yield* deleteFiles(attachments);
               }
               yield* remove;
             }
@@ -3428,6 +3553,50 @@ export const layer = Layer.effect(
     });
     yield* scheduler.register("webhook-coalescing", dispatchPending());
 
+    const receiveWebhookFiles: ScheduledTaskService["Service"]["receiveWebhookFiles"] = Effect.fn(
+      "ScheduledTaskService.receiveWebhookFiles",
+    )(function* (input) {
+      const skip = { _tag: "skip" } as const;
+      if (webhookPolicyBlock !== undefined) return skip;
+      const taskId = decodeTaskId(input.hookId);
+      if (Option.isNone(taskId)) return skip;
+      const [row] = yield* getRows(taskId.value).pipe(
+        Effect.mapError((cause) =>
+          taskError("Could not load schedule task.", { taskId: taskId.value, cause }),
+        ),
+      );
+      if (
+        row === undefined ||
+        row.enabled !== 1 ||
+        row.webhook_token === null ||
+        !(yield* constantTimeEquals(input.token, row.webhook_token).pipe(
+          Effect.provideService(Digest.Digest, digest),
+        ))
+      ) {
+        return skip;
+      }
+      const schedule = yield* decodeScheduleJson(row.schedule_json).pipe(Effect.option);
+      if (
+        Option.isNone(schedule) ||
+        schedule.value.type !== "webhook" ||
+        schedule.value.acceptFiles !== true
+      ) {
+        return skip;
+      }
+      yield* Effect.annotateCurrentSpan({ "scheduled_task.id": row.task_id });
+      const received = yield* receiveWebhookFileParts({
+        headers: input.headers,
+        body: input.body,
+        maxBytes: input.maxBytes,
+        maxTextBytes: input.maxTextBytes,
+        secret: schedule.value.signature === null ? null : row.webhook_secret,
+        attachmentsDir: serverConfig.attachmentsDir,
+      }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem), Effect.result);
+      return Result.isFailure(received)
+        ? ({ _tag: "rejected", reason: received.failure.reason } as const)
+        : ({ _tag: "received", files: received.success } as const);
+    });
+
     return ScheduledTaskService.of({
       list,
       find: findTask,
@@ -3442,6 +3611,7 @@ export const layer = Layer.effect(
       rotateWebhookToken,
       listWebhookDeliveries,
       getWebhookDelivery,
+      receiveWebhookFiles,
       triggerWebhook,
     });
   }),

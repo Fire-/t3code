@@ -18872,6 +18872,11 @@
     ["request"],
     " en el prompt; solo lo que nombra llega al agente."
   ],
+  "c3aa95fb37a8dba5": [
+    "Guarda las subidas multipart/form-data (hasta 8 archivos, 100 MB) y las adjunta al mensaje de la ejecución como rutas de archivo. Las partes de texto funcionan como ",
+    ["bodyName"],
+    "."
+  ],
   "8df605370a81a1fa": "Omitir solicitudes con más de",
   "dc16de3948864be0": "minutos, opcional",
   "731eb6db78ec1eeb": "Ejecutar todas las solicitudes",
@@ -18942,6 +18947,7 @@
   "dac46f3c9d007f8b": "Una vez",
   "3a851981dc1fdfc4": "Cada intervalo",
   "dff69f5877b71ab0": "Al recibir un webhook",
+  "59c7917eb111418a": "Aceptar archivos",
   "0d15db4c81851479": "Las solicitudes con la misma clave solo se ejecutan una vez en 7 días.",
   "a844a27ea5562bea": "La agrupación ejecuta una vez la carga más reciente cuando se cierra la ventana abierta por la primera entrega. Las claves vacías se ejecutan con normalidad.",
   "3251afd79525a3fd": "Exigir firma",

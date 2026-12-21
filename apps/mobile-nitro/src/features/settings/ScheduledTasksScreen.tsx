@@ -1312,6 +1312,30 @@ function ScheduledTaskEditor(props: {
               disabled={disabled}
               onChange={(maxDeliveryAgeMinutes) => updateSchedule({ maxDeliveryAgeMinutes })}
             />
+            <Hairline key="accept-files-separator" />
+            <View
+              key="accept-files"
+              layout={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                minHeight: 52,
+                paddingLeft: 18,
+                paddingRight: 18,
+              }}
+            >
+              <Text fontSize={17} color={theme.foreground} layout={{ flex: 1 }}>
+                {m(msg("Accept files"))}
+              </Text>
+              <Switch
+                value={draft.schedule.acceptFiles}
+                disabled={disabled}
+                onChange={(acceptFiles) => updateSchedule({ acceptFiles })}
+              />
+            </View>
+            <Caption key="accept-files-hint">
+              {m(msg("Uploads attach to the run's message as file paths. Up to 8 files, 100 MB."))}
+            </Caption>
             <WebhookFilterRows
               key="filters"
               filters={draft.schedule.filters}
