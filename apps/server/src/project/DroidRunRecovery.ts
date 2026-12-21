@@ -71,7 +71,8 @@ type Step =
       readonly message?: OrchestrationV2ConversationMessage;
     };
 
-/** Handoff history keeps only messages, so each AskUser exchange is retold as a question and an answer. */
+/** Handoff history keeps only messages, so each AskUser exchange is retold as a question and an answer.
+ * Replace the tool row rather than keeping it: upstream now renders dynamic tools as placeholders. */
 function withAskUserExchanges(
   items: ReadonlyArray<OrchestrationV2TurnItem>,
   derive: IdAllocator.IdAllocatorV2Derive,
@@ -106,9 +107,8 @@ function withAskUserExchanges(
       text: `<ask_user>\n${questionnaire}\n</ask_user>`,
       streaming: false,
     };
-    if (typeof item.output !== "string" || item.output.trim() === "") return [item, question];
+    if (typeof item.output !== "string" || item.output.trim() === "") return [question];
     return [
-      item,
       question,
       {
         ...synthetic("response"),
