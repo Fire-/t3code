@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  TextGenerationError,
   type ModelSelection,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -53,12 +54,19 @@ const makeTestOrchestrationAdapter = (instanceId: ProviderInstanceId, driver: Pr
 const makeRecordingTextGeneration = (
   calls: ModelSelection[],
   replyJson: string,
-  options: { readonly investigatesCheckout?: boolean } = {},
+  options: { readonly investigatesCheckout?: boolean; readonly unavailable?: string } = {},
 ) => {
   const runner: TextGenerationOperations.Runner = (request) =>
-    Effect.sync(() => {
+    Effect.gen(function* () {
       calls.push(request.modelSelection);
-    }).pipe(Effect.andThen(TextGenerationOperations.decodeJsonReply(request, "Test", replyJson)));
+      if (options.unavailable !== undefined) {
+        return yield* new TextGenerationError({
+          operation: request.operation,
+          detail: options.unavailable,
+        });
+      }
+      return yield* TextGenerationOperations.decodeJsonReply(request, "Test", replyJson);
+    });
   return TextGenerationOperations.fromRunner(
     "Test",
     options.investigatesCheckout === false
@@ -247,6 +255,137 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
   }),
 );
 
+const FALLBACK_SCENARIOS = [
+  "primary unavailable",
+  "primary reply invalid",
+  "no fallback set",
+  "fallback is the selected model",
+  "primary disabled",
+  "both unavailable",
+] as const;
+
+it.effect.each(FALLBACK_SCENARIOS)("text generation fallback model: %s", (scenario) =>
+  Effect.gen(function* () {
+    const primary = ProviderInstanceId.make("codex");
+    const backup = ProviderInstanceId.make("claude_work");
+    const selection = { instanceId: primary, model: "chat-model" };
+    const fallback = { instanceId: backup, model: "fallback-model" };
+    const calls: ModelSelection[] = [];
+    const reply = JSON.stringify({ title: "Generated title" });
+    const makeInstance = (
+      instanceId: ProviderInstanceId,
+      driver: ProviderDriverKind,
+      textGeneration: ProviderInstance["textGeneration"],
+      enabled: boolean,
+    ): ProviderInstance => ({
+      instanceId,
+      driverKind: driver,
+      continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+      displayName: undefined,
+      enabled: true,
+      snapshot: makeStaticSnapshot({
+        instanceId,
+        driver,
+        enabled,
+        installed: true,
+        status: enabled ? "ready" : "disabled",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "1970-01-01T00:00:00Z",
+        models: [],
+        slashCommands: [],
+        skills: [],
+      }),
+      orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+      textGeneration,
+    });
+    const instances = [
+      makeInstance(
+        primary,
+        ProviderDriverKind.make("codex"),
+        scenario === "primary reply invalid"
+          ? makeRecordingTextGeneration(calls, "not json")
+          : makeRecordingTextGeneration(calls, reply, { unavailable: "Usage limit reached." }),
+        scenario !== "primary disabled",
+      ),
+      makeInstance(
+        backup,
+        ProviderDriverKind.make("claudeAgent"),
+        makeRecordingTextGeneration(
+          calls,
+          reply,
+          scenario === "both unavailable" ? { unavailable: "Connection refused." } : {},
+        ),
+        true,
+      ),
+    ];
+    const service = yield* TextGeneration.make.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerProviderInstanceRegistry(instances),
+          TextGenerators.layer.pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected http request")),
+              ),
+            ),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(NodeCrypto.layer),
+          ),
+          layerEmptySourceControlRegistry,
+          ProviderInstallationGate.layer,
+        ).pipe(
+          Layer.provideMerge(
+            ServerSettings.layerTest({
+              providerInstances: { [backup]: { driver: ProviderDriverKind.make("claudeAgent") } },
+              textGenerationFallbackModelSelection:
+                scenario === "no fallback set"
+                  ? null
+                  : scenario === "fallback is the selected model"
+                    ? selection
+                    : fallback,
+            }),
+          ),
+        ),
+      ),
+    );
+    const generated = yield* service
+      .generateThreadTitle({
+        cwd: "/tmp",
+        message: "hello",
+        linkedContext: "",
+        modelSelection: selection,
+      })
+      .pipe(Effect.exit);
+
+    switch (scenario) {
+      case "primary unavailable":
+        expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+        expect(calls).toEqual([selection, fallback]);
+        return;
+      case "primary disabled":
+        // The dedicated fallback replaces the automatic pick of another instance's default model.
+        expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
+        expect(calls).toEqual([fallback]);
+        return;
+      case "primary reply invalid":
+      case "no fallback set":
+      case "fallback is the selected model":
+        expect(Exit.isFailure(generated)).toBe(true);
+        expect(calls).toEqual([selection]);
+        return;
+      case "both unavailable": {
+        const failure = yield* Effect.flip(generated);
+        expect(failure.detail).toBe(
+          "Usage limit reached. The fallback model also failed: Connection refused.",
+        );
+        expect(calls).toEqual([selection, fallback]);
+        return;
+      }
+    }
+  }),
+);
 it.effect.each(["openrouter", "opencode"] as const)(
   "a review guide aimed at %s falls back to an agent that can read the checkout",
   (writer) =>
