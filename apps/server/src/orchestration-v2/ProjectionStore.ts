@@ -96,6 +96,8 @@ import {
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   orchestrationV2RunWorkStartedAt,
+  orchestrationV2UserWaits,
+  orchestrationV2WorkClock,
   RunId,
   MessageId,
   RuntimeRequestId,
@@ -1836,6 +1838,7 @@ type ShellThreadRow = {
   readonly activity_run_started_at: string | null;
   readonly runless_work_status: string | null;
   readonly runless_work_started_at: string | null;
+  readonly activity_run_requests_json: string;
   readonly last_error: string | null;
   readonly terminal_failure_payload_json: string | null;
   readonly blocking_run_id: string | null;
@@ -2064,6 +2067,9 @@ const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
 );
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
+);
+const decodeRuntimeRequestPayloads = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(OrchestrationV2RuntimeRequestJsonSchema)),
 );
 const decodeMessagePayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
@@ -2491,6 +2497,13 @@ export function threadShellFromProjection(
   const activityRun =
     runs.filter(isActivityRunForShell).toSorted((left, right) => right.ordinal - left.ordinal)[0] ??
     null;
+  const activityClock =
+    activityRun === null
+      ? null
+      : orchestrationV2WorkClock(
+          orchestrationV2RunWorkStartedAt(activityRun),
+          orchestrationV2UserWaits(projection.runtimeRequests),
+        );
   const liveRunIds = new Set(runs.filter(isActivityRunForShell).map((run) => run.id));
   const runlessWork =
     activityRun === null && isProviderNativeSubagentThread(projection.thread)
@@ -2636,10 +2649,11 @@ export function threadShellFromProjection(
     activityRunStatus: activityRun?.status ?? runlessWorkStatus,
     activityRunStartedAt:
       activityRun !== null
-        ? orchestrationV2RunWorkStartedAt(activityRun)
+        ? (activityClock?.startedAt ?? null)
         : runlessWorkStatus === null
           ? null
           : (runlessWork?.startedAt ?? null),
+    activityRunPausedAt: activityClock?.pausedAt ?? null,
     status: latestRun?.status ?? "idle",
     ...threadErrorSummary(
       latestRootProviderFailure(latestRun, projection.turnItems),
@@ -2838,6 +2852,7 @@ type ShellThreadState = {
   readonly handoffBlocked: boolean;
   readonly activityRunStatus: ShellActivityRunStatus | null;
   readonly activityRunStartedAt: DateTime.Utc | null;
+  readonly activityRunPausedAt: DateTime.Utc | null;
   readonly lastError: string | null;
   readonly lastErrorClass: OrchestrationV2ThreadShell["lastErrorClass"];
   readonly lastErrorCode: OrchestrationV2ThreadShell["lastErrorCode"];
@@ -2932,6 +2947,7 @@ function shellFromState(input: {
     ...(input.state.handoffBlocked ? { handoffBlocked: true as const } : {}),
     activityRunStatus: input.state.activityRunStatus,
     activityRunStartedAt: input.state.activityRunStartedAt,
+    activityRunPausedAt: input.state.activityRunPausedAt,
     status: input.state.latestRunStatus,
     lastError: input.state.lastError,
     lastErrorClass: input.state.lastErrorClass,
@@ -12756,6 +12772,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${runlessWorkShellColumn("status")} AS runless_work_status,
               ${runlessWorkShellColumn("started_at")} AS runless_work_started_at,
               (
+                -- Requests that can pause the activity run's work clock: open, or answered after it began.
+                SELECT json_group_array(json(request.payload_json))
+                FROM orchestration_v2_projection_runs activity
+                CROSS JOIN orchestration_v2_projection_runtime_requests request
+                WHERE activity.run_id = (
+                  SELECT r.run_id
+                  FROM orchestration_v2_projection_runs r
+                    INDEXED BY orchestration_v2_projection_runs_thread_status_idx
+                  WHERE r.thread_id = t.thread_id
+                    AND r.status IN ('preparing', 'starting', 'running', 'waiting')
+                    AND NOT ${isSilentShellRun("r")}
+                  ORDER BY r.ordinal DESC, r.run_id DESC
+                  LIMIT 1
+                )
+                  AND request.thread_id = t.thread_id
+                  AND (
+                    request.status = 'pending'
+                    OR request.resolved_at > COALESCE(
+                      json_extract(activity.payload_json, '$.workStartedAt'),
+                      json_extract(activity.payload_json, '$.startedAt'),
+                      activity.requested_at
+                    )
+                  )
+              ) AS activity_run_requests_json,
+              (
                 SELECT json_extract(session.payload_json, '$.lastError')
                 -- Keep bindings outermost: one provider instance can hold every session.
                 FROM orchestration_v2_projection_provider_session_bindings binding
@@ -13615,6 +13656,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           turnItems: pendingTurnItems.filter((item) => item.owedDelivery !== true),
           activeProviderThreadId: thread.activeProviderThreadId,
         });
+        const activityRequests =
+          row.activity_run_started_at === null
+            ? []
+            : yield* decodeRuntimeRequestPayloads(row.activity_run_requests_json);
         return {
           thread,
           latestRunId,
@@ -13634,7 +13679,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             turnItems: pendingTurnItemsByThreadId.get(thread.id) ?? [],
           }),
           handoffBlocked: row.handoff_blocked === 1,
-          ...shellActivity(row),
+          ...shellActivity(row, activityRequests),
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
@@ -13661,7 +13706,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         } satisfies ShellThreadState;
       });
 
-    const shellActivity = (row: ShellThreadRow) => {
+    const shellActivity = (
+      row: ShellThreadRow,
+      requests: Parameters<typeof orchestrationV2UserWaits>[0],
+    ) => {
       const runStatus =
         row.activity_run_status === "preparing" ||
         row.activity_run_status === "starting" ||
@@ -13671,11 +13719,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           : null;
       const runlessStatus =
         runStatus === null ? runlessWorkActivityStatus(row.runless_work_status) : null;
-      const startedAt =
-        runlessStatus === null ? row.activity_run_started_at : row.runless_work_started_at;
+      if (runlessStatus !== null) {
+        return {
+          activityRunStatus: runlessStatus,
+          activityRunStartedAt:
+            row.runless_work_started_at === null
+              ? null
+              : DateTime.makeUnsafe(row.runless_work_started_at),
+          activityRunPausedAt: null,
+        };
+      }
+      const clock =
+        row.activity_run_started_at === null
+          ? null
+          : orchestrationV2WorkClock(
+              DateTime.makeUnsafe(row.activity_run_started_at),
+              orchestrationV2UserWaits(requests),
+            );
       return {
-        activityRunStatus: runStatus ?? runlessStatus,
-        activityRunStartedAt: startedAt === null ? null : DateTime.makeUnsafe(startedAt),
+        activityRunStatus: runStatus,
+        activityRunStartedAt: clock?.startedAt ?? null,
+        activityRunPausedAt: clock?.pausedAt ?? null,
       };
     };
 
