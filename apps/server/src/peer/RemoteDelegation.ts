@@ -8,7 +8,6 @@ import {
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadSendInput,
@@ -39,6 +38,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import type { DelegateTaskInput } from "../mcp/threadIdentityMcp.ts";
 import {
   providerOptionDescriptors,
   resolveInteractionMode,
@@ -103,8 +103,8 @@ export class RemoteDelegation extends Context.Service<
   {
     readonly delegate: (
       scope: ThreadScope,
-      input: OrchestratorMcpDelegateTaskInput & {
-        readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
+      input: DelegateTaskInput & {
+        readonly target: NonNullable<DelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
       },
@@ -385,6 +385,7 @@ const make = Effect.gen(function* () {
               ? { type: "worktree" as const, startFromOrigin: true }
               : { type: "root" as const },
           message: task,
+          ...(input.identity === undefined ? {} : { identity: input.identity }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {
