@@ -1,7 +1,12 @@
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
-import type { ChatAttachment, ModelSelection, ProviderApprovalDecision } from "@t3tools/contracts";
+import {
+  isPathOnlyAttachment,
+  type ChatAttachment,
+  type ModelSelection,
+  type ProviderApprovalDecision,
+} from "@t3tools/contracts";
 import type {
   Agent,
   Command,
@@ -448,14 +453,7 @@ export const toOpenCodeFileParts = Effect.fn("OpenCodeRuntime.toOpenCodeFilePart
     const parts: Array<FilePartInput> = [];
 
     for (const attachment of input.attachments ?? []) {
-      if (
-        attachment.type === "file" &&
-        "source" in attachment &&
-        attachment.source?._tag === "pasted-text"
-      ) {
-        continue;
-      }
-      if (!isOpenCodeNativeFilePart(attachment)) {
+      if (isPathOnlyAttachment(attachment) || !isOpenCodeNativeFilePart(attachment)) {
         continue;
       }
       const attachmentPath = input.resolveAttachmentPath(attachment);
