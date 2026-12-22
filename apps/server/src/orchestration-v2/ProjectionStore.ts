@@ -133,7 +133,10 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
-import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
+import {
+  boundTurnFoldClassificationText,
+  TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS,
+} from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
 import {
@@ -3139,16 +3142,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ORDER BY ordinal DESC LIMIT 1
       `.pipe(Effect.map((rows) => rows[0]?.run_id ?? null));
 
-    const TURN_FOLD_LONG_TEXT_SENTINEL = "x".repeat(TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS);
+    // Long replies leave SQL whole: only the full text shows whether they have structure, and
+    // boundTurnFoldClassificationText reduces them to a stand-in before anything keeps them.
     const boundAssistantFoldTextSql = (rawExpr: Statement.Fragment) => sql`
       CASE
         WHEN ${rawExpr} IS NULL THEN NULL
         WHEN ${rawExpr} = '' THEN ''
         WHEN length(${rawExpr}) <= ${TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS} THEN ${rawExpr}
         WHEN trim(${rawExpr}, ${JAVASCRIPT_TRIM_WHITESPACE}) = '' THEN ' '
-        WHEN length(trim(${rawExpr}, ${JAVASCRIPT_TRIM_WHITESPACE})) <= ${TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS}
-          THEN trim(${rawExpr}, ${JAVASCRIPT_TRIM_WHITESPACE})
-        ELSE ${TURN_FOLD_LONG_TEXT_SENTINEL}
+        ELSE trim(${rawExpr}, ${JAVASCRIPT_TRIM_WHITESPACE})
       END
     `;
 
@@ -4923,7 +4925,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   attemptStatus: row.attempt_status,
                   persistentOutput: row.persistent_output === 1,
                   ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
-                  ...(row.assistant_text === null ? {} : { text: row.assistant_text }),
+                  ...(row.assistant_text === null
+                    ? {}
+                    : { text: boundTurnFoldClassificationText(row.assistant_text) }),
                   ...(phase === undefined ? {} : { phase }),
                   ...(row.assistant_delivery === "async" ? { delivery: "async" as const } : {}),
                   ...(row.assistant_streaming === null
@@ -10661,7 +10665,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (runMap === undefined) continue;
           const phase = assistantPhase(row.assistant_phase);
           runMap.set(`${row.thread_id}:${row.turn_item_id}`, {
-            ...(row.assistant_text === null ? {} : { text: row.assistant_text }),
+            ...(row.assistant_text === null
+              ? {}
+              : { text: boundTurnFoldClassificationText(row.assistant_text) }),
             ...(phase === undefined ? {} : { phase }),
             ...(row.assistant_delivery === "async" ? { delivery: "async" as const } : {}),
             ...(row.assistant_streaming === null
