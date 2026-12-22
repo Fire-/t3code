@@ -212,7 +212,8 @@
     "./threadFindBlockTags": "./src/threadFindBlockTags.ts",
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
-    "./turnFoldReplies": "./src/turnFoldReplies.ts"
+    "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./turnTimeLine": "./src/turnTimeLine.ts"
   },
   "scripts": {
     "test": "vp test run --config ../../vite.config.ts --dir ."
