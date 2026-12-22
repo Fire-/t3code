@@ -50,6 +50,7 @@ import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
+import { detectVocabularyEcho } from "./vocabularyEcho.ts";
 
 const PREPARED_MODEL_IDLE_MS = 5 * 60_000;
 export const FINAL_PASS_MODEL_ID = "handy-computer/Qwen3-ASR-1.7B-gguf";
@@ -1292,9 +1293,18 @@ const make = Effect.gen(function* () {
                 Effect.timeoutOption(FINAL_PASS_TIMEOUT),
               );
 
+              const vocabularyEcho =
+                Option.isSome(qwenResult) && qwenResult.value?.supportsVocabulary
+                  ? detectVocabularyEcho(streamedText, qwenResult.value.text, qwenVocabulary)
+                  : undefined;
               if (Option.isNone(qwenResult)) {
                 yield* Effect.logWarning("speech.final-pass.timed-out", {
                   modelId: qwenDefinition.id,
+                });
+              } else if (vocabularyEcho) {
+                yield* Effect.logWarning("speech.final-pass.vocabulary-echo", {
+                  modelId: qwenDefinition.id,
+                  ...vocabularyEcho,
                 });
               } else if (qwenResult.value && qwenResult.value.text.trim()) {
                 finalPassText = qwenResult.value.text;
