@@ -391,6 +391,18 @@ export function tieredPinnedSpreadKeys(input: {
   );
 }
 
+const pinnedOrderKeyCache = new WeakMap<object, string | null>();
+
+/** Reuse the key read by the pinned sort when the layout asks about a row's tier. */
+export function isLeadingPinTierKeyForThread(thread: {
+  readonly pinOrderKey?: string | null | undefined;
+}): boolean {
+  const key = pinnedOrderKeyCache.has(thread)
+    ? pinnedOrderKeyCache.get(thread)
+    : (thread.pinOrderKey ?? null);
+  return isLeadingPinTierKey(key);
+}
+
 export function sortPinnedThreadsByOrderKey<
   T extends {
     readonly id: string;
@@ -403,9 +415,13 @@ export function sortPinnedThreadsByOrderKey<
   } & GroupedOrderRow,
 >(threads: readonly T[]): T[] {
   if (threads.length < 2) return [...threads];
-  const memberKeys = groupMemberKeys(threads, threads, (thread) => thread.pinOrderKey ?? null);
-  const keyOf = (thread: T) =>
-    memberKeys.has(thread) ? memberKeys.get(thread)! : (thread.pinOrderKey ?? null);
+  const ownKey = (thread: T) => {
+    const key = thread.pinOrderKey ?? null;
+    pinnedOrderKeyCache.set(thread, key);
+    return key;
+  };
+  const memberKeys = groupMemberKeys(threads, threads, ownKey);
+  const keyOf = (thread: T) => (memberKeys.has(thread) ? memberKeys.get(thread)! : ownKey(thread));
   const keyed: T[] = [];
   const keyless: T[] = [];
   const keys = new Map<T, string>();
