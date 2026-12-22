@@ -81,7 +81,10 @@ export async function loadCitedHistory(input: {
     if (thread.message !== null) {
       return {
         _tag: "failed",
-        title: msg("The citation does not refer to an assistant response"),
+        title:
+          input.author === "user"
+            ? msg("The citation does not refer to one of your messages")
+            : msg("The citation does not refer to an assistant response"),
         description: msg("The selected text is still saved in your citation."),
       };
     }

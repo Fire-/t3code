@@ -11411,6 +11411,7 @@
   "19eaab0f8c742cb5": "A resposta citada não está disponível",
   "908cb49cd4195300": "Ela pode ter sido removida. O texto selecionado continua salvo na sua citação.",
   "93df0db4a795b0c2": "A citação não se refere a uma resposta do assistente",
+  "41dddaa19abdd408": "A citação não se refere a uma das suas mensagens",
   "8b12cec191057d09": "O texto selecionado continua salvo na sua citação.",
   "0114626b2f60c7b9": ["Compacta automaticamente em cerca de ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "O contexto é compactado automaticamente quando necessário.",

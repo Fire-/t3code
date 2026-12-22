@@ -11448,6 +11448,7 @@
   "19eaab0f8c742cb5": "La réponse citée est indisponible",
   "908cb49cd4195300": "Elle a peut-être été supprimée. Le texte sélectionné reste enregistré dans votre citation.",
   "93df0db4a795b0c2": "La citation ne renvoie pas à une réponse de l’assistant",
+  "41dddaa19abdd408": "La citation ne renvoie pas à l’un de vos messages",
   "8b12cec191057d09": "Le texte sélectionné reste enregistré dans votre citation.",
   "0114626b2f60c7b9": ["Compactage automatique vers ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "Le contexte est compacté automatiquement si nécessaire.",

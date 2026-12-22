@@ -109,15 +109,22 @@ describe("loadCitedHistory", () => {
 
   it("finds a quote of the user's own message only on a user message", async () => {
     const ownMessage = { ...notLoaded, message: "user" } satisfies CitedThreadSnapshot;
-    await expect(
+    const quoteOfOwn = (snapshot: CitedThreadSnapshot) =>
       loadCitedHistory({
         signal: new AbortController().signal,
         author: "user",
-        readThread: async () => ownMessage,
+        readThread: async () => snapshot,
         loadThrough: async () => ({ _tag: "noop" }),
-      }),
-    ).resolves.toEqual({ _tag: "found" });
-    await expect(scriptedHistory([ownMessage]).run()).resolves.toMatchObject({ _tag: "failed" });
+      });
+    await expect(quoteOfOwn(ownMessage)).resolves.toEqual({ _tag: "found" });
+    await expect(scriptedHistory([ownMessage]).run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to an assistant response",
+    });
+    await expect(quoteOfOwn({ ...notLoaded, message: "assistant" })).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to one of your messages",
+    });
   });
 
   it("reports an unavailable response once the thread has no more history", async () => {

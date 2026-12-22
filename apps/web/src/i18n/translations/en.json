@@ -11210,6 +11210,7 @@
   "19eaab0f8c742cb5": "The cited response is unavailable",
   "908cb49cd4195300": "It may have been removed. The selected text is still saved in your citation.",
   "93df0db4a795b0c2": "The citation does not refer to an assistant response",
+  "41dddaa19abdd408": "The citation does not refer to one of your messages",
   "8b12cec191057d09": "The selected text is still saved in your citation.",
   "0114626b2f60c7b9": ["Compacts automatically at about ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "Context compacts automatically when needed.",

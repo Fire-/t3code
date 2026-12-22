@@ -11336,6 +11336,7 @@
   "19eaab0f8c742cb5": "Det citerade svaret är inte tillgängligt",
   "908cb49cd4195300": "Det kan ha tagits bort. Den markerade texten finns fortfarande sparad i ditt citat.",
   "93df0db4a795b0c2": "Citatet hänvisar inte till ett assistentsvar",
+  "41dddaa19abdd408": "Citatet hänvisar inte till något av dina meddelanden",
   "8b12cec191057d09": "Den markerade texten finns fortfarande sparad i ditt citat.",
   "0114626b2f60c7b9": ["Komprimeras automatiskt vid cirka ", ["tokens"], " token."],
   "6aa6204471bcf63b": "Kontexten komprimeras automatiskt vid behov.",
