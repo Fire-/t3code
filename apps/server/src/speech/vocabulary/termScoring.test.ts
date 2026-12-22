@@ -55,6 +55,17 @@ describe("messageWords", () => {
       { word: "too", initial: false },
     ]);
   });
+
+  it("skips quote markers and their citation block, the user's own quotes included", () => {
+    expect(
+      messageWords(
+        'Compare [assistant-quote-1] with [user-quote-2]\n\n<assistant_citations>\n[{"id": "user-quote-2", "citation": {"text": "Parakeet"}}]\n</assistant_citations>',
+      ),
+    ).toEqual([
+      { word: "Compare", initial: true },
+      { word: "with", initial: false },
+    ]);
+  });
 });
 
 describe("makeCommonWords", () => {

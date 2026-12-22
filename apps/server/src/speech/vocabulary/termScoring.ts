@@ -38,7 +38,8 @@ export interface TermScores {
   }) => string[];
 }
 
-const CITATIONS = /\[assistant-quote-\d+\]|<assistant_citations>[\s\S]*?<\/assistant_citations>/g;
+const CITATIONS =
+  /\[(?:assistant|user)-quote-\d+\]|<assistant_citations>[\s\S]*?<\/assistant_citations>/g;
 const FENCED_CODE = /```[\s\S]*?```/g;
 const INLINE_CODE = /`[^`\n]*`/g;
 // Ends before trailing punctuation, which may close the sentence.
