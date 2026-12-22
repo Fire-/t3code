@@ -58,7 +58,7 @@ import {
   type SnoozePreset,
 } from "./threadSettled.ts";
 import {
-  isLeadingPinTierKeyForThread,
+  isLeadingPinTierKey,
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
 } from "./threadSort.ts";
@@ -1449,8 +1449,8 @@ export function buildThreadListItems(input: {
   const pinTierDividerThread =
     orderedPinned.length < 2
       ? null
-      : orderedPinned.some(isLeadingPinTierKeyForThread)
-        ? (orderedPinned.find((thread) => !isLeadingPinTierKeyForThread(thread)) ?? null)
+      : orderedPinned.some((thread) => isLeadingPinTierKey(thread.pinOrderKey ?? null))
+        ? (orderedPinned.find((thread) => !isLeadingPinTierKey(thread.pinOrderKey ?? null)) ?? null)
         : null;
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   let folders: ThreadListProjectFolder[] | null = null;
