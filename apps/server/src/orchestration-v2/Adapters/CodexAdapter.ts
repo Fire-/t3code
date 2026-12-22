@@ -64,6 +64,7 @@ import {
   type ServerProviderCompatibilityAdvisory,
   type ServerProviderModel,
   isDelegatedAppThread,
+  isPathOnlyAttachment,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -4787,7 +4788,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               inputItems.push(yield* resolveCodexAttachment(attachment));
               continue;
             }
-            if (attachment.type !== "file") continue;
+            if (attachment.type !== "file" || isPathOnlyAttachment(attachment)) continue;
             const extension = attachmentFileExtension(attachment.name);
             if (!codexAudioExtensions.has(extension)) continue;
             sendAudio ??=

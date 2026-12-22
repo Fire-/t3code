@@ -1430,6 +1430,27 @@ function TaskForm({
                   }))
                 }
               />
+              <View className="min-h-14 flex-row items-center gap-3 border-t border-border-subtle px-4 py-3">
+                <View className="min-w-0 flex-1 gap-1">
+                  <Text textRole="body" className="text-foreground">
+                    <T>Accept files</T>
+                  </Text>
+                  <Text className="text-sm text-foreground-muted">
+                    <T>Uploads attach to the run's message as file paths. Up to 8 files, 100 MB.</T>
+                  </Text>
+                </View>
+                <ThemedSwitch
+                  accessibilityLabel={gt`Accept files`}
+                  value={draft.schedule.acceptFiles}
+                  disabled={saving}
+                  onValueChange={(acceptFiles) =>
+                    setDraft((current) => ({
+                      ...current,
+                      schedule: { ...current.schedule, acceptFiles },
+                    }))
+                  }
+                />
+              </View>
               <WebhookFilterRows
                 filters={draft.schedule.filters}
                 disabled={saving}
