@@ -92,7 +92,7 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
 /** Who a quote from the user's own message is by, as the timeline names the owner; null otherwise. */
-export function useOwnQuoteAuthor(citation: AssistantCitation): string | null {
+function useOwnQuoteAuthor(citation: AssistantCitation): string | null {
   const gt = useGT();
   const owner = use(OwnerMessageAuthorContext);
   if (citation.author !== "user") return null;
