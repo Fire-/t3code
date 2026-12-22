@@ -4520,6 +4520,147 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  const hiddenModelProvider: ServerProvider = {
+    ...providerSnapshot({ instanceId: codexInstanceId, driver: ProviderDriverKind.make("codex") }),
+    models: [
+      { slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null },
+      {
+        slug: "gpt-6.3-astra",
+        name: "Astra",
+        aliases: ["astra"],
+        isCustom: false,
+        capabilities: null,
+      },
+      { slug: "my-astra", name: "My Astra", isCustom: true, capabilities: null },
+    ],
+  };
+  const hiddenModelMessage =
+    "Model gpt-6.3-astra is hidden for provider codex in Settings → Providers. Pick another model or ask the user to unhide it.";
+  const layerWithHiddenModel = (input: {
+    readonly parentModel: string;
+    readonly retry: boolean;
+    readonly commands: Array<OrchestrationV2ServerCommand>;
+  }) => {
+    const task = makeSubagent({
+      id: taskId,
+      threadId: parentThreadId,
+      childThreadId,
+      providerInstanceId: codexInstanceId,
+      model: input.parentModel,
+      status: "running",
+    });
+    return layerOrchestratorMcp({
+      settings: {
+        providerModelPreferences: {
+          [codexInstanceId]: { hiddenModels: ["gpt-6.3-astra", "my-astra"], modelOrder: [] },
+        },
+      },
+      providers: [hiddenModelProvider],
+      adapterInstanceIds: [codexInstanceId],
+      wrapThreads: (real) =>
+        ThreadManagementService.ThreadManagementService.of({
+          ...real,
+          hasReceipt: () => Effect.succeed(input.retry),
+          assertProviderInstanceEnabled: () => Effect.void,
+          getThreadRecords: (threadId) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? parentProjection(input.commands.length > 0 ? [task] : [], {
+                    instanceId: codexInstanceId,
+                    model: input.parentModel,
+                  })
+                : childProjection,
+            ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              input.commands.push(command);
+              return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+            }),
+        }),
+    });
+  };
+
+  it.effect.each([
+    { name: "names a hidden model", parentModel: "gpt-5.4", model: "gpt-6.3-astra" },
+    { name: "names a hidden model by alias", parentModel: "gpt-5.4", model: "astra" },
+    {
+      name: "names no model and inherits a hidden one",
+      parentModel: "gpt-6.3-astra",
+      expected: "gpt-6.3-astra",
+    },
+    {
+      name: "names the hidden model its parent already runs on",
+      parentModel: "gpt-6.3-astra",
+      model: "gpt-6.3-astra",
+      expected: "gpt-6.3-astra",
+    },
+    {
+      name: "names a custom model listed as hidden",
+      parentModel: "gpt-5.4",
+      model: "my-astra",
+      expected: "my-astra",
+    },
+    {
+      name: "replays an accepted delegation",
+      parentModel: "gpt-5.4",
+      model: "gpt-6.3-astra",
+      retry: true,
+      expected: "gpt-6.3-astra",
+    },
+  ] as const)("a delegated task that $name", (testCase) =>
+    Effect.gen(function* () {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const delegation = service.delegateTask(scope, {
+          task: "Review the change.",
+          target: "model" in testCase ? { model: testCase.model } : undefined,
+          mode: "async",
+          clientRequestId: testCase.name,
+        });
+        if (!("expected" in testCase)) {
+          const error = yield* delegation.pipe(Effect.flip);
+          assert.equal(error.code, "invalid_request");
+          assert.equal(error.message, hiddenModelMessage);
+          assert.deepEqual(commands, []);
+          return;
+        }
+        yield* delegation;
+        assert.deepEqual((commands[0] as { modelSelection: unknown }).modelSelection, {
+          instanceId: codexInstanceId,
+          model: testCase.expected,
+        });
+      }).pipe(
+        Effect.provide(
+          layerWithHiddenModel({
+            parentModel: testCase.parentModel,
+            retry: "retry" in testCase,
+            commands,
+          }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("a created thread may not name a hidden model", () =>
+    Effect.gen(function* () {
+      const commands: Array<OrchestrationV2ServerCommand> = [];
+      const error = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        Effect.flatMap((service) =>
+          service.createThreads(scope, {
+            threads: [{ target: { model: "gpt-6.3-astra" } }],
+            clientRequestId: "hidden-model",
+          }),
+        ),
+        Effect.flip,
+        Effect.provide(layerWithHiddenModel({ parentModel: "gpt-5.4", retry: false, commands })),
+      );
+      assert.equal(error.code, "invalid_request");
+      assert.equal(error.message, hiddenModelMessage);
+      assert.deepEqual(commands, []);
+    }),
+  );
+
   describe("resolveRuntimeMode", () => {
     const muse = {
       modelSelection: { instanceId: ProviderInstanceId.make("muse"), model: "muse-model" },
