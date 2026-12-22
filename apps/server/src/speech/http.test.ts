@@ -56,6 +56,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import { speechHttpApiLayer } from "./http.ts";
 import * as MathSpeech from "./MathSpeech.ts";
+import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 
@@ -165,6 +166,10 @@ const baseDependencies = Layer.mergeAll(
   ProviderRegistry.layerEmpty,
   serverSettingsLayer,
   MathSpeech.layer,
+  Layer.succeed(
+    ConversationTerms.ConversationTerms,
+    ConversationTerms.ConversationTerms.of({ top: () => Effect.succeed([]), ready: Effect.void }),
+  ),
   ServerEnvironment.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(serverSettingsLayer),

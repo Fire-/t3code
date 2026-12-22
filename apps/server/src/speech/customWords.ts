@@ -321,6 +321,8 @@ export function applySpeechAliases(text: string, words: SpeechCustomWords): stri
   return corrector(text);
 }
 
+export const SPEECH_VOCABULARY_LIMIT = 100;
+
 /** Hints first, so they survive the 100-term cap that cloud providers such as xAI enforce. */
 export const speechRecognitionWords = (
   hints: readonly string[] | undefined,
@@ -328,10 +330,34 @@ export const speechRecognitionWords = (
   accepts?: (term: string) => boolean,
 ): string[] => {
   const words = [...new Set([...(hints ?? []), ...terms])];
-  return (accepts ? words.filter(accepts) : words).slice(0, 100);
+  return (accepts ? words.filter(accepts) : words).slice(0, SPEECH_VOCABULARY_LIMIT);
 };
 
 const normalizeWord = (word: string) => word.replace(/\s+/g, " ").trim();
+
+/**
+ * Merges recognition vocabulary in priority order, deduplicated case-insensitively and capped at
+ * 100 terms so caller-supplied custom words and hints precede conversation terms.
+ */
+export function mergeSpeechVocabulary(
+  ...groups: ReadonlyArray<ReadonlyArray<string> | undefined>
+): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const group of groups) {
+    if (!group) continue;
+    for (const raw of group) {
+      const term = normalizeWord(raw);
+      if (!term) continue;
+      const key = term.toLocaleLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(term);
+      if (merged.length >= SPEECH_VOCABULARY_LIMIT) return merged;
+    }
+  }
+  return merged;
+}
 
 export function normalizeSpeechCustomWords(words: SpeechCustomWords): SpeechCustomWords {
   const seen = new Set<string>();
