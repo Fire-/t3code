@@ -20429,6 +20429,11 @@
     ["request"],
     "; do agenta trafia tylko to, co wskażesz."
   ],
+  "c3aa95fb37a8dba5": [
+    "Zapisuje przesyłane pliki multipart/form-data (do 8 plików, 100 MB) i dołącza je do wiadomości uruchomienia jako ścieżki plików. Części tekstowe są dostępne jako ",
+    ["bodyName"],
+    "."
+  ],
   "8df605370a81a1fa": "Pomiń żądania starsze niż",
   "dc16de3948864be0": "minuty, opcjonalnie",
   "731eb6db78ec1eeb": "Uruchamiaj każde żądanie",
@@ -20502,6 +20507,7 @@
   "dac46f3c9d007f8b": "Jednorazowo",
   "3a851981dc1fdfc4": "Co interwał",
   "dff69f5877b71ab0": "Przy webhooku",
+  "59c7917eb111418a": "Akceptuj pliki",
   "0d15db4c81851479": "Żądania z tym samym kluczem uruchamiają się tylko raz w ciągu 7 dni.",
   "a844a27ea5562bea": "Scalanie uruchamia najnowszy ładunek raz, po zamknięciu okna liczonym od pierwszej dostawy. Puste klucze działają normalnie.",
   "3251afd79525a3fd": "Wymagaj podpisu",

@@ -166,6 +166,7 @@ import {
   type RunId,
   type ResolvedMcpServer,
   type ThreadId,
+  isPathOnlyAttachment,
   resolveIdleCompaction,
 } from "@t3tools/contracts";
 
@@ -4068,7 +4069,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       if (
         input.pdfReservation.budget.remainingPages <= 0 ||
         attachment.mimeType.toLowerCase().split(";", 1)[0]?.trim() !== "application/pdf" ||
-        ("source" in attachment && attachment.source?._tag === "pasted-text")
+        isPathOnlyAttachment(attachment)
       )
         continue;
       const attachmentPath = resolveAttachmentPath({

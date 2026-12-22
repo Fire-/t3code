@@ -35,6 +35,7 @@ import {
   type RuntimeRequestId,
   type ThreadTokenUsageSnapshot,
   type ThreadId,
+  isPathOnlyAttachment,
   isRuntimeModeAbove,
   parseGoalCommand,
   type TurnTokenUsage,
@@ -12409,7 +12410,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               const m4a = attachment.name.toLowerCase().endsWith(".m4a");
               if (
                 attachment.type !== "file" ||
-                ("source" in attachment && attachment.source?._tag === "pasted-text") ||
+                isPathOnlyAttachment(attachment) ||
                 (!m4a && !attachment.name.toLowerCase().endsWith(".wav")) ||
                 attachment.sizeBytes <= 44 ||
                 attachment.sizeBytes > remaining

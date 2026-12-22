@@ -27,6 +27,8 @@ export const verifyWebhookSignature = Effect.fn("webhookVerification.verifyWebho
     readonly secret: string;
     readonly headers: Readonly<Record<string, string>>;
     readonly body: Uint8Array;
+    /** The HMAC of a body streamed to disk instead of held in `body`. */
+    readonly bodyMac?: Uint8Array | null;
   }) {
     const headerName = input.signature.header.toLowerCase();
     const received = Object.hasOwn(input.headers, headerName)
@@ -42,6 +44,9 @@ export const verifyWebhookSignature = Effect.fn("webhookVerification.verifyWebho
         ? Hex.decode(candidate.toLowerCase())
         : Base64.decode(candidate);
     if (Result.isFailure(tag)) return false;
+    if (input.bodyMac !== undefined) {
+      return input.bodyMac !== null && Mac.timingSafeEqual(tag.success, input.bodyMac);
+    }
     const mac = yield* Mac.Mac;
     return yield* Mac.key(Mac.hmacSha256, utf8(input.secret)).pipe(
       Effect.flatMap((key) => mac.verify(key, tag.success, input.body)),

@@ -19040,6 +19040,11 @@
     ["request"],
     " dans le prompt ; seul ce qu’il nomme parvient à l’agent."
   ],
+  "c3aa95fb37a8dba5": [
+    "Enregistre les envois multipart/form-data (jusqu'à 8 fichiers, 100 Mo) et les joint au message de l'exécution sous forme de chemins. Les parties texte s'utilisent avec ",
+    ["bodyName"],
+    "."
+  ],
   "8df605370a81a1fa": "Ignorer les requêtes de plus de",
   "dc16de3948864be0": "minutes, facultatif",
   "731eb6db78ec1eeb": "Exécuter chaque requête",
@@ -19111,6 +19116,7 @@
   "dac46f3c9d007f8b": "Une fois",
   "3a851981dc1fdfc4": "À intervalle",
   "dff69f5877b71ab0": "Sur webhook",
+  "59c7917eb111418a": "Accepter les fichiers",
   "0d15db4c81851479": "Les requêtes avec la même clé ne s’exécutent qu’une fois en 7 jours.",
   "a844a27ea5562bea": "Le regroupement exécute une fois la dernière charge utile quand la fenêtre ouverte par la première livraison se ferme. Les clés vides s’exécutent normalement.",
   "3251afd79525a3fd": "Exiger une signature",
