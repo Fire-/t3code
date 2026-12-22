@@ -72,7 +72,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../components/sidebar/mainAppLocation", () => ({
   useCloseAppModal: () => () => Promise.resolve(),
 }));
-vi.mock("../state/session", () => ({
+vi.mock("../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/session")>()),
   useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
   usePreparedConnection: (environmentId: string | null) => {
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
@@ -145,7 +146,8 @@ vi.mock("../hooks/useSettings", () => ({
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
-vi.mock("../state/server", async () => ({
+vi.mock("../state/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/server")>()),
   primaryServerKeybindingsAtom: (await import("effect/reactivity")).Atom.make([]),
 }));
 vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
