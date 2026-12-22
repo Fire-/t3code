@@ -996,6 +996,7 @@ export function summarizeToolGroup(
   hasFailure: boolean;
 } {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
+  const thoughtCount = entries.length - toolEntries.length;
   if (entries.length > 0 && toolEntries.length === 0) {
     return {
       summary:
@@ -1088,6 +1089,9 @@ export function summarizeToolGroup(
         )}`,
       ),
     );
+  }
+  if (thoughtCount > 0) {
+    labels.push(thoughtCount === 1 ? "Thought once" : `Thought ${thoughtCount} times`);
   }
   // German capitalizes nouns mid-sentence, so only the non-noun starts in the German
   // catalog's summary labels are lowercased; keep this list in step with that catalog.
