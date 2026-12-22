@@ -123,10 +123,10 @@ export interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
-  /** The response whose paragraphs and list items a tap cites whole. */
-  tapCiteMessageId: MessageId | null;
+  /** A tap on a paragraph or list item of any message in the thread cites it whole. */
+  tapCiteOn: boolean;
   /** Absent hides "Cite items": it is a touch mode, and nothing can be cited here. */
-  onToggleTapCite: ((messageId: MessageId) => void) | undefined;
+  onToggleTapCite: (() => void) | undefined;
 }
 
 export interface TimelineRowActivityState {
@@ -146,7 +146,7 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
-/** Cites the tapped part of a response; only the touch Cite mode provides it. */
+/** Cites the tapped part of a message; only the touch Cite mode provides it. */
 export const TimelineTapCiteCtx = createContext<((target: EventTarget) => void) | null>(null);
 
 export interface WorkGroupViewState {

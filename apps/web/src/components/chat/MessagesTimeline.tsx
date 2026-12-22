@@ -99,6 +99,7 @@ import {
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
 import {
   captureTapCiteItem,
+  citationSourceAuthor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
@@ -576,7 +577,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (keyboardMayResizeList) listRef.current?.cancelScroll();
   }, [keyboardMayResizeList, listRef]);
   const [tapCite, setTapCite] = useState<{
-    readonly messageId: MessageId;
     /** Sending a message ends the mode; a new latest user message shows it was sent. */
     readonly latestUserMessageId: MessageId | null;
   } | null>(null);
@@ -906,26 +906,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const latestUserMessageId = latestUserRow?.kind === "message" ? latestUserRow.message.id : null;
   const canTapCite =
     coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
-  const tapCiteMessageId =
+  const tapCiteOn =
     !identityChanged &&
     canTapCite &&
     tapCite !== null &&
-    tapCite.latestUserMessageId === latestUserMessageId
-      ? tapCite.messageId
-      : null;
+    tapCite.latestUserMessageId === latestUserMessageId;
   const tapCiteTarget = (target: EventTarget) => {
     if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
     // A long press selects text, which the Cite chip offers instead.
     if (window.getSelection()?.isCollapsed === false) return;
     const tapped = captureTapCiteItem(target);
     const messageId = tapped?.source.dataset.assistantCitationSource;
-    if (!tapped || messageId !== tapCiteMessageId) return;
+    if (!tapped || !messageId || !tapCiteOn) return;
     onCiteAssistantText(
       {
         version: 1,
         ...citationThreadRef,
         messageId: MessageId.make(messageId),
         ...tapped.selector,
+        ...citationSourceAuthor(tapped.source),
       },
       { source: tapped.source, range: tapped.range, viewport: timelineViewportElement },
     );
@@ -1054,6 +1053,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? resolveCitationPhase({
           history: citationHistory,
           messageId: citationRequest.citation.messageId,
+          author: citationRequest.citation.author,
           entries: timelineEntries,
           rows,
         })
@@ -1625,10 +1625,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
-    tapCiteMessageId,
+    tapCiteOn,
     onToggleTapCite: canTapCite
-      ? (messageId) =>
-          setTapCite(tapCiteMessageId === messageId ? null : { messageId, latestUserMessageId })
+      ? () => setTapCite(tapCiteOn ? null : { latestUserMessageId })
       : undefined,
   };
   const compactionAwaitingRow =

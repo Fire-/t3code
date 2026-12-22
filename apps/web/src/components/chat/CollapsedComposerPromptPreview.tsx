@@ -33,6 +33,8 @@ import { SkillChipIcon } from "./SkillInlineText";
 
 type Theme = "light" | "dark";
 
+const OWN_QUOTE_AUTHOR = msg({ context: "author of the user's own message" })`You`;
+
 // Upload progress and PR state stay with the editor, so the row shows each reference by kind.
 const CONTEXT_REFERENCE_ICONS: Record<
   ComposerDraftContextRecord["kind"],
@@ -92,6 +94,9 @@ function renderSegments(
         return (
           <ContextChip key={key} kind="citation">
             <QuoteIcon aria-hidden="true" />
+            {segment.citation.author === "user" ? (
+              <span className="shrink-0 font-medium">{m(OWN_QUOTE_AUTHOR)}</span>
+            ) : null}
             <ContextChipLabel className="max-w-[16em]">
               {assistantCitationLabel(segment.citation)}
             </ContextChipLabel>

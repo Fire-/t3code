@@ -21,6 +21,7 @@ import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
   captureAssistantTextSelection,
+  citationSourceAuthor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
 import { isEditableFocused } from "~/lib/editableFocus";
@@ -214,6 +215,7 @@ export function AssistantSelectionToolbar({
           ...threadRef,
           messageId: MessageId.make(messageId),
           ...captured.selector,
+          ...citationSourceAuthor(captured.source),
         },
         // A touch offer is the chip above the composer: Android's own menu floats
         // over the selection and its end handle sits right under the selection.

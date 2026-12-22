@@ -16,7 +16,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { use, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, LayoutGridIcon, ReplyIcon, TextQuoteIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -37,7 +37,12 @@ import {
   TimelineTapCiteCtx,
   type TimelineRow,
 } from "./timelineRowContext";
-import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import {
+  MESSAGE_HEADING_LEVEL,
+  MessageAuthorHeading,
+  TAP_CITE_AREA_CLASS_NAME,
+  TapCiteToggle,
+} from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
@@ -53,7 +58,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
-  const tapCite = ctx.tapCiteMessageId === row.message.id;
   const completedEarlierReply =
     !row.showAssistantMeta &&
     !row.assistantMetaBelow &&
@@ -75,14 +79,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
               return;
             }
-            if (tapCite) onTapCite?.(event.target);
+            if (ctx.tapCiteOn) onTapCite?.(event.target);
           }}
-          {...(tapCite
-            ? {
-                "data-tap-cite": "true",
-                className:
-                  "rounded-md outline-1 -outline-offset-1 outline-primary/50 outline-dashed [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10",
-              }
+          {...(ctx.tapCiteOn
+            ? { "data-tap-cite": "true", className: TAP_CITE_AREA_CLASS_NAME }
             : {})}
         >
           <AssistantCitationSource
@@ -343,7 +343,7 @@ function AssistantMessageMeta({
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
       )}
-      {!message.streaming ? <AssistantTapCiteToggle message={message} /> : null}
+      {!message.streaming ? <TapCiteToggle text={message.text} /> : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -401,35 +401,6 @@ function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemI
       }
     >
       <ReplyIcon className="size-3" />
-    </SharedTooltipTrigger>
-  );
-}
-
-function AssistantTapCiteToggle({ message }: { message: ChatMessage }) {
-  const { tapCiteMessageId, onToggleTapCite } = use(TimelineRowCtx);
-  const gt = useGT();
-  if (!onToggleTapCite || !message.text.trim()) return null;
-  const on = tapCiteMessageId === message.id;
-
-  return (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          type="button"
-          size="xs"
-          variant={on ? "secondary" : "ghost-muted"}
-          aria-pressed={on}
-          onClick={() => onToggleTapCite(message.id)}
-          aria-label={gt`Cite items`}
-        />
-      }
-      label={
-        <>
-          <T>Tap a paragraph or list item to cite it</T>
-        </>
-      }
-    >
-      <TextQuoteIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }

@@ -72,7 +72,7 @@ async function openTapCiteThread(name: string) {
   const app = await render(<AppRoot router={router} />, { router: false });
   const opening = page.getByText(`Answer 0 for ${thread.id}.`);
   await expect.element(opening).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Cite items" }));
+  await userEvent.click(page.getByRole("button", { name: "Cite items" }).first());
   return {
     opening,
     item: page.getByText("ran the tests", { exact: true }),
@@ -128,4 +128,40 @@ it("tapping another item saves the open cite's comment and cites that item too",
   expect(thread.prompt()).toContain("comment=keep+this");
   await expect.element(thread.commentBox).toBeVisible();
   await expect.element(thread.commentBox).toHaveValue("");
+});
+it("cites the user's own message from the same switch, marked as theirs", async () => {
+  await using thread = await openTapCiteThread("tap-cite-own-message");
+
+  await act(() => tap(page.getByText("tap-cite-own-message: question 0").element()));
+
+  await expect.element(thread.commentBox).toBeVisible();
+  await vi.waitFor(() =>
+    expect(thread.citationChips()).toEqual([
+      expect.stringMatching(/^You.*tap-cite-own-message: question 0/),
+    ]),
+  );
+  expect(thread.prompt()).toMatch(/^\[User quote\]\(t3-citation:\/\/v1\/.*&author=user\)/);
+});
+it("long-press selection on the user's own message cites it with the Cite chip", async () => {
+  await using thread = await openTapCiteThread("tap-cite-own-selection");
+  const text = page.getByText("tap-cite-own-selection: question 0").element();
+
+  await act(() => {
+    text.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch", isPrimary: true }),
+    );
+    text.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    text.dispatchEvent(
+      new PointerEvent("pointercancel", { bubbles: true, pointerType: "touch", isPrimary: true }),
+    );
+    window.getSelection()?.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, 8);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  await userEvent.click(page.getByRole("button", { name: "Cite selection" }));
+
+  await expect.element(thread.commentBox).toBeVisible();
+  expect(thread.citationChips()).toEqual([expect.stringMatching(/^You.*tap-cite/)]);
+  expect(thread.prompt()).toMatch(
+    /^\[User quote\]\(t3-citation:\/\/v1\/.*text=tap-cite&.*&author=user\)/,
+  );
 });

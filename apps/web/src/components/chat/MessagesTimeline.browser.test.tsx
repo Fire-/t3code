@@ -62,6 +62,7 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
@@ -3364,11 +3365,13 @@ describe("MessagesTimeline tap to cite", () => {
   ].join("\n");
 
   async function renderResponse({
+    question = "Ask me things",
     coarsePointer = true,
     onCiteAssistantText = vi.fn<
       NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>
     >(() => true),
   }: {
+    question?: string;
     coarsePointer?: boolean;
     onCiteAssistantText?: ReturnType<
       typeof vi.fn<NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>>
@@ -3390,7 +3393,7 @@ describe("MessagesTimeline tap to cite", () => {
       onCiteAssistantText,
     };
     const entries = [
-      message("Ask me things", {}, "question"),
+      message(question, {}, "question"),
       message(markdown, { role: "assistant" }, "answer"),
     ];
     const screen = stack.use(
@@ -3417,7 +3420,7 @@ describe("MessagesTimeline tap to cite", () => {
 
   it("cites a whole list item or paragraph per tap while it is on", async () => {
     await using screen = await renderResponse();
-    const toggle = page.getByRole("button", { name: "Cite items" });
+    const toggle = page.getByRole("button", { name: "Cite items" }).last();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
     await click(screen.item("Merge the branch"));
     expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
@@ -3436,12 +3439,71 @@ describe("MessagesTimeline tap to cite", () => {
     ]);
     const [citation, anchor] = screen.onCiteAssistantText.mock.calls[0]!;
     expect(citation.messageId).toBe("answer");
+    expect(citation).not.toHaveProperty("author");
     expect(anchor?.range.toString()).toBe("Merge the branch into main?");
+  });
+
+  it("switches every message at once from any message's toggle, the user's own included", async () => {
+    await using screen = await renderResponse();
+    const pressed = () =>
+      screen.buttons("Cite items").map((button) => button.getAttribute("aria-pressed"));
+    expect(pressed()).toEqual(["false", "false"]);
+
+    await click(screen.button("Cite items"));
+    await vi.waitFor(() => expect(pressed()).toEqual(["true", "true"]));
+    await click(screen.item("Merge the branch"));
+    await click(screen.item("Ask me things"));
+
+    const [reply, own] = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation);
+    expect(reply).toMatchObject({ messageId: "answer", text: "Merge the branch into main?" });
+    expect(reply).not.toHaveProperty("author");
+    expect(own).toMatchObject({ messageId: "question", text: "Ask me things", author: "user" });
+
+    await click(screen.buttons("Cite items")[1]!);
+    await vi.waitFor(() => expect(pressed()).toEqual(["false", "false"]));
+    await click(screen.item("Ask me things"));
+    expect(screen.onCiteAssistantText).toHaveBeenCalledTimes(2);
+  });
+
+  it("cites only the visible words of a user message that quotes an earlier one", async () => {
+    const quote = serializeAssistantCitation({
+      version: 1,
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("earlier-question"),
+      text: "Merge the branch into main?",
+      start: 0,
+      end: 27,
+      prefix: "",
+      suffix: "",
+      author: "user",
+    });
+    await using screen = await renderResponse({
+      question: `About this:\n\n${quote}\n\nWhy merge now?`,
+    });
+    await click(screen.button("Cite items"));
+    const own = screen.container.querySelector<HTMLElement>(
+      '[data-assistant-citation-author="user"]',
+    )!;
+    const card = own.querySelector<HTMLElement>("[data-citation-excluded]")!;
+    expect(card.textContent).toMatch(/^You/);
+    expect(card.getAttribute("aria-label")).toBe(
+      "Go to your quoted message: Merge the branch into main?",
+    );
+    card.addEventListener("click", (event) => event.preventDefault());
+
+    await click(card);
+    await click(screen.item("Why merge"));
+
+    expect(screen.onCiteAssistantText.mock.calls.map(([citation]) => citation)).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Why merge now?", author: "user" }),
+    ]);
+    expect(own.textContent).not.toContain("t3-citation");
   });
 
   it("leaves taps on links and code to them", async () => {
     await using screen = await renderResponse();
-    await page.getByRole("button", { name: "Cite items" }).click();
+    await page.getByRole("button", { name: "Cite items" }).last().click();
     const code = screen.item("Keep the").querySelector("code")!;
     const link = screen.item("Closing paragraph").querySelector("a")!;
     link.addEventListener("click", (event) => event.preventDefault());
@@ -3454,7 +3516,7 @@ describe("MessagesTimeline tap to cite", () => {
 
   it("turns off from its toggle and once a message is sent", async () => {
     await using screen = await renderResponse();
-    const toggle = page.getByRole("button", { name: "Cite items" });
+    const toggle = page.getByRole("button", { name: "Cite items" }).last();
     await toggle.click();
     await toggle.click();
     await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
@@ -3469,9 +3531,11 @@ describe("MessagesTimeline tap to cite", () => {
       />,
     );
 
-    await expect
-      .element(page.getByRole("button", { name: "Cite items" }))
-      .toHaveAttribute("aria-pressed", "false");
+    await vi.waitFor(() =>
+      expect(
+        screen.buttons("Cite items").map((button) => button.getAttribute("aria-pressed")),
+      ).toEqual(["false", "false", "false"]),
+    );
     await click(screen.item("Merge the branch"));
     expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
   });
@@ -3564,7 +3628,7 @@ describe("MessagesTimeline tap to cite", () => {
 
     await click(buttonsIn(earlier, "Cite items")[0]!);
     expect(earlier.querySelector('[data-tap-cite="true"]')).not.toBeNull();
-    expect(final.querySelector('[data-tap-cite="true"]')).toBeNull();
+    expect(final.querySelector('[data-tap-cite="true"]')).not.toBeNull();
 
     const paragraph = [
       ...earlier.querySelectorAll<HTMLElement>(

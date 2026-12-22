@@ -40,8 +40,14 @@ export function findAssistantCitationSourceAnchor(
   return range ? { source, range, viewport } : null;
 }
 
+/** A user message marks its citation source, so quotes from it record the user as author. */
+export function citationSourceAuthor(source: HTMLElement): Pick<AssistantCitation, "author"> {
+  return source.dataset.assistantCitationAuthor === "user" ? { author: "user" } : {};
+}
+
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+// Quote cards inside a user message show someone else's words, so a quote of it leaves them out.
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [data-citation-excluded], [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -110,7 +116,7 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
-  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
+  if (element?.closest(`${MARKDOWN_CHROME_SELECTOR}, [data-citation-excluded]`)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }

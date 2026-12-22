@@ -8,6 +8,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { PencilIcon, QuoteIcon } from "lucide-react";
 import {
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -40,6 +41,7 @@ import { observeAssistantCitationCommentSource } from "./AssistantCitationSource
 import { holdCitationCommentOpen } from "./citationCommentPresence";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
+import { OwnerMessageAuthorContext } from "./TimelineRowParts";
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const navigate = useNavigate();
@@ -88,6 +90,14 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
 }
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
+
+/** Who a quote from the user's own message is by, as the timeline names the owner; null otherwise. */
+export function useOwnQuoteAuthor(citation: AssistantCitation): string | null {
+  const gt = useGT();
+  const owner = use(OwnerMessageAuthorContext);
+  if (citation.author !== "user") return null;
+  return owner ?? gt({ context: "author of the user's own message" })`You`;
+}
 
 export const citationCardClassName =
   "block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50";
@@ -138,6 +148,7 @@ function ResponseCard({
         data-markdown-copy={cardCopyMarkdown}
         // The response is findable in its own message; here it is clamped and mostly hidden.
         data-thread-find-ignore
+        data-citation-excluded
         aria-label={label}
         // The message's markdown styles colour and underline links; a card is neither.
         className={citationCardClassName}
@@ -167,14 +178,21 @@ export function AssistantCitationEmbed({
   trailing: boolean;
 }) {
   const gt = useGT();
+  const ownAuthor = useOwnQuoteAuthor(citation);
   const wholeResponse = citation.prefix === "" && citation.suffix === "";
   const { comment, ...quoted } = citation;
+  const quoteLabel = assistantCitationLabel(quoted);
   return (
     <ResponseCard
       citation={citation}
       copyMarkdown={serializeAssistantCitation(citation)}
       cardCopyMarkdown={serializeAssistantCitation(quoted)}
-      label={gt`Go to quoted response: ${{ label: assistantCitationLabel(quoted) }}`}
+      title={ownAuthor ?? undefined}
+      label={
+        ownAuthor === null
+          ? gt`Go to quoted response: ${{ label: quoteLabel }}`
+          : gt`Go to your quoted message: ${{ label: quoteLabel }}`
+      }
       comment={comment}
       leading={leading}
       trailing={trailing}
@@ -244,6 +262,7 @@ export function AssistantCitationChip({
   const gt = useGT();
   const view = useOwnerWindow();
   const sourceLinkProps = useCitationSourceLinkProps(citation);
+  const ownAuthor = useOwnQuoteAuthor(citation);
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const draftCommentRef = useRef<string | null>(null);
@@ -359,9 +378,14 @@ export function AssistantCitationChip({
     <Link
       {...sourceLinkProps}
       className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
-      aria-label={gt`View cited assistant text: ${{ label }}`}
+      aria-label={
+        ownAuthor === null
+          ? gt`View cited assistant text: ${{ label }}`
+          : gt`View your cited message: ${{ label }}`
+      }
     >
       <QuoteIcon aria-hidden="true" />
+      {ownAuthor === null ? null : <span className="shrink-0 font-medium">{ownAuthor}</span>}
       <ContextChipLabel className="max-w-[16em]" dir={textDirection(label)}>
         {label}
       </ContextChipLabel>
