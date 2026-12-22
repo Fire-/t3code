@@ -1088,9 +1088,12 @@ it.effect.each([
   "inference fails",
   "empty text",
   "times out",
+  "echoes its vocabulary",
 ] as const)("falls back to Parakeet final pass when Qwen %s", (mode) => {
+  const threadTerms = ["Zorblax", "Quintrel", "Vexmoor", "Plindle", "Murnell"];
   const { primary, qwen, loadNative, layer } = makeFinalPassHarness({
     qwenInstalled: mode !== "not installed",
+    threadTerms,
   });
   const stalled = Promise.withResolvers<{ text: string }>();
   if (mode === "load fails") {
@@ -1104,6 +1107,8 @@ it.effect.each([
     qwen.transcribe.mockResolvedValueOnce({ text: "   " });
   } else if (mode === "times out") {
     qwen.transcribe.mockImplementationOnce(() => stalled.promise);
+  } else if (mode === "echoes its vocabulary") {
+    qwen.transcribe.mockResolvedValueOnce({ text: `streamed DeepSeek ${threadTerms.join(" ")}` });
   }
   return Effect.gen(function* () {
     const speech = yield* SpeechService.SpeechService;
