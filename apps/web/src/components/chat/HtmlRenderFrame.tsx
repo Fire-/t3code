@@ -1,19 +1,23 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
+import { HTML_RENDER_SECTION_TITLE } from "@t3tools/shared/reviewCommentFormat";
 import { T, useGT, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
+import type { DraftId } from "~/composerDraftStore";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import { FileFrameCite } from "../files/FileFrameCite";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
@@ -35,20 +39,42 @@ function rememberContentHeight(attachmentId: string, height: number) {
   }
 }
 
+// The asset route appends the selection reporter only when asked, so other HTML assets stay as stored.
+function selectionReportingUrl(url: string) {
+  const next = new URL(url, window.location.href);
+  next.searchParams.set(HTML_RENDER_SELECTION_PARAM, "");
+  return next.href;
+}
+
 export function HtmlRenderFrame(props: {
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
+  /** Offers Cite over text selected in the page; absent, the page cannot be cited. */
+  readonly cite?:
+    | {
+        readonly composerDraftTarget: ScopedThreadRef | DraftId;
+        readonly projectId?: ProjectId | undefined;
+        /** The composer's touch dock, where the touch Cite chip and its comment form mount. */
+        readonly chipAnchor: HTMLElement | null;
+      }
+    | undefined;
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
+  const [citeHost, setCiteHost] = useState<HTMLDivElement | null>(null);
   const observeBox = (box: HTMLDivElement) => {
     setWidth(box.clientWidth);
-    return observeResize(box, ([entry]) => {
+    setCiteHost(box);
+    const stopObserving = observeResize(box, ([entry]) => {
       if (entry) setWidth(entry.contentRect.width);
     });
+    return () => {
+      stopObserving();
+      setCiteHost(null);
+    };
   };
   // Client fonts can exceed the server-measured height and cause nested scrolling.
   const [contentHeight, setContentHeight] = useState(() =>
@@ -67,7 +93,7 @@ export function HtmlRenderFrame(props: {
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
   const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
   if (loaded === null && assetUrl._tag === "Success") {
-    setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
+    setLoaded({ src: selectionReportingUrl(assetUrl.url), expiresAt: assetUrl.expiresAt });
   }
   const src = loaded?.src ?? null;
   const failed = loaded === null && assetUrl._tag === "Failure";
@@ -100,6 +126,17 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
+          {props.cite ? (
+            <FileFrameCite
+              host={citeHost}
+              anchor={props.cite.chipAnchor}
+              filePath={fileName}
+              sectionTitle={HTML_RENDER_SECTION_TITLE}
+              composerDraftTarget={props.cite.composerDraftTarget}
+              environmentId={props.environmentId}
+              projectId={props.cite.projectId}
+            />
+          ) : null}
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={

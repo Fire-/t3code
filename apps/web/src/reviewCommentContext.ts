@@ -1,5 +1,9 @@
 import type { FileDiffMetadata, SelectedLineRange, SelectionSide } from "@pierre/diffs";
-import { PullRequestContextMetadata, type PullRequestReviewPosition } from "@t3tools/contracts";
+import {
+  PullRequestContextMetadata,
+  type PullRequestReviewPosition,
+  type ReviewCommentQuote,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import {
@@ -10,6 +14,7 @@ import {
 } from "@t3tools/shared/diffExcerpt";
 import {
   FILE_COMMENT_SECTION_TITLE,
+  HTML_RENDER_SECTION_TITLE,
   inferReviewCommentFenceLanguage,
   isFileReviewSectionId,
   resolveReviewCommentSectionTitle,
@@ -25,6 +30,12 @@ const ReviewCommentSelectionSchema = Schema.Struct({
 });
 type ReviewCommentSelection = typeof ReviewCommentSelectionSchema.Type;
 
+const ReviewCommentQuoteSchema = Schema.Struct({
+  exact: Schema.String,
+  prefix: Schema.String,
+  suffix: Schema.String,
+});
+
 export const ReviewCommentContextSchema = Schema.Struct({
   id: Schema.String,
   sectionId: Schema.String,
@@ -36,6 +47,7 @@ export const ReviewCommentContextSchema = Schema.Struct({
   text: Schema.String,
   diff: Schema.String,
   fenceLanguage: Schema.optional(Schema.String),
+  quote: Schema.optional(ReviewCommentQuoteSchema),
   selection: Schema.optional(ReviewCommentSelectionSchema),
   pullRequest: Schema.optional(PullRequestContextMetadata),
 });
@@ -51,6 +63,7 @@ export interface ReviewCommentContext {
   readonly text: string;
   readonly diff: string;
   readonly fenceLanguage?: string | undefined;
+  readonly quote?: ReviewCommentQuote | undefined;
   readonly selection?: ReviewCommentSelection | undefined;
   readonly pullRequest?: PullRequestContextMetadata | undefined;
 }
@@ -73,6 +86,9 @@ export function buildFileReviewComment(input: {
   endLine: number;
   text: string;
   contents: string;
+  quote?: ReviewCommentQuote | undefined;
+  /** Defaults to a file comment or excerpt, by whether the comment has text. */
+  sectionTitle?: string | undefined;
 }): ReviewCommentContext {
   const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
   const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
@@ -87,7 +103,7 @@ export function buildFileReviewComment(input: {
     sectionId,
     sectionTitle: resolveReviewCommentSectionTitle({
       sectionId,
-      sectionTitle: FILE_COMMENT_SECTION_TITLE,
+      sectionTitle: input.sectionTitle ?? FILE_COMMENT_SECTION_TITLE,
       text: trimmedText,
     }),
     filePath: input.filePath,
@@ -98,7 +114,24 @@ export function buildFileReviewComment(input: {
     text: trimmedText,
     diff: selectedLines.join("\n"),
     fenceLanguage: inferReviewCommentFenceLanguage(input.filePath),
+    ...(input.quote !== undefined ? { quote: input.quote } : {}),
   };
+}
+
+/**
+ * Where a file cite's first line opens in the file panel. Null for a cite that names no
+ * workspace file, such as one from a published HTML render.
+ */
+export function fileReviewCommentLocation(
+  comment: Pick<ReviewCommentContext, "sectionId" | "sectionTitle" | "filePath" | "startIndex">,
+): { readonly path: string; readonly line: number } | null {
+  if (
+    !isFileReviewSectionId(comment.sectionId) ||
+    comment.sectionTitle === HTML_RENDER_SECTION_TITLE
+  ) {
+    return null;
+  }
+  return { path: comment.filePath, line: comment.startIndex + 1 };
 }
 
 function stripTrailingNewline(value: string): string {
