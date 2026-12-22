@@ -13,7 +13,11 @@ import {
   usageReports,
   workspaceUsage,
 } from "@t3tools/provider-core/server/usageLimits";
-import { exhaustedUsageWindow, windowLimitsModel } from "@t3tools/shared/usageLimits";
+import {
+  exhaustedUsageWindow,
+  isDroidCoreModel,
+  windowLimitsModel,
+} from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -150,6 +154,7 @@ interface Job {
   readonly checkout: string | undefined;
   readonly instanceId: ProviderInstanceId;
   readonly model: string | undefined;
+  readonly pool: DroidPool | undefined;
   account: Account;
   readonly attemptId: RunAttemptId;
   readonly slot: LaunchSlot;
@@ -161,6 +166,7 @@ interface Job {
 }
 interface QuotaHold {
   readonly model?: string | Pick<ServerProviderUsageWindow, "id" | "modelIds">;
+  readonly poolModel?: string;
   readonly probeUntil?: number;
   readonly candidateUntil?: number;
   readonly auth: ServerProvider["auth"] | undefined;
@@ -243,7 +249,7 @@ function reconcileQuota(
       (!usageLimits.unavailable || (workspace && usageLimits.unavailable.reason === "unsupported"));
     const window =
       model === undefined
-        ? exhaustedUsageWindow(provider, now, null)
+        ? exhaustedUsageWindow(provider, now, hold.poolModel ?? null)
         : usageLimits.windows.find((candidate) =>
             typeof model === "string"
               ? !windowLimitsModel(candidate, null) && windowLimitsModel(candidate, model)
@@ -263,6 +269,7 @@ function reconcileQuota(
       auth,
       reset,
       ...(model !== undefined && { model: typeof model === "string" ? model : window }),
+      ...(hold.poolModel !== undefined && { poolModel: hold.poolModel }),
     };
   }
   return next;
@@ -291,6 +298,21 @@ function launchKey(binding: string, model: string | undefined) {
   if (!binding.startsWith("opencode:") || !model?.includes("/")) return binding;
   const upstream = model.slice(0, model.indexOf("/"));
   return upstream === "opencode" ? binding : `${binding}\0${upstream}`;
+}
+
+const DROID_POOLS = ["core", "byok"] as const;
+type DroidPool = (typeof DROID_POOLS)[number];
+
+// Droid runs its Core models on a second allowance once Standard runs out,
+// and custom models on the user's own key.
+function droidPool(provider: ServerProvider, model: string | undefined): DroidPool | undefined {
+  if (provider.driver !== "droid" || model === undefined) return;
+  if (provider.models.find((entry) => entry.slug === model)?.byok) return "byok";
+  if (isDroidCoreModel(provider, model)) return "core";
+}
+
+function poolKey(binding: string, model: string | undefined, pool: DroidPool | undefined) {
+  return pool ? `${binding}\0${pool}` : launchKey(binding, model);
 }
 
 function openCodePools(instanceId: ProviderInstanceId, window: ServerProviderUsageWindow) {
@@ -450,6 +472,14 @@ const make = Effect.gen(function* () {
     knownAccounts.set(instance, key);
     return { key, provider };
   });
+  const droidLaunchPool = Effect.fn("DelegateLaunches.droidLaunchPool")(function* (
+    id: ProviderInstanceId,
+    model: string | undefined,
+  ) {
+    const instance = yield* instances.getInstance(id);
+    if (instance?.driverKind !== "droid") return undefined;
+    return droidPool(yield* instance.snapshot.getSnapshot, model);
+  });
   const accountFor = (key: string) => {
     const existing = accounts.get(key);
     if (existing) return existing;
@@ -470,7 +500,7 @@ const make = Effect.gen(function* () {
       for (const job of account.pending) {
         const binding = bindingFor(job.instanceId);
         if (!binding) continue;
-        const next = launchKey(binding, job.model);
+        const next = poolKey(binding, job.model, job.pool);
         if (next === key) continue;
         account.pending.delete(job);
         job.account = accountFor(next);
@@ -530,9 +560,15 @@ const make = Effect.gen(function* () {
           latest.set(pool, [{ ...report, usageLimits: { ...source, windows } }]);
         }
       } else {
-        const reports = latest.get(key);
-        if (reports) reports.push(report);
-        else latest.set(key, [report]);
+        const pools =
+          report.driver === "droid"
+            ? [key, ...DROID_POOLS.map((pool) => poolKey(key, undefined, pool))]
+            : [key];
+        for (const pool of pools) {
+          const reports = latest.get(pool);
+          if (reports) reports.push(report);
+          else latest.set(pool, [report]);
+        }
       }
     }
     for (const [key, reports] of latest) {
@@ -751,7 +787,7 @@ const make = Effect.gen(function* () {
       for (const { instanceId, driverKind, snapshot } of yield* instances.listInstances) {
         const { key } = yield* accountKey(instanceId);
         const account = accounts.get(key);
-        if (driverKind !== "opencode") {
+        if (driverKind !== "opencode" && driverKind !== "droid") {
           if (quotaDeadline(account?.quota) > now) {
             blocked.push([instanceId, null]);
             continue;
@@ -759,12 +795,15 @@ const make = Effect.gen(function* () {
           if (!account?.modelResets.size) continue;
         }
         // A delegate's run keeps the model name its parent typed, which can be an alias.
-        for (const { slug, aliases = [] } of (yield* snapshot.getSnapshot).models)
+        const provider = yield* snapshot.getSnapshot;
+        for (const { slug, aliases = [] } of provider.models) {
+          const droid = droidPool(provider, slug);
           for (const model of [slug, ...aliases]) {
-            const pool = accounts.get(launchKey(key, model));
+            const pool = accounts.get(poolKey(key, model, droid));
             if (pool && (quotaDeadline(pool.quota) > now || modelBlocked(pool, model)))
               blocked.push([instanceId, model]);
           }
+        }
       }
       return blocked;
     }),
@@ -772,10 +811,11 @@ const make = Effect.gen(function* () {
       function* (instanceId, parent, attemptId, slot, model, checkout) {
         const ready = yield* Deferred.make<void>();
         const { key, provider } = yield* accountKey(instanceId);
+        const pool = yield* droidLaunchPool(instanceId, model);
         const job = yield* Effect.acquireRelease(
           Effect.sync(() => {
             movePending((id) => (id === instanceId ? key : undefined));
-            const account = accountFor(launchKey(key, model));
+            const account = accountFor(poolKey(key, model, pool));
             if (provider) updateLogin(account, provider);
             const queued: Job = {
               parent,
@@ -783,6 +823,7 @@ const make = Effect.gen(function* () {
               parentTurn: sequence,
               instanceId,
               model,
+              pool,
               account,
               attemptId,
               slot,
@@ -817,7 +858,7 @@ const make = Effect.gen(function* () {
           // Transfer the grant back into the queue without a gap for a younger sibling.
           job.account.launches.delete(attemptId);
           movePending((id) => (id === instanceId ? current.key : undefined));
-          job.account = accountFor(launchKey(current.key, model));
+          job.account = accountFor(poolKey(current.key, model, pool));
           job.ready = Deferred.makeUnsafe<void>();
           job.account.pending.add(job);
           yield* wait;
@@ -825,7 +866,7 @@ const make = Effect.gen(function* () {
         const valid = Effect.gen(function* () {
           const current = yield* accountKey(instanceId);
           const { account } = job;
-          if (accounts.get(launchKey(current.key, model)) !== account) return false;
+          if (accounts.get(poolKey(current.key, model, pool)) !== account) return false;
           if (current.provider) updateLogin(account, current.provider);
           const launch = account.launches.get(attemptId);
           if (
@@ -895,7 +936,9 @@ const make = Effect.gen(function* () {
       const snapshots = providers ? yield* providers.getProviders : [];
       const { latest, sources } = yield* accountSnapshots(snapshots);
       const source = sources.get(instanceId) ?? (yield* accountKey(instanceId));
-      const key = launchKey(source.key, restoring ? item.model : context?.model);
+      const launchModel = restoring ? item.model : context?.model;
+      const pool = yield* droidLaunchPool(instanceId, launchModel);
+      const key = poolKey(source.key, launchModel, pool);
       const current = latest.get(key);
       const account = accountFor(key);
       for (const report of current ?? []) updateLogin(account, report);
@@ -923,6 +966,7 @@ const make = Effect.gen(function* () {
       const hold: QuotaHold = {
         ...(restoring && { candidateUntil: reset }),
         ...(awaitingProbe && { probeUntil: Math.min(reset || Infinity, now + OBSERVATION_MS) }),
+        ...(pool && launchModel !== undefined && { poolModel: launchModel }),
         auth: restoring ? undefined : auth,
         at,
         reset: restoring ? 0 : reset,

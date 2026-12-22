@@ -51,6 +51,67 @@ export function windowLimitsModel(
   return model !== null && scopeToken(model).includes(window.id.slice(SCOPED_WINDOW_PREFIX.length));
 }
 
+/** The group Droid lists Factory's own models under. */
+export const DROID_CORE_MODEL_GROUP = "Droid Core";
+
+/**
+ * The Droid pool a Factory window meters. Every model spends the standard pool; once it runs out,
+ * Droid Core models fall back to the core pool.
+ */
+export function droidUsagePool(window: Pick<ServerProviderUsageWindow, "id">) {
+  const base = window.id.replace(/Core$/, "");
+  if (base !== "fiveHour" && base !== "weekly" && base !== "monthly") return undefined;
+  return base === window.id ? "standard" : "core";
+}
+
+/** Each Droid window beside the Droid Core window of the same span, which then is not listed alone. */
+export function pairDroidCoreWindows<W extends Pick<ServerProviderUsageWindow, "id">>(
+  windows: readonly W[],
+): ReadonlyArray<{ readonly window: W; readonly core: W | undefined }> {
+  const byId = new Map(windows.map((window) => [window.id, window]));
+  return windows.flatMap((window) => {
+    const pool = droidUsagePool(window);
+    if (pool === "core" && byId.has(window.id.replace(/Core$/, ""))) return [];
+    return [{ window, core: pool === "standard" ? byId.get(`${window.id}Core`) : undefined }];
+  });
+}
+
+export function isDroidCoreModel(provider: ServerProvider, model: string | null): boolean {
+  return (
+    model !== null &&
+    provider.models.find((entry) => entry.slug === model)?.subProvider === DROID_CORE_MODEL_GROUP
+  );
+}
+
+const reopensAt = (window: ServerProviderUsageWindow) =>
+  Date.parse(window.resetsAt ?? "") || Number.POSITIVE_INFINITY;
+
+/** A pool reopens once every exhausted window in it has reset. */
+function lastToReopen(windows: readonly ServerProviderUsageWindow[]) {
+  let last: ServerProviderUsageWindow | undefined;
+  for (const window of windows) if (!last || reopensAt(window) > reopensAt(last)) last = window;
+  return last;
+}
+
+function droidExhaustedWindow(
+  provider: ServerProvider,
+  exhausted: readonly ServerProviderUsageWindow[],
+  model: string | null,
+) {
+  // A custom model runs on the user's own key, outside Factory's pools.
+  if (model !== null && provider.models.find((entry) => entry.slug === model)?.byok) return;
+  const standard = lastToReopen(
+    exhausted.filter((window) => droidUsagePool(window) === "standard"),
+  );
+  const hasCorePool = provider.usageLimits?.windows.some(
+    (window) => droidUsagePool(window) === "core",
+  );
+  if (!standard || !hasCorePool || !isDroidCoreModel(provider, model)) return standard;
+  const core = lastToReopen(exhausted.filter((window) => droidUsagePool(window) === "core"));
+  // Either pool reopening lets a Droid Core model run again.
+  return core && (reopensAt(core) < reopensAt(standard) ? core : standard);
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -95,6 +156,8 @@ export function exhaustedUsageWindow(
         )
           return limits.find(({ id }) => id === "totalPercentUsed");
         return limits.filter(({ id }) => id === "apiPercentUsed" || id === "autoPercentUsed")[1];
+      case "droid":
+        return droidExhaustedWindow(provider, exhausted, null);
       case "antigravity": {
         const requiredPools =
           windows.some(({ id }) => id.startsWith("gemini-")) &&
@@ -144,6 +207,8 @@ export function exhaustedUsageWindow(
       return exhausted.find(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
       );
+    case "droid":
+      return droidExhaustedWindow(provider, exhausted, model);
     default:
       return exhausted[0];
   }
@@ -1086,12 +1151,31 @@ export function withUsageLimitsCommands(
   });
 }
 
+/** The hub a model is sent to, and the upstream id that hub routes it by, when its provider names one. */
+export function modelRoute(
+  provider: ServerProvider,
+  model: string | null,
+): { readonly endpoint: string; readonly routeModelId: string } | undefined {
+  const entry =
+    model === null ? undefined : provider.models.find((candidate) => candidate.slug === model);
+  if (entry?.endpoint === undefined) return undefined;
+  return { endpoint: entry.endpoint, routeModelId: entry.routeModelId ?? entry.slug };
+}
+
+/** A Droid custom model (BYOK) with no hub route. Its key is the user's, so Factory's limits never describe it. */
+export function isUnroutedCustomModel(provider: ServerProvider, model: string | null): boolean {
+  const entry =
+    model === null ? undefined : provider.models.find((candidate) => candidate.slug === model);
+  return entry?.byok === true && entry.endpoint === undefined;
+}
+
 /** The hubs an instance sends its requests through: those whose address is its endpoint. */
 export function instanceHubs(
   provider: ServerProvider,
   sources: UsageLimitSourceSnapshots,
+  model: string | null = null,
 ): UsageLimitSourceSnapshots {
-  const endpoint = provider.auth.endpoint;
+  const endpoint = modelRoute(provider, model)?.endpoint ?? provider.auth.endpoint;
   return endpoint === undefined ? [] : sources.filter((source) => source.origin === endpoint);
 }
 
@@ -1130,11 +1214,15 @@ export function collectProviderUsageLimits(
 ): UsageLimitsReport | null {
   const selected = providers.find((provider) => provider.instanceId === instanceId);
   if (!selected) return null;
+  if (isUnroutedCustomModel(selected, model)) return null;
   // Only an instance sent to a hub is known to reach the accounts that hub routes its model to.
-  const hubs = instanceHubs(selected, sources);
+  const route = modelRoute(selected, model);
+  const hubs = instanceHubs(selected, sources, model);
+  // A model whose endpoint is no hub, or is shared by several, has no limits this report can name.
+  if (route && hubs.length !== 1) return null;
   const routes =
     hubs.length > 0
-      ? hubRoutes(hubs, selected.driver, model)
+      ? hubRoutes(hubs, selected.driver, route?.routeModelId ?? model)
       : (account: UsageLimitSourceAccount) => account.driver === selected.driver;
   const shownHubs = hubs.length > 0 ? hubs : sources;
   const drivers = new Set(
