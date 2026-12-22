@@ -424,6 +424,12 @@ export function makeManagedProviders(
       )
         ? settings.speechPostProcessingModelSelection
         : null,
+      textGenerationFallbackModelSelection: allowedSelection(
+        settings,
+        settings.textGenerationFallbackModelSelection,
+      )
+        ? settings.textGenerationFallbackModelSelection
+        : null,
     };
     cache.set(settings, result);
     return result;
