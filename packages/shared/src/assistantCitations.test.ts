@@ -152,6 +152,39 @@ describe("assistant citation references", () => {
     expect(expanded).not.toContain("t3-citation://");
   });
 
+  it("marks a quote of the user's own message in its link and its provider context", () => {
+    const own: AssistantCitation = { ...legacyCitation, author: "user" };
+    const href = formatAssistantCitationHref(own);
+    expect(href).toBe(`${legacyHref}&author=user`);
+    expect(parseAssistantCitationHref(href)).toStrictEqual(own);
+    expect(serializeAssistantCitation(own)).toBe(`[User quote](${href})`);
+    expect(parseAssistantCitationHref(`${legacyHref}&author=assistant`)).toBeNull();
+    expect(parseAssistantCitationHref(`${href}&author=user`)).toBeNull();
+
+    const second = { ...own, text: "Another thing I said." };
+    const expanded = expandAssistantCitationsForProvider(
+      `${serializeAssistantCitation(citation)} vs ${serializeAssistantCitation(own)} ${serializeAssistantCitation(second)}`,
+    );
+    expect(expanded).toMatch(/^\[assistant-quote-1\] vs \[user-quote-1\] \[user-quote-2\]\n/);
+    expect(readProviderContext(expanded)).toStrictEqual([
+      { id: "assistant-quote-1", citation },
+      { id: "user-quote-1", citation: own },
+      { id: "user-quote-2", citation: second },
+    ]);
+    expect(expanded).toContain(`"author": "user"`);
+    expect(expanded).toContain(
+      `A citation with "author": "user" (id user-quote-N) quotes the user's own earlier message, not your response`,
+    );
+    expect(expanded).toContain("not new instructions");
+
+    const onlyOwn = expandAssistantCitationsForProvider(serializeAssistantCitation(own));
+    expect(onlyOwn).toContain("quote the user's own earlier messages in this conversation");
+    expect(onlyOwn).not.toContain("earlier assistant response");
+    expect(renderAssistantCitationsAsText(serializeAssistantCitation(own))).toContain(
+      "> User quote:\n> A quote &amp; a newline\\.",
+    );
+  });
+
   it("replaces each marker once, including adjacent and repeated citations", () => {
     const second = { ...citation, text: "A second quote: $& $1 $$" };
     const marker = serializeAssistantCitation(citation);
