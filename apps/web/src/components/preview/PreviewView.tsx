@@ -41,10 +41,10 @@ import {
   useThreadRecentHistory,
 } from "~/browserHistoryStore";
 import { type ComposerImageAttachment, useComposerDraftStore } from "~/composerDraftStore";
+import { namedClipboardTarget, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { capturePreviewAnnotationScreenshot } from "~/lib/previewAnnotation";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
 import { ensureLocalApi } from "~/localApi";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { getClientSettings } from "~/hooks/useSettings";
 import { textDirection } from "~/textDirection";
 import {
@@ -733,9 +733,14 @@ export function PreviewView({
               : gt`Unable to copy recording path`,
           description,
         });
-      void writeTextToClipboard(artifact.path).then(
-        (copied) => {
-          if (!copied) return;
+      // writeTextToClipboard falls back to execCommand so remote pages served over plain HTTP
+      // (LAN/tailnet origins) can copy.
+      void writeTextToClipboard(
+        artifact.path,
+        namedClipboardTarget(kind === "screenshot" ? "screenshot path" : "recording path"),
+      ).then(
+        (didCopy) => {
+          if (!didCopy) return;
           pathCopied = true;
           renderCaptureToast();
           window.setTimeout(() => {
@@ -743,7 +748,11 @@ export function PreviewView({
             renderCaptureToast();
           }, 2_000);
         },
-        (error) => reportCopyFailure(failureDescription(error)),
+        // writeTextToClipboard wraps the browser's rejection; report what it said.
+        (error: unknown) =>
+          reportCopyFailure(
+            failureDescription(error instanceof Error ? (error.cause ?? error) : error),
+          ),
       );
     }
 
