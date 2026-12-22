@@ -30,6 +30,7 @@ import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { type AssistantCitationTarget } from "./AssistantCitationSource";
+import type { TapPoint } from "~/lib/assistantTextSelection";
 import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
@@ -147,7 +148,9 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
 /** Cites the tapped part of a message; only the touch Cite mode provides it. */
-export const TimelineTapCiteCtx = createContext<((target: EventTarget) => void) | null>(null);
+export const TimelineTapCiteCtx = createContext<
+  ((target: EventTarget, point: TapPoint) => void) | null
+>(null);
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

@@ -284,6 +284,15 @@ async function click(element: HTMLElement) {
   await act(async () => element.click());
 }
 
+/** A click at a viewport point, for code that reads where the tap landed. */
+async function tapAt(element: HTMLElement, clientX: number, clientY: number) {
+  await act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, clientX, clientY }),
+    );
+  });
+}
+
 function openThreadsAtLastUserMessage(): Disposable {
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, openThreadsAtLastUserMessage: true });
   return { [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS) };
@@ -3499,6 +3508,73 @@ describe("MessagesTimeline tap to cite", () => {
       expect.objectContaining({ messageId: "question", text: "Why merge now?", author: "user" }),
     ]);
     expect(own.textContent).not.toContain("t3-citation");
+  });
+
+  it("cites only the tapped comment of a user message that comments on several quotes", async () => {
+    const comments = [
+      "Yes, merge it.",
+      "Keep it as is.",
+      "Drop the nested detail.",
+      "Fine as written.",
+    ];
+    const quotes = comments.map((comment) =>
+      serializeAssistantCitation({
+        version: 1,
+        environmentId: ENVIRONMENT_ID,
+        threadId: ThreadId.make("thread-1"),
+        messageId: MessageId.make("answer"),
+        text: "Merge the branch into main?",
+        start: 0,
+        end: 27,
+        prefix: "",
+        suffix: "",
+        comment,
+      }),
+    );
+    await using screen = await renderResponse({ question: quotes.join(" ") });
+    await click(screen.button("Cite items"));
+    const own = screen.container.querySelector<HTMLElement>(
+      '[data-assistant-citation-author="user"]',
+    )!;
+    const shown = [...own.querySelectorAll<HTMLElement>("[data-citation-comment]")];
+    expect(shown.map((element) => element.textContent)).toEqual(comments);
+
+    await click(shown[1]!);
+    shown[2]!.scrollIntoView({ block: "center", inline: "end" });
+    const third = shown[2]!.getBoundingClientRect();
+    await tapAt(shown[2]!, third.left + 4, third.top + third.height / 2);
+
+    const cited = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation);
+    expect(cited).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Keep it as is.", author: "user" }),
+      expect.objectContaining({ text: "Drop the nested detail.", author: "user" }),
+    ]);
+    expect(cited[0]!.prefix).toMatch(/Yes, merge it\.\s*$/);
+    expect(cited[0]!.suffix).toMatch(/^\s*Drop the nested detail\./);
+  });
+
+  it("cites the tapped line of a user message, and a whole paragraph of a response", async () => {
+    await using screen = await renderResponse({
+      question: "First line\nSecond line, tapped\nThird line",
+    });
+    await click(screen.button("Cite items"));
+    const paragraph = screen.item("First line");
+    expect(paragraph.querySelectorAll("br")).toHaveLength(2);
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    let second = walker.nextNode();
+    while (second && !second.textContent?.includes("Second")) second = walker.nextNode();
+    paragraph.scrollIntoView({ block: "center", inline: "end" });
+    const range = document.createRange();
+    range.selectNodeContents(second!);
+    const line = range.getBoundingClientRect();
+    await tapAt(paragraph, line.left + line.width / 2, line.top + line.height / 2);
+    const response = screen.item("Closing paragraph").getBoundingClientRect();
+    await tapAt(screen.item("Closing paragraph"), response.left + 4, response.top + 4);
+
+    expect(screen.onCiteAssistantText.mock.calls.map(([citation]) => citation)).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Second line, tapped" }),
+      expect.objectContaining({ messageId: "answer", text: "Closing paragraph with a link." }),
+    ]);
   });
 
   it("leaves taps on links and code to them", async () => {

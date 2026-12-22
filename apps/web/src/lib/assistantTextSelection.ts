@@ -218,31 +218,92 @@ export function captureAssistantTextSelection(
 
 const TAP_CITE_PASSTHROUGH_SELECTOR = `a, code, pre, summary, label, ${CONTROL_SELECTOR}`;
 
+/** Where a tap landed, in viewport coordinates. */
+export type TapPoint = { readonly x: number; readonly y: number };
+
+type Caret = { readonly node: Node; readonly offset: number };
+
+// A user message keeps its line breaks, and a quote card sits on lines of its own.
+const LINE_BOUNDARY_SELECTOR = "br, [data-citation-card]";
+
+function caretFromPoint(document: Document, point: TapPoint): Caret | null {
+  if (typeof document.caretPositionFromPoint === "function") {
+    const position = document.caretPositionFromPoint(point.x, point.y);
+    return position && { node: position.offsetNode, offset: position.offset };
+  }
+  const range = document.caretRangeFromPoint(point.x, point.y);
+  return range && { node: range.startContainer, offset: range.startOffset };
+}
+
+/** The line of `extent` the caret is on, or null when the caret is outside it or on a card. */
+function lineAroundCaret(item: Element, extent: Range, caret: Caret): Range | null {
+  if (!extent.isPointInRange(caret.node, caret.offset)) return null;
+  const caretElement = caret.node instanceof Element ? caret.node : caret.node.parentElement;
+  const boundary = caretElement?.closest(LINE_BOUNDARY_SELECTOR);
+  if (boundary && item.contains(boundary)) return null;
+  const at = item.ownerDocument.createRange();
+  at.setStart(caret.node, caret.offset);
+  const line = extent.cloneRange();
+  let ended = false;
+  const delimiter = (node: Node, before: number, after: number) => {
+    if (at.comparePoint(node, after) <= 0) line.setStart(node, after);
+    else if (at.comparePoint(node, before) >= 0) {
+      line.setEnd(node, before);
+      ended = true;
+    }
+  };
+  const visit = (parent: Node) => {
+    for (let index = 0; index < parent.childNodes.length && !ended; index += 1) {
+      const child = parent.childNodes[index]!;
+      if (!extent.intersectsNode(child)) continue;
+      if (isText(child)) {
+        for (const match of child.data.matchAll(/\n/g)) {
+          delimiter(child, match.index, match.index + 1);
+          if (ended) return;
+        }
+      } else if (child instanceof Element && child.matches(LINE_BOUNDARY_SELECTOR)) {
+        delimiter(parent, index, index + 1);
+      } else {
+        visit(child);
+      }
+    }
+  };
+  visit(item);
+  return line;
+}
+
 /**
- * The whole paragraph or list item a tap landed on, captured as if it were selected. Taps on
- * links, code and controls belong to them. A list item leaves out its nested list.
+ * The paragraph or list item a tap landed on, captured as if it were selected. Taps on links,
+ * code and controls belong to them. A list item leaves out its nested list. In the user's own
+ * message a tap takes just the line under `point`, and a citation's comment is an item of its own.
  */
 export function captureTappedAssistantBlock(
   target: EventTarget | null,
+  point?: TapPoint,
 ): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
   if (!(target instanceof Element) || target.closest(TAP_CITE_PASSTHROUGH_SELECTOR)) return null;
   const source = target.closest<HTMLElement>("[data-assistant-citation-source]");
-  const block = target.closest("li, p");
-  if (!source || !block || !source.contains(block)) return null;
+  if (!source) return null;
+  const ownWords = citationSourceAuthor(source).author === "user";
+  const block = target.closest(ownWords ? "[data-citation-comment], li, p" : "li, p");
+  if (!block || !source.contains(block)) return null;
   const range = block.ownerDocument.createRange();
   range.selectNodeContents(block);
   const nestedList = Array.from(block.children).find((child) => child.matches("ul, ol"));
   if (block.tagName === "LI" && nestedList) range.setEndBefore(nestedList);
-  const captured = captureRenderedTextRange(source, range, true);
+  const caret = ownWords && point ? caretFromPoint(block.ownerDocument, point) : null;
+  const line = caret && lineAroundCaret(block, range, caret);
+  const captured = captureRenderedTextRange(source, line ?? range, true);
   return captured === null ? null : { source, ...captured };
 }
 
 /** What a tap cites in a response in "Cite items" mode, or null where the tap cites nothing. */
 export function captureTapCiteItem(
   target: EventTarget | null,
+  point?: TapPoint,
 ): ReturnType<typeof captureTappedAssistantBlock> {
   if (!(target instanceof Element) || !target.closest('[data-tap-cite="true"]')) return null;
-  const tapped = captureTappedAssistantBlock(target);
+  const tapped = captureTappedAssistantBlock(target, point);
   return tapped && tapped.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
     ? tapped
     : null;

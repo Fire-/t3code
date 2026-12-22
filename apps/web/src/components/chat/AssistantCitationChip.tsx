@@ -140,6 +140,7 @@ function ResponseCard({
     // One copy boundary for the card and its comment, so a copied card carries the comment once.
     <span
       data-markdown-copy={copyMarkdown}
+      data-citation-card
       className={cn("block", !leading && "mt-[0.65rem]", !trailing && "mb-[0.65rem]")}
     >
       <Link
@@ -159,7 +160,11 @@ function ResponseCard({
         </span>
       </Link>
       {comment ? (
-        <span className="mt-1.5 block whitespace-pre-wrap" dir={textDirection(comment)}>
+        <span
+          data-citation-comment
+          className="mt-1.5 block whitespace-pre-wrap"
+          dir={textDirection(comment)}
+        >
           {comment}
         </span>
       ) : null}
@@ -313,7 +318,10 @@ export function AssistantCitationChip({
     !citation.comment &&
     !draftCommentRef.current?.trim() &&
     editorRef.current?.active() !== true &&
-    captureTapCiteItem(event?.target ?? null) !== null;
+    captureTapCiteItem(
+      event?.target ?? null,
+      event instanceof MouseEvent ? { x: event.clientX, y: event.clientY } : undefined,
+    ) !== null;
   // The timeline virtualizes rows and folds finished turns, so cited text can vanish mid-typing.
   // Re-anchor at the chip instead of closing, which would drop the typist into the composer.
   const onSourceUnavailable = useEffectEvent(() => {

@@ -101,6 +101,7 @@ import {
   captureTapCiteItem,
   citationSourceAuthor,
   type AssistantCitationSourceAnchor,
+  type TapPoint,
 } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
 import { useCitationCommentOpen } from "./citationCommentPresence";
@@ -911,11 +912,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     canTapCite &&
     tapCite !== null &&
     tapCite.latestUserMessageId === latestUserMessageId;
-  const tapCiteTarget = (target: EventTarget) => {
+  const tapCiteTarget = (target: EventTarget, point: TapPoint) => {
     if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
     // A long press selects text, which the Cite chip offers instead.
     if (window.getSelection()?.isCollapsed === false) return;
-    const tapped = captureTapCiteItem(target);
+    const tapped = captureTapCiteItem(target, point);
     const messageId = tapped?.source.dataset.assistantCitationSource;
     if (!tapped || !messageId || !tapCiteOn) return;
     onCiteAssistantText(

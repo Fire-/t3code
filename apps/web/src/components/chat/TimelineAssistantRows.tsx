@@ -79,7 +79,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
               return;
             }
-            if (ctx.tapCiteOn) onTapCite?.(event.target);
+            if (ctx.tapCiteOn) onTapCite?.(event.target, { x: event.clientX, y: event.clientY });
           }}
           {...(ctx.tapCiteOn
             ? { "data-tap-cite": "true", className: TAP_CITE_AREA_CLASS_NAME }
