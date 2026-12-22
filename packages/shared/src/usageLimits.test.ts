@@ -18,6 +18,7 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  pairDroidCoreWindows,
   paceOf,
   paceRemainingPercent,
   usageLimitDisplayPercent,
@@ -219,6 +220,103 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+});
+
+describe("Droid pools", () => {
+  const droid = provider({
+    instanceId: ProviderInstanceId.make("droid"),
+    driver: ProviderDriverKind.make("droid"),
+    models: [
+      {
+        slug: "claude-opus-5-5",
+        name: "Opus",
+        subProvider: "Anthropic",
+        isCustom: false,
+        capabilities: null,
+      },
+      {
+        slug: "mistral-5-flash",
+        name: "Mistral",
+        subProvider: "Droid Core",
+        isCustom: false,
+        capabilities: null,
+      },
+      {
+        slug: "custom:haiku-hub",
+        name: "Haiku",
+        isCustom: true,
+        byok: true,
+        endpoint: "http://127.0.0.1:8317",
+        capabilities: null,
+      },
+    ],
+  });
+  const weekly = {
+    id: "weekly",
+    kind: "weekly",
+    label: "Weekly",
+    usedPercent: 100,
+    resetsAt: "2026-09-05T12:00:00.000Z",
+  } as const;
+  const coreWeekly = {
+    id: "weeklyCore",
+    kind: "weekly",
+    label: "Droid Core weekly",
+    usedPercent: 2,
+    resetsAt: "2026-09-05T12:00:00.000Z",
+  } as const;
+  const coreMonthly = {
+    id: "monthlyCore",
+    kind: "monthly",
+    label: "Droid Core monthly",
+    usedPercent: 100,
+    resetsAt: "2026-09-04T12:00:00.000Z",
+  } as const;
+  const managed = {
+    id: "managedComputers",
+    kind: "other",
+    label: "Managed computers",
+    usedPercent: 100,
+  } as const;
+
+  it.each([
+    ["a Factory model once standard is spent", [weekly, coreWeekly], "claude-opus-5-5", weekly],
+    [
+      "a Droid Core model while its own pool has room",
+      [weekly, coreWeekly],
+      "mistral-5-flash",
+      undefined,
+    ],
+    [
+      "a Droid Core model with both pools spent, until the first reopens",
+      [weekly, coreMonthly],
+      "mistral-5-flash",
+      coreMonthly,
+    ],
+    ["a Droid Core model when no core pool is reported", [weekly], "mistral-5-flash", weekly],
+    [
+      "a Droid Core model with standard room, whatever its own pool says",
+      [coreMonthly],
+      "mistral-5-flash",
+      undefined,
+    ],
+    ["a custom model on the user's own key", [weekly], "custom:haiku-hub", undefined],
+    ["any model over managed-computer time", [managed], "claude-opus-5-5", undefined],
+    ["the account by the standard pool", [weekly, coreWeekly], null, weekly],
+  ] as const)("judges %s", (_name, windows, model, expected) => {
+    const limited = { ...droid, usageLimits: { checkedAt: droid.checkedAt, windows } };
+    expect(exhaustedUsageWindow(limited, now, model)).toEqual(expected);
+  });
+
+  it("pairs each standard window with the core window of the same span", () => {
+    const fiveHour = { ...weekly, id: "fiveHour", kind: "session", label: "5-hour" } as const;
+    expect(pairDroidCoreWindows([fiveHour, weekly, coreWeekly, coreMonthly, managed])).toEqual([
+      { window: fiveHour, core: undefined },
+      { window: weekly, core: coreWeekly },
+      { window: coreMonthly, core: undefined },
+      { window: managed, core: undefined },
+    ]);
+  });
 });
 
 describe("pace", () => {
@@ -1186,6 +1284,102 @@ describe("/usage-limits", () => {
       accountId: "oss",
       creditId: "oss-credit",
     });
+  });
+
+  it("routes a Droid model with a hub endpoint to the accounts that hub serves", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      models: [
+        {
+          slug: "custom:claude-opus-5-5-hub",
+          name: "Opus 5.5 (hub)",
+          isCustom: true,
+          capabilities: null,
+          endpoint: "http://127.0.0.1:8317",
+          routeModelId: "claude-opus-5-5",
+        },
+      ],
+    });
+    const hubSource = {
+      id: UsageLimitSourceId.make("hub"),
+      kind: "cliproxy",
+      label: "Hub",
+      origin: "http://127.0.0.1:8317",
+      checkedAt: "2026-09-03T11:00:00.000Z",
+      accounts: [
+        {
+          id: "a.json",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          models: ["claude-opus-5-5"],
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 10 }],
+          },
+        },
+        {
+          id: "b.json",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          models: ["claude-haiku-5-5"],
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 80 }],
+          },
+        },
+      ],
+    };
+    const report = collectProviderUsageLimits(
+      droidProvider.instanceId,
+      [droidProvider],
+      [hubSource] as never,
+      now,
+      "custom:claude-opus-5-5-hub",
+    );
+    expect(report?.accounts.map((entry) => entry.limits.windows[0]?.usedPercent)).toEqual([10]);
+  });
+
+  it("shows no report for a Droid custom model with no route, whatever Factory reports", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      usageLimits: limits,
+      models: [
+        {
+          slug: "custom:unrouted",
+          name: "Unrouted",
+          isCustom: true,
+          byok: true,
+          capabilities: null,
+        },
+      ],
+    });
+    expect(
+      collectProviderUsageLimits(
+        droidProvider.instanceId,
+        [droidProvider],
+        [],
+        now,
+        "custom:unrouted",
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps the Factory report for a Droid model Droid serves itself", () => {
+    const droidProvider = provider({
+      instanceId: ProviderInstanceId.make("droid"),
+      driver: ProviderDriverKind.make("droid"),
+      usageLimits: limits,
+      models: [{ slug: "claude-opus-5-5", name: "Opus", isCustom: false, capabilities: null }],
+    });
+    expect(
+      collectProviderUsageLimits(
+        droidProvider.instanceId,
+        [droidProvider],
+        [],
+        now,
+        "claude-opus-5-5",
+      ),
+    ).not.toBeNull();
   });
 
   it("keeps unidentified custom instances separate, filtering by driver", () => {
