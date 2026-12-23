@@ -232,7 +232,9 @@ export function threadSupportsProviderHandoff(
  * A live session that takes mode changes in place gets a picked runtime mode
  * right away; any other session would restart, so the pick waits for the next send.
  */
-export function threadSwitchesRuntimeModeLive(projection: Projection | null | undefined): boolean {
+export function threadSwitchesRuntimeModeLive(
+  projection: ProviderSessionSource | null | undefined,
+): boolean {
   if (projection == null) return false;
   const session = resolveThreadProviderSession(projection);
   return (
