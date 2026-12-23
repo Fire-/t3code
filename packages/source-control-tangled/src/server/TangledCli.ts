@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import {
@@ -90,6 +91,14 @@ const FAILURES: ReadonlyArray<readonly [TangledCliError["reason"], RegExp]> = [
     /error sending request|dns error|connection (?:refused|reset)|network is unreachable|deadline has elapsed|operation timed out/iu,
   ],
 ];
+
+/**
+ * The appview leaves fields out of an account it is still looking up, usually for a few seconds,
+ * and the CLI then rejects the whole answer.
+ */
+const UNSETTLED_ACCOUNT = /resolveMiniDoc payload of \S+ from \S+ has an unexpected shape/u;
+/** Every page of a long list can hold such an account, and each try gets past more of them. */
+const UNSETTLED_RETRIES = 10;
 
 /** The CLI's own exit code for a request that ran out of time. */
 const TIMEOUT_EXIT_CODE = 8;
@@ -252,6 +261,11 @@ const make = Effect.gen(function* () {
         ),
       );
     return yield* spawn(input).pipe(
+      Effect.retry({
+        times: UNSETTLED_RETRIES,
+        schedule: Schedule.spaced("1 second"),
+        while: (error) => input.mode !== "write" && UNSETTLED_ACCOUNT.test(error.detail),
+      }),
       Effect.tap(() => limits.recordSuccess({ ...rateLimitKey, lease })),
       Effect.tapError((error) =>
         error.reason === "rate-limited"

@@ -4,9 +4,11 @@ import type { SourceControlProcessInput } from "@t3tools/source-control-core/ser
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import authStatus from "./__fixtures__/auth-status.json" with { type: "json" };
 import * as TangledCli from "./TangledCli.ts";
@@ -119,6 +121,39 @@ describe("TangledCli", () => {
       );
       assert.lengthOf(calls, 2);
     }).pipe(Effect.provide(layer(() => failed("Error: 429 Too Many Requests"), calls)));
+  });
+
+  it.effect("reads again while the appview is still looking an account up", () => {
+    const calls: Array<SourceControlProcessInput> = [];
+    const unsettled = failed(
+      "Error: org.tangled.query.enrichResponse sent a response that could not be read: the blue.microcosm.identity.resolveMiniDoc payload of did:plc:bob from org.tangled.track.ticket:.repo has an unexpected shape",
+    );
+    return Effect.gen(function* () {
+      const cli = yield* TangledCli.TangledCli;
+      const reading = yield* Effect.forkChild(list);
+      yield* TestClock.adjust("1 minute");
+      assert.deepStrictEqual(yield* Fiber.join(reading), []);
+      assert.lengthOf(calls, 4);
+      yield* Effect.flip(
+        cli.run({
+          operation: "close",
+          cwd: "/repo",
+          mode: "write",
+          args: ["issue", "close", "4"],
+        }),
+      );
+      assert.lengthOf(calls, 5);
+    }).pipe(
+      Effect.provide(
+        layer(
+          (input) =>
+            input.args.includes("close") || calls.length < 4
+              ? unsettled
+              : TestSourceControlHost.processOutput("[]"),
+          calls,
+        ),
+      ),
+    );
   });
 
   it.effect("reports a missing CLI and unreadable output with their causes", () =>
