@@ -1,4 +1,5 @@
 import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -218,5 +219,87 @@ describe("sync when git-overlay stops", () => {
     expect(r.code).toBe(2);
     expect(r.out).toContain("Synced all but 1");
     expect(readState().steps.sync.status).toBe("partial");
+  });
+});
+
+describe("commands that overlap", () => {
+  const withOverlays = () => {
+    newRepo();
+    NodeFS.writeFileSync(NodePath.join(repo, "pnpm-lock.yaml"), "lock\n");
+    git("add", "pnpm-lock.yaml");
+    git("commit", "--quiet", "-m", "lockfile");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("branch", "overlay/a", "origin/main");
+    git("branch", "overlay/b", "origin/main");
+    const entry = { status: "synced", before: sha("overlay/a") };
+    writeRun({
+      steps: {
+        preflight: { status: "ok" },
+        plan: { status: "ok" },
+        rebuild: { status: "ok" },
+        "check-local": { status: "stale" },
+      },
+      overlays: { "overlay/a": { ...entry }, "overlay/b": { ...entry } },
+    });
+    const bin = NodePath.join(root, "bin");
+    NodeFS.mkdirSync(bin);
+    const stub = (name, body) =>
+      NodeFS.writeFileSync(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    stub("pnpm", "mkdir -p node_modules");
+    return { stub, path: { PATH: `${bin}:${env.PATH}` } };
+  };
+
+  it("keeps a note written while sync was running", () => {
+    const { stub, path } = withOverlays();
+    stub(
+      "mise",
+      `"${process.execPath}" "${NodePath.join(repo, "scripts/upgrade.mjs")}" note overlay/b "kept"`,
+    );
+    const r = upgrade(["sync"], path);
+    expect(r.code, r.err).toBe(0);
+    expect(readState().steps.sync.status).toBe("ok");
+    expect(readState().notes.map((n) => n.text)).toEqual(["kept"]);
+  });
+
+  it.each([
+    ["overlay/b", (state) => state.overlays["overlay/b"].check],
+    ["local", (state) => (state.steps["check-local"].status === "stale" ? undefined : "recorded")],
+  ])("discards a check of %s when the branch moved meanwhile", (branch, recorded) => {
+    const { stub, path } = withOverlays();
+    const moved = git("commit-tree", `${branch}^{tree}`, "-p", branch, "-m", "fix");
+    stub("mise", `git -C "${repo}" update-ref refs/heads/${branch} ${moved}`);
+    const r = upgrade(["check", branch], path);
+    expect(r.code, r.err).toBe(1);
+    expect(r.out).toContain(`${branch} moved`);
+    expect(recorded(readState())).toBeUndefined();
+  });
+
+  it("records the commit a check ran on", () => {
+    const { stub, path } = withOverlays();
+    stub("mise", "exit 0");
+    const r = upgrade(["check", "overlay/b"], path);
+    expect(r.code, r.err).toBe(0);
+    expect(readState().overlays["overlay/b"].check).toMatchObject({
+      status: "ok",
+      commit: sha("overlay/b"),
+    });
+  });
+
+  it("gives every request its own id when several arrive at once", async () => {
+    newRepo();
+    const texts = Array.from({ length: 8 }, (_, i) => `request ${i}`);
+    const asks = texts.map((text) =>
+      NodeChildProcess.spawn(
+        process.execPath,
+        [NodePath.join(repo, "scripts", "upgrade.mjs"), "ask", text],
+        { cwd: repo, env: { ...env, T3_UPGRADE_DIR: NodePath.join(root, "upgrades") } },
+      ),
+    );
+    await Promise.all(asks.map((p) => NodeEvents.once(p, "exit")));
+    const inbox = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(root, "upgrades", "inbox.json"), "utf8"),
+    );
+    expect(inbox.requests.map((r) => r.text).sort()).toEqual(texts);
+    expect(new Set(inbox.requests.map((r) => r.id)).size).toBe(8);
   });
 });

@@ -21,6 +21,7 @@ import {
 } from "./upgrade-droid.mjs";
 import { afterMet, splitAfter, waitsOn } from "./upgrade-inbox.mjs";
 import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
+import { readState, saveState, withLock, writeJson } from "./upgrade-state.mjs";
 import { showsMessageInPage, threadUrl } from "./upgrade-ui.mjs";
 
 const HOME = NodeOS.homedir();
@@ -113,29 +114,23 @@ const dirty = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no")
 const currentFile = NodePath.join(UPGRADES, "current");
 const runDir = (id) => NodePath.join(UPGRADES, id);
 
+const stateFile = (id) => NodePath.join(runDir(id), "state.json");
+
 function loadRun() {
   if (!NodeFS.existsSync(currentFile)) return null;
-  const file = NodePath.join(runDir(NodeFS.readFileSync(currentFile, "utf8").trim()), "state.json");
-  return NodeFS.existsSync(file) ? JSON.parse(NodeFS.readFileSync(file, "utf8")) : null;
+  return readState(stateFile(NodeFS.readFileSync(currentFile, "utf8").trim()));
 }
 
 function save(state) {
   state.updatedAt = now();
-  NodeFS.mkdirSync(runDir(state.id), { recursive: true });
-  NodeFS.writeFileSync(
-    NodePath.join(runDir(state.id), "state.json"),
-    `${JSON.stringify(state, null, 2)}\n`,
-  );
-  NodeFS.writeFileSync(NodePath.join(runDir(state.id), "report.md"), renderReport(state));
+  saveState(UPGRADES, stateFile(state.id), state, renderReport);
 }
 
 // Requests wait here for the next run, which takes them over and must close each one.
 const inboxFile = NodePath.join(UPGRADES, "inbox.json");
 const readInbox = () => readJson(inboxFile) ?? { next: 1, requests: [] };
-function writeInbox(inbox) {
-  NodeFS.mkdirSync(UPGRADES, { recursive: true });
-  NodeFS.writeFileSync(inboxFile, `${JSON.stringify(inbox, null, 2)}\n`);
-}
+// `change` gets the inbox as it is now and returns the next one.
+const updateInbox = (change) => withLock(UPGRADES, () => writeJson(inboxFile, change(readInbox())));
 const requestId = (id) => Number(String(id ?? "").replace(/^#/, ""));
 
 function requireRun(...statuses) {
@@ -600,7 +595,10 @@ async function preflight(args) {
     });
   save(state);
   NodeFS.writeFileSync(currentFile, `${id}\n`);
-  writeInbox({ ...inbox, requests: kept });
+  updateInbox((latest) => ({
+    ...latest,
+    requests: latest.requests.filter((r) => !taken.some((t) => t.id === r.id)),
+  }));
   record(state, "preflight", "ok", {
     note: `${state.upstream.commits} upstream commits; ${behind.length}/${overlays.length} overlays behind; ${state.requests.length} requests${kept.length ? ` (${kept.length} waiting for upstream)` : ""}; daemon ${daemon.running ? "running" : "NOT running"}`,
   });
@@ -980,7 +978,8 @@ function check([target]) {
     if (t === "local") requireSteps(state, "rebuild");
     else if (!state.overlays[t]) die(`Unknown overlay '${t}'.`);
     const cwd = t === "local" ? MAIN : WORKTREE;
-    if (t !== "local") checkoutForCheck(state, t);
+    const commit = rev(t);
+    if (t !== "local") checkoutForCheck(state, commit);
     const vp = NodePath.join(cwd, "node_modules/.bin/vp");
     const env = t === "local" ? process.env : worktreeEnv();
     const r = loggedSandboxed(
@@ -991,14 +990,23 @@ function check([target]) {
       ["run", "check:changed", "origin/main"],
       env,
     );
+    const tip = git(MAIN, "rev-parse", "-q", "--verify", `refs/heads/${t}`).out;
+    if (tip !== commit) {
+      failed++;
+      console.log(
+        `moved  ${t} (${r.seconds}s) ${r.log}\n${t} moved from ${short(commit)} to ${short(tip)} during the check, so the result was dropped. Run: check ${t}`,
+      );
+      continue;
+    }
     const result = {
       status: r.code === 0 ? "ok" : "failed",
+      commit,
       log: r.log,
       seconds: r.seconds,
       at: now(),
     };
     if (t === "local")
-      record(state, "check-local", result.status, { log: r.log, seconds: r.seconds });
+      record(state, "check-local", result.status, { commit, log: r.log, seconds: r.seconds });
     else {
       state.overlays[t].check = result;
       save(state);
@@ -1682,11 +1690,10 @@ function abandon(rest) {
   }
   const open = (state.requests ?? []).filter((r) => r.status === "open");
   if (open.length) {
-    const inbox = readInbox();
-    writeInbox({
+    updateInbox((inbox) => ({
       ...inbox,
       requests: [...open.map(({ status: _, ...r }) => r), ...inbox.requests],
-    });
+    }));
     for (const r of open) r.status = "returned to the inbox";
   }
   state.status = "abandoned";
@@ -1697,31 +1704,35 @@ function abandon(rest) {
 }
 
 function ask(args) {
-  const inbox = readInbox();
   const { args: rest, after } = splitAfter(args);
   const text = noteText(rest, { bareWords: true });
   if (after !== null && !after)
     die('Usage: ask "<text>" --after "<upstream text>" (or --note-file <path>)');
   if (!text) {
+    const inbox = readInbox();
     if (!inbox.requests.length) return console.log("The inbox is empty.");
     for (const r of inbox.requests)
       console.log(`#${r.id} (${r.after ? waitsOn(r.after) : r.at}): ${r.text}`);
     return;
   }
-  const request = { id: inbox.next, at: now(), text };
+  const request = { id: 0, at: now(), text };
   if (after !== null) request.after = after;
-  writeInbox({ next: inbox.next + 1, requests: [...inbox.requests, request] });
+  updateInbox((inbox) => {
+    request.id = inbox.next;
+    return { next: inbox.next + 1, requests: [...inbox.requests, request] };
+  });
   console.log(
     `Request #${request.id} waits for the next run${after !== null ? " (and for upstream)" : ""}.`,
   );
 }
 
 function unask([id]) {
-  const inbox = readInbox();
-  const kept = inbox.requests.filter((r) => r.id !== requestId(id));
-  if (kept.length === inbox.requests.length)
-    die(`No request #${requestId(id)} in the inbox. A run that took it over closes it.`);
-  writeInbox({ ...inbox, requests: kept });
+  updateInbox((inbox) => {
+    const kept = inbox.requests.filter((r) => r.id !== requestId(id));
+    if (kept.length === inbox.requests.length)
+      die(`No request #${requestId(id)} in the inbox. A run that took it over closes it.`);
+    return { ...inbox, requests: kept };
+  });
   console.log(`Removed request #${requestId(id)}.`);
 }
 
