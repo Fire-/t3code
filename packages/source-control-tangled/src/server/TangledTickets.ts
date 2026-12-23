@@ -47,7 +47,6 @@ const MERGED_HEAD_TTL = Duration.days(1);
 const NAME_TTL = Duration.minutes(10);
 const ACCOUNT_CAPACITY = 2_000;
 const ACCOUNT_TTL = Duration.hours(1);
-const ACCOUNT_READS = 4;
 const COMMENT_PAGE_SIZE = 100;
 /** Older comments keep their authors' DIDs and show no reactions. */
 const COMMENT_PAGES = 5;
@@ -109,6 +108,10 @@ export class TangledTickets extends Context.Service<
     readonly knownHead: (
       ticket: TangledTicket,
     ) => Effect.Effect<TangledHead, TangledCli.TangledCliError>;
+    /** `knownHead` without its fork, which takes another read to name. */
+    readonly knownPatch: (
+      ticket: TangledTicket,
+    ) => Effect.Effect<TangledPatch | null, TangledCli.TangledCliError>;
     /** What the CLI's own reads leave out of a ticket. Only a signed-in `viewerDid` finds its reactions. */
     readonly enrich: (
       operation: string,
@@ -356,7 +359,7 @@ const make = Effect.gen(function* () {
       const found = yield* Effect.forEach(
         new Set(dids),
         (did) => Cache.get(accounts, did).pipe(Effect.orElseSucceed(() => null)),
-        { concurrency: ACCOUNT_READS },
+        { concurrency: TangledCli.READ_LIMIT },
       );
       return new Map(
         found.flatMap((account) =>
@@ -390,6 +393,9 @@ const make = Effect.gen(function* () {
     readHead: Effect.fn("TangledTickets.readHead")(function* (ticket) {
       return yield* withFork(ticket, yield* Cache.refresh(patches, headKey(ticket)));
     }),
+    knownPatch: Effect.fn("TangledTickets.knownPatch")((ticket) =>
+      Cache.get(patches, headKey(ticket)),
+    ),
     knownHead: Effect.fn("TangledTickets.knownHead")(function* (ticket) {
       return yield* withFork(ticket, yield* Cache.get(patches, headKey(ticket)));
     }),

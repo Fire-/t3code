@@ -78,7 +78,6 @@ const MAX_LIST_ROWS = 1_000;
 const LIST_TIMEOUT_MS = 60_000;
 /** Each row's branch takes a request of its own. */
 const HEAD_LOOKUPS = 50;
-const HEAD_READS = 4;
 const REFERENCE_ROWS = 100;
 const REFERENCE_RESULTS = 20;
 const PIPELINE_ROWS = 100;
@@ -498,7 +497,7 @@ export const make = Effect.gen(function* () {
                     () => Effect.succeed(pull),
                   ),
                 ),
-          { concurrency: HEAD_READS },
+          { concurrency: TangledCli.READ_LIMIT },
         );
         const last = items.at(-1);
         const more = matching.length > delivered.length;
@@ -704,7 +703,7 @@ export const make = Effect.gen(function* () {
     }),
     getCheckLogs: (input) =>
       Effect.forEach(input.checks, (check) => readLog(input, check), {
-        concurrency: HEAD_READS,
+        concurrency: TangledCli.READ_LIMIT,
       }).pipe(mapError("getCheckLogs")),
     rerunChecks: Effect.fn("TangledPullRequestProvider.rerunChecks")(
       function* (input) {

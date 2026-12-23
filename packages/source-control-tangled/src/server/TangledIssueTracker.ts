@@ -60,7 +60,6 @@ const CAPABILITIES: IssueCapabilities = {
 /** The most rows the CLI lists, and it can only list from the top. */
 const MAX_LIST_ROWS = 1_000;
 const LIST_TIMEOUT_MS = 60_000;
-const SUMMARY_READS = 4;
 
 const NO_HANDLES: TangledHandles = new Map();
 
@@ -273,7 +272,7 @@ export const make = Effect.gen(function* () {
                 () => Effect.succeed([]),
               ),
             ),
-          { concurrency: SUMMARY_READS },
+          { concurrency: TangledCli.READ_LIMIT },
         );
         return issues.flat();
       },

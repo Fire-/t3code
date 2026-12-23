@@ -1,14 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
 import { ChildProcessSpawner } from "effect/process";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 
 import { definition } from "../shared/definition.ts";
 import authStatus from "./__fixtures__/auth-status.json" with { type: "json" };
-import { answer, failed, fakeTangled, patches, patchesOf } from "./__fixtures__/fakeTangled.ts";
+import {
+  answer,
+  failed,
+  fakeTangled,
+  patches,
+  patchesOf,
+  timedOut,
+} from "./__fixtures__/fakeTangled.ts";
 import pullList from "./__fixtures__/pull-list.json" with { type: "json" };
 import pullView from "./__fixtures__/pull-view.json" with { type: "json" };
 import repoView from "./__fixtures__/repo-view.json" with { type: "json" };
@@ -255,6 +264,174 @@ describe("TangledSourceControlProvider", () => {
           .listChangeRequests({ ...at, headSelector: "retry", state: "open" })
           .pipe(Effect.flip);
         assert.strictEqual(error.reason, "unreachable");
+      }),
+    );
+  });
+
+  it.effect("names no fork of a pull request from another branch", () => {
+    const fake = fakeTangled({
+      "pull list": answer(pullList),
+      "util api": patches("other", { fork: "did:plc:fork" }),
+    });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* provider.listChangeRequests({ ...at, headSelector: "retry", state: "open" }),
+          [],
+        );
+        assert.isFalse(fake.calls.some((call) => call.line.startsWith("repo view")));
+      }),
+    );
+  });
+
+  it.effect("finds a branch past an unreadable row, but does not call it free", () => {
+    const fake = fakeTangled({
+      "pull list": answer(pullList),
+      "util api": patches("other"),
+      [patchesOf(11)]: patches("retry"),
+      [patchesOf(9)]: failed("Error: the knot answered 500"),
+    });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        const find = (headSelector: string) =>
+          provider.listChangeRequests({ ...at, headSelector, state: "all" });
+        assert.deepStrictEqual(
+          (yield* find("retry")).map((change) => change.number),
+          [11],
+        );
+        const error = yield* Effect.flip(find("free"));
+        assert.include(error.detail, "Could not tell whether `free` has a pull request");
+        assert.include(error.detail, "the knot answered 500");
+      }),
+    );
+  });
+
+  it.effect.each(["429 Too Many Requests", "this call needs an account; log in first"])(
+    "stops a branch search at once on %s",
+    (message) => {
+      const fake = fakeTangled({
+        "pull list": answer(pullList),
+        "util api": patches("retry"),
+        [patchesOf(9)]: failed(`Error: ${message}`),
+      });
+      return withProvider(fake, (provider) =>
+        Effect.gen(function* () {
+          const error = yield* Effect.flip(
+            provider.listChangeRequests({ ...at, headSelector: "retry", state: "all" }),
+          );
+          assert.include(["rate-limited", "unauthenticated"], error.reason);
+        }),
+      );
+    },
+  );
+
+  const opening = { ...at, baseRefName: "main", title: "Retry", bodyFile: "/tmp/body.md" };
+  const creates = (fake: ReturnType<typeof fakeTangled>) =>
+    fake.calls.filter((call) => call.line.startsWith("pull create"));
+  const unseen = failed(
+    "Error: Comparing the branches: 404 Not Found: RevisionNotFound\nHint: the appview hasn't seen ae47abd yet; try again in a moment",
+  );
+
+  it.effect("waits for the appview to see a commit that was just pushed", () => {
+    let tries = 0;
+    const fake = fakeTangled({
+      "pull create": (input) => {
+        tries += 1;
+        return tries < 3
+          ? unseen(input)
+          : answer({ uri: "at://did:plc:repo/org.tangled.track.ticket/13" })(input);
+      },
+    });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        const creating = yield* Effect.forkChild(
+          provider.createChangeRequest({ ...opening, headSelector: "retry" }),
+        );
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual((yield* Fiber.join(creating))?.number, 13);
+        assert.lengthOf(creates(fake), 3);
+      }),
+    );
+  });
+
+  it.effect("shows the hint when the appview never sees the commit", () => {
+    const fake = fakeTangled({ "pull create": unseen });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        const creating = yield* Effect.forkChild(
+          Effect.flip(provider.createChangeRequest({ ...opening, headSelector: "retry" })),
+        );
+        yield* TestClock.adjust("1 minute");
+        const error = yield* Fiber.join(creating);
+        assert.isUndefined(error.reason);
+        assert.include(error.detail, "try again in a moment");
+        assert.lengthOf(creates(fake), 4);
+      }),
+    );
+  });
+
+  it.effect.each([
+    ["a timeout", timedOut],
+    [
+      "an unsure knot",
+      failed(
+        "Error: the knot may have written the record before it failed, so it was not retried: 502 Bad Gateway",
+      ),
+    ],
+  ] as const)("looks for the pull request after %s, and never opens a second", ([, stopped]) => {
+    let timeoutMs: number | undefined;
+    const fake = fakeTangled({
+      "pull create": (input) => {
+        timeoutMs = input.timeoutMs;
+        return stopped(input);
+      },
+      "pull list": answer(pullList),
+      "util api": patches("other"),
+      [patchesOf(12)]: patches("retry"),
+    });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        const create = (headSelector: string) =>
+          provider.createChangeRequest({ ...opening, headSelector });
+        assert.strictEqual((yield* create("retry"))?.number, 12);
+        assert.isAbove(timeoutMs ?? 0, 30_000);
+        const creating = yield* Effect.forkChild(Effect.flip(create("absent")));
+        yield* TestClock.adjust("1 minute");
+        assert.match(
+          (yield* Fiber.join(creating)).detail,
+          /may already be done|may have written the record/u,
+        );
+        assert.lengthOf(creates(fake), 2);
+      }),
+    );
+  });
+
+  it.effect("resolves a remote that names its repository by DID", () => {
+    const fake = fakeTangled({
+      "repo view": answer(repoView),
+      "pull list": answer([]),
+    });
+    return withProvider(fake, (provider) =>
+      Effect.gen(function* () {
+        for (const remoteUrl of [
+          "git@tangled.org:did:plc:repo",
+          "https://knot.example.com/did:plc:repo",
+        ]) {
+          yield* provider.listChangeRequests({
+            cwd: "/repo",
+            context: { ...context, remoteUrl },
+            headSelector: "retry",
+            state: "open",
+          });
+        }
+        assert.deepStrictEqual(
+          fake.calls.map((call) => [call.line.split(" --")[0], call.repository]),
+          [
+            ["repo view", "did:plc:repo"],
+            ["pull list", REPOSITORY],
+            ["pull list", REPOSITORY],
+          ],
+        );
       }),
     );
   });

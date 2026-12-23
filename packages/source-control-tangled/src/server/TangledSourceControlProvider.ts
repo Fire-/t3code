@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import {
@@ -49,7 +50,10 @@ const decodeLogins = Schema.decodeUnknownOption(Schema.fromJsonString(AuthStatus
 const SIGN_IN_DETAIL = "Run `tangled auth login <handle>` to authenticate with Tangled.";
 /** Finding a branch reads each pull request's head, so only the newest are searched. */
 const BRANCH_SEARCH_LIMIT = 100;
-const HEAD_READS = 4;
+/** The CLI reads every open pull request's branch before it opens another. */
+const CREATE_TIMEOUT_MS = 120_000;
+/** For the appview to learn of a push or a write, which takes it a moment. */
+const APPVIEW_CATCH_UP = { times: 3, schedule: Schedule.spaced("3 seconds") };
 
 export function parseTangledAuth(input: SourceControlAuthProbeInput) {
   const host = TANGLED_PUBLIC_HOST;
@@ -228,6 +232,80 @@ export const make = Effect.gen(function* () {
     return { change, repository, hasBranch: Boolean(head.patch?.source?.branch) };
   });
 
+  /** Matches the branch before anything else, since each other part of a row takes a read of its own. */
+  const findByBranch = Effect.fn("TangledSourceControlProvider.findByBranch")(function* (input: {
+    readonly operation: string;
+    readonly cwd: string;
+    readonly repository: string;
+    readonly branch: string;
+    readonly state: "open" | "closed" | "merged" | "all";
+    readonly limit: number;
+    readonly matches: (change: ChangeRequest) => boolean;
+  }) {
+    const { operation, cwd, repository, branch, state } = input;
+    const rows = yield* cli.json(
+      {
+        operation,
+        cwd,
+        repository,
+        args: [
+          "pull",
+          "list",
+          "--state",
+          state === "merged" ? "closed" : state,
+          "--limit",
+          String(BRANCH_SEARCH_LIMIT),
+          "--order",
+          "newest",
+        ],
+      },
+      decodeTicketList,
+    );
+    const unread: Array<TangledCli.TangledCliError> = [];
+    const orUnread = <A>(read: Effect.Effect<A, TangledCli.TangledCliError>) =>
+      read.pipe(
+        Effect.asSome,
+        Effect.catchIf(
+          (error) => !TangledCli.isHostFailure(error),
+          (error) =>
+            Effect.sync(() => {
+              unread.push(error);
+              return Option.none<A>();
+            }),
+        ),
+      );
+    const candidates = yield* Effect.filter(
+      rows,
+      (ticket) =>
+        orUnread(tickets.knownPatch(ticket)).pipe(
+          Effect.map((patch) => Option.getOrNull(patch)?.source?.branch === branch),
+        ),
+      { concurrency: TangledCli.READ_LIMIT },
+    );
+    const results: Array<ChangeRequest> = [];
+    for (const ticket of candidates) {
+      if (results.length >= input.limit) break;
+      const head = Option.getOrNull(yield* orUnread(tickets.readHead(ticket)));
+      const change = head && changeRequest(repository, ticket, head);
+      if (
+        change?.headRefName === branch &&
+        (state === "all" || change.state === state) &&
+        input.matches(change)
+      )
+        results.push(change);
+    }
+    // An unread row may be the branch's own, and "none" would invite a second pull request.
+    const [first] = unread;
+    if (results.length === 0 && first !== undefined)
+      return yield* failure(
+        operation,
+        cwd,
+        `Could not tell whether \`${branch}\` has a pull request, because ${unread.length} of the newest ${rows.length} could not be read: ${first.detail}`,
+        { cause: first },
+      );
+    return results;
+  });
+
   return SourceControlProvider.SourceControlProvider.of({
     kind: definition.kind,
     repositoryNameFromRemoteUrl: TangledTickets.repositoryFromRemote,
@@ -253,51 +331,20 @@ export const make = Effect.gen(function* () {
           ...(input.context === undefined ? {} : { context: input.context }),
         });
         const source = SourceControlProvider.sourceControlRefFromInput(input);
-        const branch = SourceControlProvider.sourceBranch(input);
-        const rows = yield* cli.json(
-          {
-            operation,
-            cwd: input.cwd,
-            repository,
-            args: [
-              "pull",
-              "list",
-              "--state",
-              input.state === "merged" ? "closed" : input.state,
-              "--limit",
-              String(BRANCH_SEARCH_LIMIT),
-              "--order",
-              "newest",
-            ],
-          },
-          decodeTicketList,
-        );
-        const candidates = yield* Effect.forEach(
-          rows,
-          (ticket) =>
-            tickets
-              .knownHead(ticket)
-              .pipe(Effect.map((head) => (head.patch?.source?.branch === branch ? [ticket] : []))),
-          { concurrency: HEAD_READS },
-        );
-        const results: Array<ChangeRequest> = [];
-        for (const ticket of candidates.flat()) {
-          if (results.length >= (input.limit ?? 20)) break;
-          const change = changeRequest(repository, ticket, yield* tickets.readHead(ticket));
-          if (
-            change === null ||
-            change.headRefName !== branch ||
-            (input.state !== "all" && change.state !== input.state) ||
-            (source?.repository &&
-              change.headRepositoryNameWithOwner?.toLowerCase() !==
-                source.repository.toLowerCase()) ||
-            (source?.owner &&
-              change.headRepositoryOwnerLogin?.toLowerCase() !== source.owner.toLowerCase())
-          )
-            continue;
-          results.push(change);
-        }
-        return results;
+        const repositoryName = source?.repository?.toLowerCase();
+        const owner = source?.owner?.toLowerCase();
+        return yield* findByBranch({
+          operation,
+          cwd: input.cwd,
+          repository,
+          branch: SourceControlProvider.sourceBranch(input),
+          state: input.state,
+          limit: input.limit ?? 20,
+          matches: (change) =>
+            (!repositoryName ||
+              change.headRepositoryNameWithOwner?.toLowerCase() === repositoryName) &&
+            (!owner || change.headRepositoryOwnerLogin?.toLowerCase() === owner),
+        });
       },
       (effect, input) => effect.pipe(mapError("listChangeRequests", input.cwd)),
     ),
@@ -346,27 +393,52 @@ export const make = Effect.gen(function* () {
             ),
           );
         const base = input.target?.refName ?? input.baseRefName;
-        const created = yield* cli.json(
-          {
+        /** What the CLI may have opened before it stopped answering. */
+        const findOpened = (error: TangledCli.TangledCliError) =>
+          findByBranch({
             operation,
             cwd,
             repository,
-            mode: "write",
-            args: [
-              "pull",
-              "create",
-              "--from",
-              branch,
-              "--to",
-              base,
-              `--title=${input.title}`,
-              "--body",
-              "-",
-            ],
-            stdin: body,
-          },
-          decodeWriteResult,
-        );
+            branch,
+            state: "open",
+            limit: 1,
+            matches: (change) => !change.isCrossRepository && change.baseRefName === base,
+          }).pipe(
+            Effect.orElseSucceed(() => []),
+            Effect.flatMap(([opened]) =>
+              opened === undefined ? Effect.fail(error) : Effect.succeed(opened),
+            ),
+            Effect.retry(APPVIEW_CATCH_UP),
+          );
+        const created = yield* cli
+          .json(
+            {
+              operation,
+              cwd,
+              repository,
+              mode: "write",
+              args: [
+                "pull",
+                "create",
+                "--from",
+                branch,
+                "--to",
+                base,
+                `--title=${input.title}`,
+                "--body",
+                "-",
+              ],
+              stdin: body,
+              timeoutMs: CREATE_TIMEOUT_MS,
+            },
+            decodeWriteResult,
+          )
+          .pipe(
+            // The CLI compares the branches before it writes anything.
+            Effect.retry({ ...APPVIEW_CATCH_UP, while: TangledCli.isUnseenCommit }),
+            Effect.catchIf((error) => error.reason === "unconfirmed-write", findOpened),
+          );
+        if ("provider" in created) return created;
         const number = ticketNumber(parseRecordUri(created.uri)?.rkey ?? "");
         if (number === null) return;
         return {
