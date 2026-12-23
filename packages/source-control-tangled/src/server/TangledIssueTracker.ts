@@ -131,7 +131,13 @@ export const make = Effect.gen(function* () {
   });
 
   const readLabels = (operation: string, input: IssueScopeTarget) =>
-    cli.json({ ...target(operation, input), args: ["label", "list"] }, decodeLabelList);
+    cli.json(
+      {
+        ...target(operation, input),
+        args: ["label", "list", "--limit", String(MAX_LIST_ROWS)],
+      },
+      decodeLabelList,
+    );
 
   const issueOf = (
     operation: string,

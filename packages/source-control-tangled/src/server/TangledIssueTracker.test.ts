@@ -44,7 +44,7 @@ const answers = {
   "issue view 3mzissue22222": answer(issueList[2]),
   "issue view 6": answer(issueList[1]),
   "issue view 12": answer(pullView),
-  "label list": answer(labelList),
+  "label list --limit 1000 ": answer(labelList),
   "repo view": answer(repoView),
   "repo collaborator list": answer(
     ["did:plc:bob", "did:plc:carol"].map((subject) => ({

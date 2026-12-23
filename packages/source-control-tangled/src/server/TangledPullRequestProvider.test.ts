@@ -55,7 +55,7 @@ const answers = {
   "pull list": answer(pullList),
   "pull view 12": answer(pullView),
   "issue list": answer(issueList),
-  "label list": answer(labelList),
+  "label list --limit 1000 ": answer(labelList),
   "pipeline list": answer(pipelineList),
   "util api org.tangled.temp.review.listPatches": patches("retry-knots"),
   [`${ENRICH} --method post --field xrpc=org.tangled.track.getTicketView`]: answer({
