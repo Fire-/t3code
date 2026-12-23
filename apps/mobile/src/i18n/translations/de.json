@@ -6027,7 +6027,7 @@
   "701803815df46b6e": "Öffnet den Browser-Tab im Vollbild",
   "bdfd50409fc94532": "Schwebende Vorschau schließen",
   "50a3f1ad686cf15d": "In diesem Thread geöffnete Browser-Tabs ansehen und steuern",
-  "d600a23042aca16a": { "t": "Select", "i": 1, "d": { "b": { "singular": "Ein Tab geöffnet", "other": [{ "i": 2, "v": "v" }, " Tabs geöffnet"] }, "t": "s" } },
+  "d600a23042aca16a": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " Tabs geöffnet"], "singular": "Ein Tab geöffnet" }, "t": "s" }, "i": 1, "t": "Select" },
   "bb42e5259b4a0da4": "Hilft dem T3 Code-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über T3 Code > Diagnose ändern.",
   "303f9e0e53a6ce33": ["Aktionen für ", ["environment"]],
   "380ac33a4ff9f22e": "Umgebungen werden geladen",
@@ -6083,7 +6083,7 @@
   "03620c7b7897054d": [["count", "plural", { "one": ["Läuft in ", ["count"], " Tag ab"], "other": ["Läuft in ", ["count"], " Tagen ab"] }]],
   "b76bd86598f18228": "Erreichbar",
   "4c6b2d924da2c94d": "Noch keine Umgebungen verbunden.",
-  "28494052dfb4647a": ["Tippe auf ", { "t": "Text", "i": 1, "c": "+" }, ", um eine hinzuzufügen."],
+  "28494052dfb4647a": ["Tippe auf ", { "c": "+", "i": 1, "t": "Text" }, ", um eine hinzuzufügen."],
   "b745d481a18e6108": "Aus",
   "c0c0088eed04bdaa": "Versionskontrollanfragen in dieser Umgebung behalten.",
   "66767f7dc1521327": "PRs lesen",
@@ -6105,7 +6105,7 @@
   "01c880e6e1bf6e64": "Gerätesteuerung anzeigen",
   "a373590cbd15c434": "Verbindung zum Gerät wird hergestellt...",
   "67f0f24add51966c": "In diesem Thread geöffnete Geräte ansehen und steuern",
-  "de3efe0728808a78": { "t": "Select", "i": 1, "d": { "b": { "singular": "Ein Gerät geöffnet", "other": [{ "i": 2, "v": "v" }, " Geräte geöffnet"] }, "t": "s" } },
+  "de3efe0728808a78": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " Geräte geöffnet"], "singular": "Ein Gerät geöffnet" }, "t": "s" }, "i": 1, "t": "Select" },
   "464403aea87c6189": "Absturzprotokoll nicht verfügbar",
   "7464b878a45eda77": "Aufzeichnungen über Abstürze beim Start werden nur in Store- und TestFlight-Builds gespeichert.",
   "b769ecfb64585798": "Absturzberichte",
@@ -6176,7 +6176,7 @@
   "1bc76534865951ed": "Öffne sie im Datei-Viewer, speichere sie oder füge sie zum Chat hinzu.",
   "98bea7379e80dfb1": [
     { "i": 1, "v": "v" },
-    { "t": "Text", "i": 2, "c": [" ", "von ", { "i": 3, "v": "v" }] }
+    { "c": [" ", "von ", { "i": 3, "v": "v" }], "i": 2, "t": "Text" }
   ],
   "da26d922c7e1895b": ["Stopp für ", ["name"], " erzwingen"],
   "c4664e872a13bbbb": "Threads nach Umgebung filtern",
@@ -6368,24 +6368,24 @@
     { "t": "Text", "i": 3, "c": " hat zuvor genehmigt" }
   ],
   "928d3424675dfce4": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " hat genehmigt" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " hat genehmigt", "i": 3, "t": "Text" }
   ],
   "c74217b40d06cd8f": [
     { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
     { "t": "Text", "i": 3, "c": " hat die Genehmigung zurückgezogen" }
   ],
   "e22ef57cbb035e7f": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " hat Änderungen angefordert" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " hat Änderungen angefordert", "i": 3, "t": "Text" }
   ],
   "d8c589a7b99420a2": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " hat kommentiert" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " hat kommentiert", "i": 3, "t": "Text" }
   ],
   "e8209ed8444d2a47": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " hat eine Diskussion gestartet" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " hat eine Diskussion gestartet", "i": 3, "t": "Text" }
   ],
   "29f0824614831f53": "Übersicht",
   "62c3b9089374dccf": "Weitere Aktivität ist beim Anbieter verfügbar.",
@@ -6684,7 +6684,7 @@
   "43585b71a2f6edd2": "Download wird verifiziert…",
   "97e8846a95676d83": [["percent"], " % heruntergeladen · Zum Abbrechen tippen"],
   "ad4b2266be8e33a7": ["Downloadfortschritt von ", ["model"]],
-  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, " % Fehler)"],
+  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "c": { "i": 3, "v": "v" }, "i": 2, "t": "Text" }, " ", "(", { "i": 4, "v": "v" }, " % Fehler)"],
   "ac6e291d0364e865": ["Versionen konnten nicht geprüft werden (", ["status"], "). Versuch es erneut."],
   "fd5639b545281ae6": "Es konnte nicht nach Updates gesucht werden.",
   "caa740edef55246a": "Zeitüberschreitung bei der Suche nach Updates. Versuch es erneut.",
@@ -7169,8 +7169,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "Änderungsanfrage-URL oder #42", "mr": "Merge-Request-URL oder #42", "other": "Pull-Request-URL oder #42" }]],
   "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
-  "270bc6ec122a3a2f": "Umlenkung wartet darauf, dass der Agent sie nach Ende des laufenden Befehls liest",
-  "f79d0bbc0cdc88f6": "Umlenkung",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Abgebrochen",
   "c200964be0b383bb": "Gestoppt, bevor der Agent das Lesen bestätigt hat. Die Nachricht wurde möglicherweise nicht zugestellt.",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",

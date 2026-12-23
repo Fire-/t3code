@@ -4,11 +4,14 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  DROID_CORE_MODEL_GROUP,
+  droidUsagePool,
   type LimitAccount,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
   paceRemainingPercent,
+  pairDroidCoreWindows,
   remainingPercent,
   usageLimitDisplayPercent,
   type ResetCreditChoice,
@@ -195,7 +198,11 @@ function SegmentPopover({
         <span className="flex items-center gap-2 text-sm font-medium text-foreground">
           <AccountAvatar account={account} badgeText={badgeText} />
           <span dir="auto" className="truncate">
-            {account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver}
+            {account.driver === "droid" && droidUsagePool(window) === "core"
+              ? DROID_CORE_MODEL_GROUP
+              : (account.displayName ??
+                providerClients.get(account.driver)?.label ??
+                account.driver)}
           </span>
         </span>
         {account.email ? (
@@ -309,7 +316,9 @@ function ActiveSegmentPopover({
           member.account.key === payload.account.key &&
           member.window.id === payload.window.id &&
           member.window.kind === payload.window.kind &&
-          Boolean(member.account.redeem) === Boolean(payload.redeem),
+          // The Droid Core line opens details without reset credits, whatever the account's wiring.
+          (Boolean(member.account.redeem) === Boolean(payload.redeem) ||
+            (payload.redeem === null && droidUsagePool(member.window) === "core")),
       ),
     ),
   );
@@ -669,14 +678,81 @@ function PoolBar({
   );
 }
 
+/** A Droid Core window inside the standard card of the same span: one line and a thin bar. */
+function CorePoolLine({
+  pool,
+  color,
+  now,
+}: {
+  readonly pool: LimitPoolWindow;
+  readonly color: string;
+  readonly now: number;
+}) {
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const popover = use(SegmentPopoverContext) ?? undefined;
+  const m = useMessages();
+  const displayed = usageLimitDisplayPercent(pool.remainingPercent, showUsed);
+  const member = pool.members.length === 1 ? pool.members[0] : undefined;
+  const refill = member ? formatResetsIn(member.window, now, m, "refill") : null;
+  const content = (
+    <>
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+        {DROID_CORE_MODEL_GROUP}
+        <span className="font-semibold text-foreground">{displayed}%</span>
+        {showUsed ? (
+          <T context="consumed usage percentage">used</T>
+        ) : (
+          <T context="remaining usage percentage">left</T>
+        )}
+        {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+        {refill ? <span className="ms-auto">{refill}</span> : null}
+      </span>
+      <span aria-hidden className="relative block h-2 overflow-hidden rounded-full bg-muted">
+        <span
+          className="absolute inset-y-0 left-0 rounded-full opacity-35"
+          style={{ width: `${displayed}%`, backgroundColor: color }}
+        />
+      </span>
+    </>
+  );
+  return (
+    <div className="border-t border-border/60 pt-2 md:col-span-2">
+      {member ? (
+        <PopoverTrigger
+          handle={popover}
+          payload={{
+            account: member.account,
+            window: member.window,
+            reset: pool.resets.find((reset) => reset.member.account.key === member.account.key),
+            redeem: null,
+          }}
+          openOnHover
+          render={
+            <button
+              type="button"
+              className="-mx-1.5 -mb-1 flex w-[calc(100%+0.75rem)] cursor-pointer flex-col gap-1.5 rounded-md px-1.5 py-1 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            />
+          }
+        >
+          {content}
+        </PopoverTrigger>
+      ) : (
+        <div className="flex flex-col gap-1.5 py-1">{content}</div>
+      )}
+    </div>
+  );
+}
+
 function PoolWindowCard({
   pool,
+  core,
   color,
   now,
   label,
   description,
 }: {
   readonly pool: LimitPoolWindow;
+  readonly core?: LimitPoolWindow | undefined;
   readonly color: string;
   readonly now: number;
   readonly label?: string | null | undefined;
@@ -718,6 +794,7 @@ function PoolWindowCard({
         ) : null}
       </div>
       <PoolBar pool={pool} color={color} now={now} />
+      {core ? <CorePoolLine pool={core} color={color} now={now} /> : null}
       {description ? (
         <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
       ) : null}
@@ -795,6 +872,10 @@ function PoolSection({
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
+  const cards =
+    pool.driver === "droid"
+      ? pairDroidCoreWindows(windows)
+      : windows.map((window) => ({ window, core: undefined }));
   const m = useMessages();
   return (
     <section className="flex flex-col gap-3">
@@ -813,13 +894,14 @@ function PoolSection({
           <ExternalUsageInfo key={`${link.driver}:${link.url}`} link={link} />
         ))}
       </div>
-      {windows.map((window) => {
+      {cards.map(({ window, core }) => {
         const details =
           pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
         return (
           <PoolWindowCard
             key={`${window.kind}:${window.id}`}
             pool={window}
+            core={core}
             color={color}
             now={now}
             label={details?.label}
