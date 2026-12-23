@@ -57,6 +57,7 @@ import {
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { useFailedSendRestore } from "./chat/useFailedSendRestore";
+import { readFailedSendTracking } from "./chat/failedSendRestore.logic";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -1105,6 +1106,20 @@ export default function ChatView(props: ChatViewProps) {
       )
     : undefined;
   const isServerThread = serverThread !== null;
+  const failedSendTracking = readFailedSendTracking();
+  // Failed-send restoration needs turn items; keep the full structure subscribed only for a
+  // failed run this tab actually sent.
+  const failedSendRestoreProjection = useQuietThreadProjection(
+    isServerThread &&
+      serverProjection?.runs.some(
+        (run) =>
+          run.status === "failed" &&
+          failedSendTracking.sentMessageIds.has(run.userMessageId) &&
+          !failedSendTracking.handledRunIds.has(run.id),
+      )
+      ? routeThreadDetailRef
+      : null,
+  );
   const serverThreadProviders = serverThread
     ? (providersByEnvironment.get(serverThread.environmentId) ?? [])
     : [];
@@ -3572,7 +3587,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const canForkInView = !embedded || sideThreadKind === "side-chat";
   useFailedSendRestore({
-    serverProjection: isServerThread ? serverProjection : null,
+    serverProjection: failedSendRestoreProjection?.projection ?? null,
     ready:
       !isSendBusy &&
       !isRevertingCheckpoint &&
