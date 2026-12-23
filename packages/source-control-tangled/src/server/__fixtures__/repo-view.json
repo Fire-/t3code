@@ -6,7 +6,7 @@
   "knot": "knot1.tangled.sh",
   "description": "The core of it",
   "website": null,
-  "spindle": "spindle.tangled.sh",
+  "spindle": "did:web:spindle.tangled.sh",
   "topics": ["git"],
   "defaultBranch": "main",
   "objectFormat": "sha1",
@@ -17,7 +17,10 @@
   "uri": "at://did:plc:repo/org.tangled.repo.manifest/self",
   "manifest": {
     "$type": "org.tangled.repo.manifest",
-    "declaration": { "owner": "did:plc:alice", "name": "core" },
+    "declaration": {
+      "owner": "did:plc:alice",
+      "name": "core"
+    },
     "createdAt": "2026-11-20T09:00:00Z"
   }
 }

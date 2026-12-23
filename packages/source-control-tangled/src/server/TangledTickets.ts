@@ -41,9 +41,9 @@ import {
 
 const HEAD_CAPACITY = 2_000;
 const FORK_CAPACITY = 200;
-const OPEN_HEAD_TTL = Duration.minutes(5);
-/** Nothing resubmits a pull request that has ended, and reopening it changes its key here. */
-const ENDED_HEAD_TTL = Duration.days(1);
+const HEAD_TTL = Duration.minutes(5);
+/** Nothing resubmits or reopens a merged pull request. */
+const MERGED_HEAD_TTL = Duration.days(1);
 const FORK_TTL = Duration.minutes(10);
 const ACCOUNT_CAPACITY = 2_000;
 const ACCOUNT_TTL = Duration.hours(1);
@@ -52,8 +52,7 @@ const COMMENT_PAGE_SIZE = 100;
 /** Older comments keep their authors' DIDs and show no reactions. */
 const COMMENT_PAGES = 5;
 
-const headKey = (ticket: TangledTicket) =>
-  [ticket.state, ticket.stateUpdatedAt ?? "", ticket.uri].join("\n");
+const headKey = (ticket: TangledTicket) => `${ticket.state}\n${ticket.uri}`;
 
 export interface TangledReactionInput {
   readonly operation: string;
@@ -164,9 +163,9 @@ const make = Effect.gen(function* () {
       timeToLive: (exit, key) =>
         !Exit.isSuccess(exit)
           ? Duration.zero
-          : key.startsWith("open\n")
-            ? OPEN_HEAD_TTL
-            : ENDED_HEAD_TTL,
+          : key.startsWith("completed\n")
+            ? MERGED_HEAD_TTL
+            : HEAD_TTL,
       requireServicesAt: "lookup",
     },
   );

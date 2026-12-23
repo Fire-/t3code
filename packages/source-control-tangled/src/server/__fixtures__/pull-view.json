@@ -1,7 +1,10 @@
 {
   "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
   "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-  "author": { "did": "did:plc:bob", "handle": "bob.test" },
+  "author": {
+    "did": "did:plc:bob",
+    "handle": "bob.test"
+  },
   "state": "open",
   "value": {
     "$type": "org.tangled.track.ticket",
@@ -9,9 +12,17 @@
       "$type": "org.tangled.markup.markdown#inline",
       "text": "Retry a knot that times out"
     },
-    "body": { "$type": "org.tangled.markup.markdown", "text": "Fixes #7." },
+    "body": {
+      "$type": "org.tangled.markup.markdown",
+      "text": "Fixes #7."
+    },
     "state": "open",
-    "tangledLabels": [{ "$type": "org.tangled.label.defs#labelToken", "key": "bug" }],
+    "tangledLabels": [
+      {
+        "$type": "org.tangled.label.defs#labelToken",
+        "key": "bug"
+      }
+    ],
     "assignees": ["did:plc:alice"],
     "targetBranch": "main",
     "createdAt": "2026-11-23T12:00:00.000Z"
@@ -20,20 +31,33 @@
     {
       "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzpinned2222",
       "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-      "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/12" },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "This backoff looks right." },
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "This backoff looks right."
+      },
       "createdAt": "2026-11-23T14:00:00.000Z",
       "editor": "did:plc:alice",
       "embed": {
         "$type": "org.tangled.embed.commit#view",
+        "repo": "did:plc:repo",
         "commit": "ae47abd582bb137cfbd234ab33332e4064efc98d"
       }
     },
     {
       "uri": "at://did:plc:carol/org.tangled.feed.comment/3mzcomment222",
       "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-      "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/12" },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "Does this cover pushes?" },
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "Does this cover pushes?"
+      },
       "createdAt": "2026-11-23T13:00:00.000Z"
     }
   ],

@@ -84,12 +84,7 @@ const mapError = (operation: string) =>
     });
   });
 
-const authorDid = (ticket: TangledTicket) =>
-  typeof ticket.author === "string" ? ticket.author : ticket.author.did;
-const assigneeDids = (ticket: TangledTicket) =>
-  (ticket.value.assignees ?? []).map((account) =>
-    typeof account === "string" ? account : account.did,
-  );
+const assigneeDids = (ticket: TangledTicket) => ticket.value.assignees ?? [];
 
 export const make = Effect.gen(function* () {
   const cli = yield* TangledCli.TangledCli;
@@ -209,7 +204,7 @@ export const make = Effect.gen(function* () {
             case "all":
               return true;
             case "authored":
-              return authorDid(ticket) === viewerDid;
+              return ticket.author.did === viewerDid;
             case "assigned":
               return viewerDid !== null && assigneeDids(ticket).includes(viewerDid);
             case "mentioned":
@@ -468,7 +463,7 @@ export const make = Effect.gen(function* () {
         return {
           labels: labels.map((label) => ({
             ...mapLabel(label),
-            description: label.description || null,
+            description: null,
           })),
           assignees: dids.map((did) => {
             const login = (did === repo.owner ? owner : undefined) ?? handles.get(did) ?? did;

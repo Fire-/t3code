@@ -25,7 +25,7 @@ import {
   decodeHandle,
   decodePipelineLogFrame,
   decodeReactionSummary,
-  type TangledAccount,
+  type TangledAuthor,
   type TangledComment,
   type TangledEnrichment,
   type TangledLabel,
@@ -100,14 +100,9 @@ export function markupText(markup: TangledMarkup | null | undefined): string {
   return typeof markup === "string" ? markup : (markup?.text ?? "");
 }
 
-const accountDid = (account: TangledAccount) =>
-  typeof account === "string" ? account : account.did;
-
-export function mapActor(account: TangledAccount, handles: TangledHandles): PullRequestActor {
-  const did = accountDid(account);
-  const known = typeof account === "string" ? null : account;
-  const handle = known?.handle && known.handle !== INVALID_HANDLE ? known.handle : handles.get(did);
-  return { login: handle ?? did, name: null, avatarUrl: known?.avatar || null };
+export function mapActor(author: TangledAuthor, handles: TangledHandles): PullRequestActor {
+  const { did, handle } = author;
+  return { login: handle ?? handles.get(did) ?? did, name: null, avatarUrl: null };
 }
 
 /** `owner/name`, by the owner's handle when the appview confirmed one. */
@@ -121,7 +116,7 @@ export function repositoryName(repo: TangledRepo): string | null {
 export function mapLabel(label: TangledLabel): IssueLabel {
   return {
     name: label.name,
-    color: (label.color || label.background)?.replace(/^#/u, "") || null,
+    color: label.color?.replace(/^#/u, "") || null,
   };
 }
 
@@ -137,25 +132,16 @@ function ticketLabels(
   });
 }
 
-/** Tangled dates a ticket's state and its patches, but not its edits or comments. */
-function ticketDates(ticket: TangledTicket, patch?: TangledPatch | null) {
-  const createdAt = toIsoUtc(ticket.value.createdAt);
-  const stateUpdatedAt = ticket.stateUpdatedAt ? toIsoUtc(ticket.stateUpdatedAt) : null;
-  const patchedAt = patch?.createdAt ? toIsoUtc(patch.createdAt) : null;
-  const updatedAt = [stateUpdatedAt, patchedAt].reduce<string>(
-    (latest, at) => (at !== null && at > latest ? at : latest),
-    createdAt,
-  );
-  return { createdAt, updatedAt, endedAt: ticket.state === "open" ? null : stateUpdatedAt };
-}
-
 /** The repository a pull request comes from, by DID, when it is not the one it targets. */
 export function patchFork(ticket: TangledTicket, patch: TangledPatch | null): string | null {
   const source = patch?.source?.repo;
   return source && source !== parseRecordUri(ticket.uri)?.did ? source : null;
 }
 
-/** Null for a ticket that is not a numbered pull request. */
+/**
+ * Null for a ticket that is not a numbered pull request. Tangled dates only a ticket and its
+ * patches, so when one closed or merged is left out: a null would erase a time already known.
+ */
 export function mapPull(
   ticket: TangledTicket,
   context: TangledTicketContext,
@@ -168,8 +154,8 @@ export function mapPull(
   const number = ticketNumber(parseRecordUri(ticket.uri)?.rkey ?? "");
   const baseBranch = ticket.value.targetBranch;
   if (number === null || !baseBranch) return null;
-  const { createdAt, updatedAt, endedAt } = ticketDates(ticket, head.patch);
-  const state = mapPullState(ticket.state);
+  const createdAt = toIsoUtc(ticket.value.createdAt);
+  const patchedAt = head.patch?.createdAt ? toIsoUtc(head.patch.createdAt) : createdAt;
   return {
     number,
     title: markupText(ticket.value.title).trim() || `#${number}`,
@@ -180,15 +166,13 @@ export function mapPull(
     headRepositoryNameWithOwner:
       patchFork(ticket, head.patch) === null ? context.repository : (head.forkRepository ?? null),
     baseBranch,
-    state,
+    state: mapPullState(ticket.state),
     isDraft: false,
     mergeability: "unknown",
     additions: 0,
     deletions: 0,
     createdAt,
-    updatedAt,
-    closedAt: endedAt,
-    mergedAt: state === "merged" ? endedAt : null,
+    updatedAt: patchedAt > createdAt ? patchedAt : createdAt,
     reviewRequestLogins: [],
     labels: ticketLabels(ticket, context.labels),
   };
@@ -201,7 +185,7 @@ export function mapIssue(
 ): TrackerIssueSummary | null {
   const key = parseRecordUri(ticket.uri)?.rkey;
   if (key === undefined || ticket.value.targetBranch) return null;
-  const { createdAt, updatedAt, endedAt } = ticketDates(ticket);
+  const createdAt = toIsoUtc(ticket.value.createdAt);
   const displayKey = ticketNumber(key) === null ? key : `#${key}`;
   return {
     key,
@@ -211,11 +195,12 @@ export function mapIssue(
     author: mapActor(ticket.author, context.handles),
     state: mapIssueState(ticket.state),
     createdAt,
-    updatedAt,
-    closedAt: endedAt,
-    assignees: (ticket.value.assignees ?? []).map((account) => mapActor(account, context.handles)),
+    // Tangled reports no later date than this, and a list has no comment counts.
+    updatedAt: createdAt,
+    closedAt: null,
+    assignees: (ticket.value.assignees ?? []).map((did) => mapActor({ did }, context.handles)),
     labels: ticketLabels(ticket, context.labels),
-    commentCount: Math.max(0, ticket.commentCount ?? 0),
+    commentCount: 0,
   };
 }
 
@@ -229,10 +214,11 @@ export function unnamedAccounts(
   ticket: TangledTicket,
   comments: ReadonlyArray<TangledComment> = [],
 ): ReadonlySet<string> {
-  const accounts = [ticket.author, ...(ticket.value.assignees ?? [])].flatMap((account) =>
-    typeof account === "string" || !account.handle ? [accountDid(account)] : [],
-  );
-  return new Set([...accounts, ...comments.flatMap((comment) => commentAuthorDid(comment) ?? [])]);
+  return new Set([
+    ...(ticket.author.handle ? [] : [ticket.author.did]),
+    ...(ticket.value.assignees ?? []),
+    ...comments.flatMap((comment) => commentAuthorDid(comment) ?? []),
+  ]);
 }
 
 function mapComments(
@@ -252,7 +238,7 @@ function mapComments(
               uri: comment.uri,
               replyTo: comment.replyTo?.uri ?? null,
               authorDid: author,
-              author: mapActor(author, handles),
+              author: mapActor({ did: author }, handles),
               body: markupText(comment.body),
               createdAt: toIsoUtc(comment.createdAt),
               url: `${ticketUrl}#comment-${encodeURIComponent(id)}`,
@@ -430,10 +416,12 @@ export function mapChecks(
   repository: string,
 ): ReadonlyArray<ProviderCheck> {
   return dedupeChecks(
-    pipelines.flatMap((pipeline) =>
+    pipelines.flatMap((pipeline, index) =>
       pipeline.workflows.map((workflow) => ({
         workflowName: null,
-        at: pipeline.createdAt,
+        at: pipeline.createdAt ?? null,
+        // The CLI lists the newest pipeline first.
+        sequence: -index,
         check: {
           name: workflow.name || workflow.id,
           status: workflowStatus(workflow.status),

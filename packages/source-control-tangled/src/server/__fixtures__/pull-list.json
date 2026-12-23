@@ -2,7 +2,10 @@
   {
     "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
     "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-    "author": { "did": "did:plc:bob", "handle": "bob.test" },
+    "author": {
+      "did": "did:plc:bob",
+      "handle": "bob.test"
+    },
     "state": "open",
     "value": {
       "$type": "org.tangled.track.ticket",
@@ -10,53 +13,73 @@
         "$type": "org.tangled.markup.markdown#inline",
         "text": "Retry a knot that times out"
       },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "Fixes #7." },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "Fixes #7."
+      },
       "state": "open",
-      "tangledLabels": [{ "$type": "org.tangled.label.defs#labelToken", "key": "bug" }],
+      "tangledLabels": [
+        {
+          "$type": "org.tangled.label.defs#labelToken",
+          "key": "bug"
+        }
+      ],
       "assignees": ["did:plc:alice"],
       "targetBranch": "main",
       "createdAt": "2026-11-23T12:00:00.000Z"
-    },
-    "commentCount": 2,
-    "stateUpdatedAt": "2026-11-23T12:00:00.000Z"
+    }
   },
   {
     "uri": "at://did:plc:repo/org.tangled.track.ticket/11",
     "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-    "author": { "did": "did:plc:alice", "handle": "alice.test" },
+    "author": {
+      "did": "did:plc:alice",
+      "handle": "alice.test"
+    },
     "state": "completed",
     "value": {
       "$type": "org.tangled.track.ticket",
-      "title": { "$type": "org.tangled.markup.markdown#inline", "text": "Add a changelog" },
+      "title": {
+        "$type": "org.tangled.markup.markdown#inline",
+        "text": "Add a changelog"
+      },
       "state": "completed",
       "targetBranch": "main",
       "createdAt": "2026-11-21T08:00:00+01:00"
-    },
-    "commentCount": 0,
-    "stateUpdatedAt": "2026-11-22T10:30:00.000Z"
+    }
   },
   {
     "uri": "at://did:plc:repo/org.tangled.track.ticket/9",
     "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-    "author": { "did": "did:plc:carol", "handle": "handle.invalid" },
+    "author": {
+      "did": "did:plc:carol"
+    },
     "state": "closed",
     "value": {
       "$type": "org.tangled.track.ticket",
-      "title": { "$type": "org.tangled.markup.markdown#inline", "text": "Rewrite in Go" },
+      "title": {
+        "$type": "org.tangled.markup.markdown#inline",
+        "text": "Rewrite in Go"
+      },
       "state": "closed",
       "targetBranch": "main",
       "createdAt": "2026-11-20T08:00:00.000Z"
-    },
-    "stateUpdatedAt": "2026-11-20T09:00:00.000Z"
+    }
   },
   {
     "uri": "at://did:plc:repo/org.tangled.track.ticket/3mzpull222222",
     "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-    "author": { "did": "did:plc:bob", "handle": "bob.test" },
+    "author": {
+      "did": "did:plc:bob",
+      "handle": "bob.test"
+    },
     "state": "open",
     "value": {
       "$type": "org.tangled.track.ticket",
-      "title": { "$type": "org.tangled.markup.markdown#inline", "text": "From before numbers" },
+      "title": {
+        "$type": "org.tangled.markup.markdown#inline",
+        "text": "From before numbers"
+      },
       "state": "open",
       "targetBranch": "main",
       "createdAt": "2025-09-22T10:44:35Z"

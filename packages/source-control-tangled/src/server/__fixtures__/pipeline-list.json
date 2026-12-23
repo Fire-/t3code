@@ -48,7 +48,6 @@
     "createdAt": "2026-11-25T10:00:00Z",
     "trigger": {
       "$type": "org.tangled.event.push",
-      "repo": "did:plc:repo",
       "ref": "refs/heads/retry-knots",
       "oldSha": "0000000000000000000000000000000000000000",
       "newSha": "ae47abd582bb137cfbd234ab33332e4064efc98d"

@@ -1,5 +1,6 @@
 [
   {
+    "$type": "#control",
     "workflow": "lint.yml",
     "step": 0,
     "content": "lint",
@@ -9,6 +10,7 @@
     "time": "2026-11-25T10:00:00Z"
   },
   {
+    "$type": "#data",
     "workflow": "lint.yml",
     "step": 0,
     "content": "\u001b[31mbad message\u001b[0m\n",
@@ -16,6 +18,7 @@
     "time": "2026-11-25T10:00:01Z"
   },
   {
+    "$type": "#data",
     "workflow": "lint.yml",
     "step": 0,
     "content": "\n",
@@ -23,6 +26,7 @@
     "time": "2026-11-25T10:00:01Z"
   },
   {
+    "$type": "#control",
     "workflow": "lint.yml",
     "step": 0,
     "content": "lint",

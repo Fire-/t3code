@@ -44,9 +44,13 @@ export const patches = (
   answer({
     items: [
       {
+        uri: "at://did:plc:repo/org.tangled.review.patch/3mzpatch22222",
         value: {
+          $type: "org.tangled.review.patch",
+          ticket: "12",
+          base: { oid: "ae99abd582bb137cfbd234ab33332e4064efc98d" },
           head: { oid: options.oid ?? "ae47abd582bb137cfbd234ab33332e4064efc98d" },
-          source: branch === null ? null : { repo: options.fork ?? "did:plc:repo", branch },
+          ...(branch === null ? {} : { source: { repo: options.fork ?? "did:plc:repo", branch } }),
           createdAt: "2026-11-24T09:00:00.000Z",
         },
       },

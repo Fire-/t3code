@@ -46,7 +46,14 @@ const answers = {
   "issue view 12": answer(pullView),
   "label list": answer(labelList),
   "repo view": answer(repoView),
-  "repo collaborator list": answer([{ subject: "did:plc:bob" }, { subject: "did:plc:carol" }]),
+  "repo collaborator list": answer(
+    ["did:plc:bob", "did:plc:carol"].map((subject) => ({
+      subject,
+      addedBy: "did:plc:alice",
+      createdAt: "2026-11-20T09:00:00.000Z",
+      effectiveSince: "2026-11-20T09:00:00.000Z",
+    })),
+  ),
   [`${ACCOUNT}did:plc:alice`]: answer({ did: "did:plc:alice", handle: "alice.test" }),
   [`${ACCOUNT}did:plc:bob`]: answer({ did: "did:plc:bob", handle: "bob.test" }),
   [`${ACCOUNT}bob.test`]: answer({ did: "did:plc:bob", handle: "bob.test" }),
@@ -56,7 +63,7 @@ const answers = {
     data: {
       [TICKET]: rocket,
       "did:plc:bob": {
-        "org.tangled.track.ticket:.assignees": { [MINI_DOC_TYPE]: { handle: "bob.test" } },
+        "org.tangled.track.ticket:.repo": { [MINI_DOC_TYPE]: { handle: "bob.test" } },
       },
     },
   }),

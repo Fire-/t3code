@@ -1,13 +1,14 @@
 [
   {
+    "uri": "at://did:plc:repo/org.tangled.label.definition/bug",
     "key": "bug",
     "name": "Bug",
-    "color": "#ef4444",
-    "uri": "at://did:plc:repo/org.tangled.label.definition/bug"
+    "color": "#ef4444"
   },
   {
+    "uri": "at://did:plc:repo/org.tangled.label.definition/good-first-issue",
     "key": "good-first-issue",
     "name": "good first issue",
-    "uri": "at://did:plc:repo/org.tangled.label.definition/good-first-issue"
+    "color": null
   }
 ]

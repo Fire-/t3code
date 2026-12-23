@@ -455,8 +455,7 @@ export const make = Effect.gen(function* () {
             if (pull === null || !matchesList(pull, markupText(ticket.value.body), input))
               return [];
             const login = pull.author?.login.toLowerCase();
-            const did = typeof ticket.author === "string" ? ticket.author : ticket.author.did;
-            return authors.every((author) => author === login || author === did)
+            return authors.every((author) => author === login || author === ticket.author.did)
               ? [{ ticket, pull }]
               : [];
           })
@@ -536,8 +535,8 @@ export const make = Effect.gen(function* () {
           ...patchStats(ticket.diff?.text ?? ""),
           headSha: headSha ?? null,
           body: markupText(ticket.value.body),
-          closedAt: pull.closedAt ?? null,
-          mergedAt: pull.mergedAt ?? null,
+          closedAt: null,
+          mergedAt: null,
           reviewers: [],
           checks,
           mergeCapabilities: { merge: true, squash: true, rebase: true },
@@ -779,7 +778,7 @@ export const make = Effect.gen(function* () {
         return {
           candidates: labels.map((label) => ({
             ...mapLabel(label),
-            description: label.description || null,
+            description: null,
             isApplied: applied.has(label.name),
           })),
           truncated: false,
@@ -823,9 +822,7 @@ export const make = Effect.gen(function* () {
         for (const ticket of [
           ...(named === null ? [] : [named]),
           ...[...pulls, ...issues].toSorted((a, b) =>
-            (b.stateUpdatedAt ?? b.value.createdAt).localeCompare(
-              a.stateUpdatedAt ?? a.value.createdAt,
-            ),
+            b.value.createdAt.localeCompare(a.value.createdAt),
           ),
         ]) {
           const number = ticketNumber(parseRecordUri(ticket.uri)?.rkey ?? "");

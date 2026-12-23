@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { PullRequestAction } from "@t3tools/contracts";
 import type { PullRequestProviderApi } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 
 import { answer, failed, fakeTangled, patches, patchesOf } from "./__fixtures__/fakeTangled.ts";
 import issueList from "./__fixtures__/issue-list.json" with { type: "json" };
@@ -119,6 +120,18 @@ describe("listing", () => {
           yield* provider.listChangeRequests(list);
           assert.lengthOf(lines(calls, patchesOf(12)), 1);
         }),
+    ),
+  );
+
+  it.effect("reads a closed pull request's branch again, since it can be reopened", () =>
+    using({}, (provider, calls) =>
+      Effect.gen(function* () {
+        yield* provider.listChangeRequests({ ...list, state: "all" });
+        yield* TestClock.adjust("10 minutes");
+        yield* provider.listChangeRequests({ ...list, state: "all" });
+        assert.lengthOf(lines(calls, patchesOf(9)), 2);
+        assert.lengthOf(lines(calls, patchesOf(11)), 1);
+      }),
     ),
   );
 

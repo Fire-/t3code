@@ -131,8 +131,6 @@ function toChangeRequest(
     headRefName: pull.headBranch,
     ...(head.patch === null ? {} : { headSha: head.patch.head.oid }),
     state: pull.state,
-    closedAt: pull.closedAt,
-    mergedAt: pull.mergedAt,
     updatedAt: Option.some(DateTime.makeUnsafe(pull.updatedAt)),
     isCrossRepository,
     headRepositoryNameWithOwner: headRepository,

@@ -1,18 +1,14 @@
 import * as Schema from "effect/Schema";
 
 const OptionalString = Schema.optional(Schema.NullOr(Schema.String));
-const OptionalNumber = Schema.optional(Schema.NullOr(Schema.Number));
 
 /** A record's text is a Markdown object; tolerate a CLI that flattens it. */
 const Markup = Schema.Union([Schema.String, Schema.Struct({ text: Schema.String })]);
 export type TangledMarkup = typeof Markup.Type;
 
-/** An account is its DID alone where the appview did not look its handle up. */
-export const TangledAccount = Schema.Union([
-  Schema.String,
-  Schema.Struct({ did: Schema.String, handle: OptionalString, avatar: OptionalString }),
-]);
-export type TangledAccount = typeof TangledAccount.Type;
+/** The handle is absent when the appview could not confirm it. */
+const Author = Schema.Struct({ did: Schema.String, handle: OptionalString });
+export type TangledAuthor = typeof Author.Type;
 
 const RecordRef = Schema.Struct({ uri: Schema.String });
 
@@ -56,7 +52,7 @@ export type TangledComment = typeof TangledComment.Type;
 
 const Ticket = Schema.Struct({
   uri: Schema.String,
-  author: TangledAccount,
+  author: Author,
   state: Schema.String,
   value: Schema.Struct({
     title: Markup,
@@ -66,12 +62,10 @@ const Ticket = Schema.Struct({
         Schema.Array(Schema.Union([Schema.String, Schema.Struct({ key: Schema.String })])),
       ),
     ),
-    assignees: Schema.optional(Schema.NullOr(Schema.Array(TangledAccount))),
+    assignees: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
     targetBranch: OptionalString,
     createdAt: Schema.String,
   }),
-  commentCount: OptionalNumber,
-  stateUpdatedAt: OptionalString,
 });
 export type TangledTicket = typeof Ticket.Type;
 
@@ -89,9 +83,7 @@ export type TangledTicketView = typeof TicketView.Type;
 const Label = Schema.Struct({
   key: Schema.String,
   name: Schema.String,
-  description: OptionalString,
-  color: OptionalString,
-  background: OptionalString,
+  color: Schema.NullOr(Schema.String),
 });
 export type TangledLabel = typeof Label.Type;
 
@@ -107,7 +99,7 @@ const Workflow = Schema.Struct({
 const Pipeline = Schema.Struct({
   id: Schema.String,
   commit: Schema.String,
-  createdAt: Schema.String,
+  createdAt: OptionalString,
   workflows: Schema.Array(Workflow),
 });
 export type TangledPipeline = typeof Pipeline.Type;
@@ -115,7 +107,7 @@ export type TangledPipeline = typeof Pipeline.Type;
 /** One line of `tangled pipeline logs --json`: a step starting or ending, or a line it printed. */
 const PipelineLogFrame = Schema.Struct({
   workflow: OptionalString,
-  step: Schema.optional(Schema.NullOr(Schema.Union([Schema.Number, Schema.String]))),
+  step: Schema.optional(Schema.NullOr(Schema.Number)),
   content: OptionalString,
   command: OptionalString,
   status: OptionalString,

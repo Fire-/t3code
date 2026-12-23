@@ -1,7 +1,10 @@
 {
   "uri": "at://did:plc:repo/org.tangled.track.ticket/7",
   "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-  "author": { "did": "did:plc:carol", "handle": "carol.test" },
+  "author": {
+    "did": "did:plc:carol",
+    "handle": "carol.test"
+  },
   "state": "open",
   "value": {
     "$type": "org.tangled.track.ticket",
@@ -9,9 +12,17 @@
       "$type": "org.tangled.markup.markdown#inline",
       "text": "Pushing hangs on a slow knot"
     },
-    "body": { "$type": "org.tangled.markup.markdown", "text": "steps:\n1. push\n2. watch it hang" },
+    "body": {
+      "$type": "org.tangled.markup.markdown",
+      "text": "steps:\n1. push\n2. watch it hang"
+    },
     "state": "open",
-    "tangledLabels": [{ "$type": "org.tangled.label.defs#labelToken", "key": "bug" }],
+    "tangledLabels": [
+      {
+        "$type": "org.tangled.label.defs#labelToken",
+        "key": "bug"
+      }
+    ],
     "assignees": ["did:plc:bob"],
     "createdAt": "2026-11-22T12:00:00.000Z"
   },
@@ -19,25 +30,46 @@
     {
       "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzcomment222",
       "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-      "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/7" },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "Which knot?" },
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/7",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "Which knot?"
+      },
       "createdAt": "2026-11-22T13:00:00.000Z",
       "editor": "did:plc:alice"
     },
     {
       "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzother22222",
       "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-      "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/7" },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "Same here." },
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/7",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "Same here."
+      },
       "createdAt": "2026-11-22T14:00:00.000Z",
       "editor": "did:plc:bob"
     },
     {
       "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzreply22222",
       "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
-      "subject": { "uri": "at://did:plc:repo/org.tangled.track.ticket/7" },
-      "replyTo": { "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzcomment222" },
-      "body": { "$type": "org.tangled.markup.markdown", "text": "knot1." },
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/7",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "replyTo": {
+        "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzcomment222",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "knot1."
+      },
       "createdAt": "2026-11-22T15:00:00.000Z",
       "editor": "did:plc:carol"
     }

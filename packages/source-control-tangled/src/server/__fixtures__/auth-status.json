@@ -3,8 +3,8 @@
     "current": false,
     "handle": "old.example.com",
     "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
-    "method": "app password",
-    "via": "keyring",
+    "method": "password",
+    "via": "",
     "valid": false,
     "status": "expired"
   },
@@ -13,7 +13,7 @@
     "handle": "alice.tngl.sh",
     "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
     "method": "oauth",
-    "via": "keyring",
+    "via": "the default",
     "valid": true,
     "status": "valid"
   }

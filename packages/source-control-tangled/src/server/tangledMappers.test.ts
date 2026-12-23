@@ -66,21 +66,17 @@ describe("pull requests", () => {
         headBranch: "pulls/12",
         baseBranch: "main",
         state: "open",
-        closedAt: null,
-        mergedAt: null,
         labels: [{ name: "Bug", color: "ef4444" }],
       });
       expect(pulls[1]).toMatchObject({
         state: "merged",
         createdAt: "2026-11-21T07:00:00.000Z",
-        updatedAt: "2026-11-22T10:30:00.000Z",
-        mergedAt: "2026-11-22T10:30:00.000Z",
+        updatedAt: "2026-11-21T07:00:00.000Z",
       });
+      expect(pulls[1]).not.toHaveProperty("mergedAt");
       expect(pulls[2]).toMatchObject({
         state: "closed",
         author: { login: "did:plc:carol" },
-        closedAt: "2026-11-20T09:00:00.000Z",
-        mergedAt: null,
       });
       expect(pulls[3]).toBeNull();
     }),
@@ -151,8 +147,6 @@ describe("issues", () => {
         state: { category: "open", name: "Open" },
         assignees: [{ login: "bob.test" }],
         labels: [{ name: "Bug", color: "ef4444" }],
-        commentCount: 3,
-        closedAt: null,
       });
       expect(issues[1]?.state).toEqual({
         category: "closed",
@@ -163,7 +157,7 @@ describe("issues", () => {
         key: "3mzissue22222",
         displayKey: "3mzissue22222",
         state: { category: "closed", name: "Closed" },
-        closedAt: "2025-09-23T10:42:35.000Z",
+        closedAt: null,
       });
     }),
   );
@@ -257,6 +251,15 @@ describe("pipelines", () => {
         pipeline: "3mzpipeline22",
         workflow: "lint.yml",
       });
+    }),
+  );
+
+  it.effect("takes the first listed run as the latest when pipelines carry no date", () =>
+    Effect.gen(function* () {
+      const undated = pipelineList.map(({ createdAt: _createdAt, ...pipeline }) => pipeline);
+      const pipelines = yield* decodePipelineList(JSON.stringify(undated));
+      const build = mapChecks(pipelines, REPOSITORY).find(({ name }) => name === "build.yml");
+      expect(build?.nativeId).toBe("3mzpipeline33/build.yml");
     }),
   );
 
