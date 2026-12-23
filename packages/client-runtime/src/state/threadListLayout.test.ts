@@ -373,6 +373,7 @@ describe("buildThreadListRowItems time labels", () => {
       variant: "card",
       snoozed: false,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
       ...extra,
@@ -406,6 +407,7 @@ describe("buildThreadListRowItems time labels", () => {
       variant: thread.settledAt === null ? "card" : "slim",
       snoozed: thread.snoozedUntil != null,
       pinned: false,
+      pinTierDivider: false,
       wokeAt: null,
       isLast: false,
     }));
