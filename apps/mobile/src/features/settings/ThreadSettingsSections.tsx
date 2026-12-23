@@ -168,6 +168,7 @@ export function AutoSettleSettingsRows(props: {
 
   const writeToAll = (
     patch: Partial<AutoSettleSettings> & {
+      sidebarAutoSettleAgentThreads?: boolean;
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
     },
@@ -191,6 +192,10 @@ export function AutoSettleSettingsRows(props: {
   const disabledFor = (...keys: string[]) =>
     disabled || managedSettingReason(displayTargets, keys, m) !== undefined;
   const afterDays = referenceSettings.sidebarAutoSettleAfterDays;
+  const supportsAgentThreadSettlement = displayTargets.every(
+    ({ environment }) =>
+      environment.serverConfig?.environment.capabilities.agentThreadAutoSettlement === true,
+  );
 
   return (
     <View className="gap-6">
@@ -222,6 +227,16 @@ export function AutoSettleSettingsRows(props: {
           disabled={disabledFor("sidebarAutoSettleOnMerge")}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
+        {supportsAgentThreadSettlement ? (
+          <SettingsSwitchRow
+            icon="checkmark.circle"
+            label={gt`Settle agent-launched threads when they finish`}
+            subtitle={gt`Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.`}
+            value={uniformMobileSetting(displayTargets, "sidebarAutoSettleAgentThreads")}
+            disabled={disabledFor("sidebarAutoSettleAgentThreads")}
+            onValueChange={(value) => writeToAll({ sidebarAutoSettleAgentThreads: value })}
+          />
+        ) : null}
         <SettingsSwitchRow
           icon="clock"
           label={gt`Auto-settle inactive threads`}

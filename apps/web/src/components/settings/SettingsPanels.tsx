@@ -557,6 +557,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
+    ...(settings.sidebarAutoSettleAgentThreads !==
+    DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAgentThreads
+      ? [gt`Settle agent-launched threads when they finish`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -766,6 +770,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      sidebarAutoSettleAgentThreads: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAgentThreads,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2155,6 +2160,9 @@ export function ThreadsSettingsPanel() {
   const supportsAutoSettlementScope = connectedEnvironments.every(
     (target) => target.serverConfig?.environment.capabilities.threadAutoSettlementScope === true,
   );
+  const supportsAgentThreadSettlement = connectedEnvironments.every(
+    (target) => target.serverConfig?.environment.capabilities.agentThreadAutoSettlement === true,
+  );
 
   const textGenerationTargets = useTextGenerationTargets({
     environmentId,
@@ -2334,6 +2342,39 @@ export function ThreadsSettingsPanel() {
               />
             }
           />
+
+          {supportsAgentThreadSettlement ? (
+            <SettingsRow
+              serverScoped
+              settingKeys={["sidebarAutoSettleAgentThreads"]}
+              {...setting("settle-agent-launched-threads")}
+              description={gt`Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.`}
+              resetAction={
+                settings.sidebarAutoSettleAgentThreads !==
+                DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAgentThreads ? (
+                  <SettingResetButton
+                    ariaLabel={gt`Reset settling agent-launched threads to default`}
+                    onClick={() =>
+                      updateSettings({
+                        sidebarAutoSettleAgentThreads:
+                          DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAgentThreads,
+                      })
+                    }
+                  />
+                ) : null
+              }
+              control={
+                <ScopedSwitch
+                  settingKeys={["sidebarAutoSettleAgentThreads"]}
+                  checked={settings.sidebarAutoSettleAgentThreads}
+                  onCheckedChange={(checked) =>
+                    updateSettings({ sidebarAutoSettleAgentThreads: Boolean(checked) })
+                  }
+                  aria-label={gt`Settle agent-launched threads when they finish`}
+                />
+              }
+            />
+          ) : null}
 
           <SettingsRow
             serverScoped

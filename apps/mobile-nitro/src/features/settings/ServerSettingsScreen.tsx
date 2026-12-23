@@ -78,6 +78,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "responseStreamingMode",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleAgentThreads",
     "sidebarAutoSettleAfterDays",
   ],
   "source-control": ["defaultAutoPull", "removeAgentCreditsOnMerge"],
@@ -673,6 +674,10 @@ export function ServerSettingsScreen() {
 
   const firstTarget = selectedTargets[0] ?? null;
   const afterDays = autoSettleRef?.settings.sidebarAutoSettleAfterDays ?? null;
+  const supportsAgentThreadSettlement = autoSettleTargets.every(
+    ({ environment }) =>
+      environment.serverConfig.environment.capabilities.agentThreadAutoSettlement === true,
+  );
 
   return (
     <View layout={{ flex: 1 }}>
@@ -776,6 +781,19 @@ export function ServerSettingsScreen() {
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
+                {supportsAgentThreadSettlement ? (
+                  <ToggleRow
+                    title={m(msg("Settle agent-launched threads when they finish"))}
+                    description={m(
+                      msg(
+                        "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
+                      ),
+                    )}
+                    value={uniformMobileSetting(autoSettleTargets, "sidebarAutoSettleAgentThreads")}
+                    disabled={disabledFor("sidebarAutoSettleAgentThreads")}
+                    onChange={(value) => write({ sidebarAutoSettleAgentThreads: value })}
+                  />
+                ) : null}
                 <ToggleRow
                   title={m(msg("Auto-settle inactive threads"))}
                   value={afterDays !== null}

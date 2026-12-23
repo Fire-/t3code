@@ -874,6 +874,14 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "settle-agent-launched-threads",
+    title: msg("Settle agent-launched threads when they finish"),
+    to: "/settings/threads",
+    searchTerms: [msg("auto-settle agent run completed automatically sidebar")],
+    requiresThreadAutoSettlement: true,
+    scope: "project-defaults",
+  },
+  {
     id: "keep-threads-with-pull-requests",
     title: msg("Keep threads with a PR"),
     to: "/settings/threads",

@@ -3885,6 +3885,9 @@ const make = Effect.gen(function* () {
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
                   launchedFrom: { threadId: scope.thread.threadId },
+                  ...(request.settleWhenDone === undefined
+                    ? {}
+                    : { settleWhenDone: request.settleWhenDone }),
                   ...(initialMessage === undefined ? {} : { initialMessage }),
                 })
                 .pipe(
