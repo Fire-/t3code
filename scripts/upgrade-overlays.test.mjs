@@ -537,3 +537,30 @@ esac`;
     expect(miseLog()).toEqual(["sync unset"]);
   });
 });
+
+describe("rebuild when rebuild-local stops mid-merge", () => {
+  const stoppedMerge = (finish) => {
+    const { stub, path } = withOverlays();
+    for (const b of ["overlay/a", "overlay/b"]) commitTo(`refs/heads/${b}`, "base.txt", `${b}\n`);
+    const state = readState();
+    state.steps.intent = { status: "ok" };
+    writeRun(state);
+    stub("mise", `git merge -q overlay/a\ngit merge -q overlay/b\n${finish}\nexit 1`);
+    const r = upgrade(["rebuild"], path);
+    expect(r.code).toBe(1);
+    return r.err;
+  };
+
+  it("names the files of a conflict between overlays", () => {
+    const err = stoppedMerge("");
+    expect(err).toContain("base.txt");
+    expect(readState().steps.rebuild.note).toContain("conflict between overlays");
+  });
+
+  it("does not blame a conflict when every file is resolved", () => {
+    const err = stoppedMerge("echo both > base.txt; git add base.txt");
+    expect(err).toContain("commit hook");
+    expect(err).not.toContain("Conflicts between overlays");
+    expect(readState().steps.rebuild.note).toContain("commit hook");
+  });
+});

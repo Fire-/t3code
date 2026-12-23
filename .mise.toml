@@ -122,17 +122,39 @@ base=${T3_UPSTREAM_REF:-origin/main}
 mise run check-overlays
 git checkout local
 git reset --hard "$base"
+
+# The commit hook and the catalog generator run from node_modules, so it has to
+# match the merged tree and not the build before this one.
+installed=""
+install_deps() {
+  inputs=$(git ls-files -s -- pnpm-lock.yaml pnpm-workspace.yaml patches '*package.json' | git hash-object --stdin)
+  if [ "$inputs" = "$installed" ]; then return 0; fi
+  # Upstream has no .mise.toml, so its pins apply only once dev-infra is merged.
+  if [ -f .mise.toml ]; then
+    mise x -- pnpm install --frozen-lockfile || return 1
+  else
+    pnpm install --frozen-lockfile || return 1
+  fi
+  installed=$inputs
+}
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   case $b in *-overlayed-on-top-of-*) continue ;; esac
+  if git merge "$b" --no-edit; then continue; fi
   # rerere stages recorded conflict resolutions but merge still exits
   # non-zero — conclude the merge so the sequence can continue hands-free.
   # A genuinely new conflict leaves unmerged paths and commit fails, aborting.
-  git merge "$b" --no-edit || git commit --no-edit
+  if [ -z "$(git diff --name-only --diff-filter=U)" ]; then
+    # Between merges the lockfile may not match every manifest yet, so a failed
+    # install is not final: the commit hook decides.
+    install_deps || echo "WARNING: pnpm install failed before the merge of $b was committed"
+  fi
+  git commit --no-edit
 done
 # rerere replays catalog resolutions recorded at other points in the merge
 # order, so a stale key can survive the merges. Only regenerating from the
 # fully merged source gives the right catalogs. The commit lands before the
 # build, so the recorded build head includes it.
+install_deps
 bash scripts/regenerate-catalogs.sh
 echo "local rebuilt: $base + all overlay/* branches (alphabetical order)"
 """

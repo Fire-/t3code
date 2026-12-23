@@ -1227,17 +1227,18 @@ function rebuild() {
     const r = logged(state, name, MAIN, cmd, args, taskEnv(state));
     if (r.code !== 0) {
       const midMerge = NodeFS.existsSync(NodePath.join(MAIN, ".git/MERGE_HEAD"));
-      record(state, "rebuild", "failed", {
-        log: r.log,
-        note: midMerge ? `${name} stopped on a conflict between overlays` : `${name} failed`,
-      });
       const unmerged = midMerge ? git(MAIN, "diff", "--name-only", "--diff-filter=U").out : "";
-      die(
-        `${name} failed (${r.seconds}s); see ${r.log}\n${tail(r.log, 40)}` +
-          (midMerge
-            ? `\n\nThe main checkout is mid-merge on local:\n${unmerged}\nSee "Conflicts between overlays" in UPGRADING.md.`
-            : ""),
-      );
+      let note = `${name} failed`;
+      let next = "";
+      if (unmerged) {
+        note = `${name} stopped on a conflict between overlays`;
+        next = `\n\nThe main checkout is mid-merge on local:\n${unmerged}\nSee "Conflicts between overlays" in UPGRADING.md.`;
+      } else if (midMerge) {
+        note = `${name} could not commit a merge; the commit hook refused it`;
+        next = `\n\nThe main checkout is mid-merge on local with every file resolved, but the commit hook refused the merge. The log above says why. Run git merge --abort there, fix the cause, then: rebuild`;
+      }
+      record(state, "rebuild", "failed", { log: r.log, note });
+      die(`${name} failed (${r.seconds}s); see ${r.log}\n${tail(r.log, 40)}${next}`);
     }
     if (name === "rebuild-local") {
       const markers = gitOk(MAIN, "diff", upstream, "local")
