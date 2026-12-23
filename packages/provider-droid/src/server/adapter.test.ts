@@ -23,7 +23,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
-import { AgentScope, type AgentScopeShape } from "@t3tools/shared/AgentScope";
+import { AgentScope, type AgentProcess, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { threadErrorSummary } from "@t3tools/shared/orchestrationV2ThreadError";
 
@@ -226,8 +226,17 @@ describe("DroidAdapterV2", () => {
             return fake.spawner.spawn(command);
           });
           const wrapped: Array<Parameters<AgentScopeShape["wrap"]>[0]> = [];
+          let discoveryHolds = 0;
+          const roots = new Map<number, AgentProcess>();
           const agentScope: AgentScopeShape = {
             ...AgentScope.defaultValue(),
+            processes: {
+              roots,
+              register: (pid, agent, threadId) => {
+                roots.set(pid, { agent, threadId, registeredAt: 0 });
+                return () => roots.delete(pid);
+              },
+            },
             wrap: (input) =>
               Effect.sync(() => {
                 wrapped.push(input);
@@ -249,20 +258,38 @@ describe("DroidAdapterV2", () => {
           }).pipe(
             Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
             Effect.provideService(AgentScope, agentScope),
+            Effect.provideService(ProviderHost.ProviderHost, {
+              ...(yield* ProviderHost.ProviderHost),
+              trackAgent: () => {
+                discoveryHolds += 1;
+                return () => {
+                  discoveryHolds -= 1;
+                };
+              },
+            }),
           );
-          yield* adapter.openSession({
-            threadId: THREAD_ID,
-            providerSessionId: SESSION_ID,
-            modelSelection: selection(),
-            runtimePolicy: policy(),
-          });
+          const sessionScope = yield* Scope.make();
+          yield* adapter
+            .openSession({
+              threadId: THREAD_ID,
+              providerSessionId: SESSION_ID,
+              modelSelection: selection(),
+              runtimePolicy: policy(),
+            })
+            .pipe(Scope.provide(sessionScope));
 
           assert.strictEqual(wrapped.length, 1);
           const [request] = wrapped;
           assert.strictEqual(request?.command, "/opt/droid/bin/droid");
           assert.strictEqual(request?.name, "droid");
           assert.strictEqual(request?.threadId, THREAD_ID);
-          assert.deepStrictEqual(request?.env, { PATH: "/opt/droid/bin" });
+          const tagged = { PATH: "/opt/droid/bin", T3CODE_THREAD_ID: THREAD_ID };
+          assert.deepStrictEqual(request?.env, tagged);
+          assert.deepStrictEqual(launches[0]?.options.env, tagged);
+          assert.deepStrictEqual(
+            [...roots],
+            [[fake.current().pid, { agent: "droid", threadId: THREAD_ID, registeredAt: 0 }]],
+          );
           assert.deepStrictEqual(request?.args.slice(0, 5), [
             "exec",
             "--input-format",
@@ -279,6 +306,12 @@ describe("DroidAdapterV2", () => {
             "/opt/droid/bin/droid",
             ...(request?.args ?? []),
           ]);
+
+          assert.strictEqual(discoveryHolds, 1, "port discovery scans while Droid runs");
+
+          yield* Scope.close(sessionScope, Exit.void);
+          assert.strictEqual(roots.size, 0, "a closed session's pid names no thread");
+          assert.strictEqual(discoveryHolds, 0);
         }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
   });

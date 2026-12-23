@@ -1,4 +1,4 @@
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope, trackAgentProcess } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   MessageId,
@@ -661,17 +661,33 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
     ) {
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
+      const sessionEnvironment = {
+        ...processEnvironment,
+        // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
+        T3CODE_THREAD_ID: input.threadId,
+      };
       const launch = makeDroidRpcRuntime({
         binaryPath: options.settings.binaryPath || "droid",
         cwd,
-        env: processEnvironment,
+        env: sessionEnvironment,
         wrapLaunch: (launch) =>
           agentScope.wrap({
             ...launch,
             name: "droid",
             threadId: input.threadId,
-            env: processEnvironment,
+            env: sessionEnvironment,
           }),
+        onSpawn: Effect.fnUntraced(function* (pid) {
+          const processScope = yield* Effect.scope;
+          yield* trackAgentProcess(agentScope, processScope, pid, "droid", input.threadId);
+          // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Droid runs.
+          const trackAgent = host.trackAgent;
+          if (trackAgent !== undefined) {
+            yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) =>
+              Effect.sync(release),
+            );
+          }
+        }),
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),

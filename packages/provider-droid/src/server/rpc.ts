@@ -105,6 +105,8 @@ export interface DroidRpcRuntimeOptions {
    * runtime creates per spawn, so the caller cannot build the final command line in advance.
    */
   readonly wrapLaunch?: (launch: AgentScopeCommand) => Effect.Effect<AgentScopeCommand>;
+  /** Runs once the process exists, in the runtime's scope. */
+  readonly onSpawn?: (pid: number) => Effect.Effect<void, never, Scope.Scope>;
   readonly grace?: Partial<DroidRpcGrace>;
 }
 
@@ -423,6 +425,7 @@ export const makeDroidRpcRuntime = Effect.fn("makeDroidRpcRuntime")(function* (
   // Registered before any further setup: an interrupt or failure between the spawn and the
   // rest of this constructor would otherwise leak a detached Droid with nothing to reap it.
   yield* Scope.addFinalizer(scope, stopProcess.pipe(Effect.ignore, Effect.uninterruptible));
+  if (options.onSpawn !== undefined) yield* options.onSpawn(Number(child.pid));
 
   const outgoing = yield* Queue.unbounded<string, Cause.Done>();
   const events = yield* Queue.unbounded<DroidRpcEvent, DroidRpcTerminatedError | Cause.Done>();
