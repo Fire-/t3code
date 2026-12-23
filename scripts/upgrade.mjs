@@ -19,6 +19,7 @@ import {
   restoreDroid,
   updateDroid,
 } from "./upgrade-droid.mjs";
+import { refreshCheckout, staleCheckout } from "./upgrade-holder.mjs";
 import { afterMet, splitAfter, waitsOn } from "./upgrade-inbox.mjs";
 import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
 import { readState, saveState, withLock, writeJson } from "./upgrade-state.mjs";
@@ -110,6 +111,30 @@ function worktreesByBranch() {
   return map;
 }
 const dirty = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no").out;
+
+// What is uncommitted in the worktree that has `b` checked out, after refreshing it if it only
+// lags the branch. `keep` stores the note first: its tree id is the way back to the old files.
+function uncommitted(b, wt, keep) {
+  const changes = dirty(wt);
+  const stale = changes && staleCheckout(wt);
+  if (!stale) return changes;
+  keep({
+    at: now(),
+    subject: b,
+    text: `${wt} still had the files of ${short(stale.commit)} (tree ${stale.tree}), so it is refreshed to ${short(rev(b))}`,
+  });
+  const error = refreshCheckout(wt, stale);
+  console.log(
+    error
+      ? `could not refresh ${wt}: ${error}`
+      : `refreshed ${wt} to ${b} (${short(rev(b))}); it held tree ${stale.tree}`,
+  );
+  return dirty(wt);
+}
+const keepNote = (state) => (note) => {
+  state.notes.push(note);
+  save(state);
+};
 
 const currentFile = NodePath.join(UPGRADES, "current");
 const runDir = (id) => NodePath.join(UPGRADES, id);
@@ -521,8 +546,9 @@ async function preflight(args) {
   const branch = git(MAIN, "branch", "--show-current").out;
   if (branch !== "local")
     problems.push(`main checkout is on '${branch || "(detached)"}', expected local`);
+  const refreshed = [];
   for (const [b, wt] of worktreesByBranch()) {
-    if (b.startsWith("overlay/") && dirty(wt))
+    if (b.startsWith("overlay/") && uncommitted(b, wt, (note) => refreshed.push(note)))
       problems.push(`${b} has uncommitted changes in ${wt}`);
   }
   const staging = gitOk(
@@ -535,6 +561,12 @@ async function preflight(args) {
   if (staging)
     problems.push(`unfinished git-overlay staging branches: ${staging.replaceAll("\n", ", ")}`);
   if (problems.length) die(`preflight failed:\n- ${problems.join("\n- ")}`);
+  for (const [b, { heldBy }] of Object.entries(prev?.overlays ?? {})) {
+    if (heldBy && worktreesByBranch().get(b) !== heldBy)
+      console.log(
+        `Run ${prev.id} borrowed ${b} from ${heldBy} and never gave it back. To put it back: git -C ${heldBy} switch ${b}`,
+      );
+  }
 
   gitOk(MAIN, "fetch", "--quiet", "origin", "main");
   gitOk(MAIN, "fetch", "--quiet", FORK);
@@ -577,7 +609,7 @@ async function preflight(args) {
     overlays: Object.fromEntries(overlays.map((b) => [b, { status: "pending" }])),
     requests: taken.map((r) => ({ ...r, status: "open" })),
     steps: {},
-    notes: [],
+    notes: refreshed,
   };
   if (droid) state.droid = { ...droid, line: describeDroid(droid) };
   if (prev && prev.status !== "verified") {
@@ -719,6 +751,9 @@ function recoverBefore(state, b) {
 function sync() {
   const state = requireRun("running");
   requireSteps(state, "plan");
+  // The sync task refuses any worktree with changes, so refresh the ones that only lag first.
+  for (const [b, wt] of worktreesByBranch())
+    if (b.startsWith("overlay/")) uncommitted(b, wt, keepNote(state));
   const r = logged(state, "sync", MAIN, "mise", ["run", "sync"]);
   // The sync task exits 3 when git-overlay stops on an overlay. Exit 1 is its conflict listing,
   // which sync reports below. A staging branch left by any non-zero exit also stops sync.
@@ -793,7 +828,8 @@ function sync() {
 function borrow(state, b) {
   const holder = worktreesByBranch().get(b);
   if (!holder || holder === WORKTREE) return;
-  if (dirty(holder)) die(`${b} has uncommitted changes in ${holder}; leave it for fire.`);
+  if (uncommitted(b, holder, keepNote(state)))
+    die(`${b} has uncommitted changes in ${holder}; leave it for fire.`);
   gitOk(holder, "switch", "-q", "--detach");
   overlayEntry(state, b).heldBy = holder;
   save(state);
@@ -890,17 +926,31 @@ function fixed([b, ...args]) {
   const state = requireRun("running");
   const o = state.overlays[b];
   if (!o) die(`Unknown overlay '${b}'.`);
-  const note = noteText(args);
+  const unchanged = args[0] === "--unchanged";
+  const note = noteText(unchanged ? args.slice(1) : args);
   if (!note)
     die(
-      'A note is required: fixed <overlay> --note "<what broke and how you fixed it>" (or --note-file <path>)',
+      'A note is required: fixed <overlay> [--unchanged] --note "<what broke and how you fixed it>" (or --note-file <path>)',
     );
   if (dirty(WORKTREE)) die(`${WORKTREE} has uncommitted changes; commit or drop them first.`);
   const since = o.after ?? o.before;
   const commits = gitOk(MAIN, "log", "--format=%h %s", `${since}..${b}`)
     .split("\n")
     .filter(Boolean);
-  if (!commits.length) die(`${b} has no new commits since ${short(since)}.`);
+  if (unchanged) {
+    if (commits.length)
+      die(
+        `${b} has ${commits.length} new commit(s) since ${short(since)}: ${commits.join("; ")}. Record them without --unchanged.`,
+      );
+    giveBack(state, b);
+    state.notes.push({ at: now(), subject: `fix ${b}`, text: note });
+    save(state);
+    return console.log(`${b} is unchanged; it left ${WORKTREE}.`);
+  }
+  if (!commits.length)
+    die(
+      `${b} has no new commits since ${short(since)}. Commit the fix first, or if it needs none: fixed ${b} --unchanged --note "<why>"`,
+    );
   giveBack(state, b);
   o.fixes = [...(o.fixes ?? []), ...commits];
   o.after = rev(b);

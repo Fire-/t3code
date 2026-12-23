@@ -58,11 +58,11 @@ const newRepo = () => {
 const sha = (ref) => git("rev-parse", ref);
 
 // The run state the CLI reads. Overlays are this run's entries, keyed by branch name.
-const writeRun = ({ steps = {}, overlays = {} }) => {
+const writeRun = ({ status = "running", steps = {}, overlays = {} }) => {
   const base = sha("origin/main");
   const state = {
     id: RUN,
-    status: "running",
+    status,
     blocked: null,
     startedAt: "2026-12-10T00:00:00.000Z",
     updatedAt: "2026-12-10T00:00:00.000Z",
@@ -101,6 +101,33 @@ afterEach(() => {
   root = null;
   repo = null;
 });
+
+// Two overlays that contain origin/main, plus a `bin` of stub commands that goes first on PATH.
+const withOverlays = () => {
+  newRepo();
+  NodeFS.writeFileSync(NodePath.join(repo, "pnpm-lock.yaml"), "lock\n");
+  git("add", "pnpm-lock.yaml");
+  git("commit", "--quiet", "-m", "lockfile");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("branch", "overlay/a", "origin/main");
+  git("branch", "overlay/b", "origin/main");
+  const entry = { status: "synced", before: sha("overlay/a") };
+  writeRun({
+    steps: {
+      preflight: { status: "ok" },
+      plan: { status: "ok" },
+      rebuild: { status: "ok" },
+      "check-local": { status: "stale" },
+    },
+    overlays: { "overlay/a": { ...entry }, "overlay/b": { ...entry } },
+  });
+  const bin = NodePath.join(root, "bin");
+  NodeFS.mkdirSync(bin);
+  const stub = (name, body) =>
+    NodeFS.writeFileSync(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  stub("pnpm", "mkdir -p node_modules");
+  return { stub, path: { PATH: `${bin}:${env.PATH}` } };
+};
 
 describe("overlay enumeration", () => {
   it("leaves a leftover git-overlay staging branch out of plan's overlays", () => {
@@ -223,32 +250,6 @@ describe("sync when git-overlay stops", () => {
 });
 
 describe("commands that overlap", () => {
-  const withOverlays = () => {
-    newRepo();
-    NodeFS.writeFileSync(NodePath.join(repo, "pnpm-lock.yaml"), "lock\n");
-    git("add", "pnpm-lock.yaml");
-    git("commit", "--quiet", "-m", "lockfile");
-    git("update-ref", "refs/remotes/origin/main", "HEAD");
-    git("branch", "overlay/a", "origin/main");
-    git("branch", "overlay/b", "origin/main");
-    const entry = { status: "synced", before: sha("overlay/a") };
-    writeRun({
-      steps: {
-        preflight: { status: "ok" },
-        plan: { status: "ok" },
-        rebuild: { status: "ok" },
-        "check-local": { status: "stale" },
-      },
-      overlays: { "overlay/a": { ...entry }, "overlay/b": { ...entry } },
-    });
-    const bin = NodePath.join(root, "bin");
-    NodeFS.mkdirSync(bin);
-    const stub = (name, body) =>
-      NodeFS.writeFileSync(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-    stub("pnpm", "mkdir -p node_modules");
-    return { stub, path: { PATH: `${bin}:${env.PATH}` } };
-  };
-
   it("keeps a note written while sync was running", () => {
     const { stub, path } = withOverlays();
     stub(
@@ -301,5 +302,94 @@ describe("commands that overlap", () => {
     );
     expect(inbox.requests.map((r) => r.text).sort()).toEqual(texts);
     expect(new Set(inbox.requests.map((r) => r.id)).size).toBe(8);
+  });
+});
+
+describe("overlay worktrees", () => {
+  const branchIn = (wt) => git("-C", wt, "branch", "--show-current");
+  const holderOf = (branch) => {
+    const wt = NodePath.join(root, "holder");
+    git("worktree", "add", "--quiet", wt, branch);
+    return wt;
+  };
+  // A commit made on the branch from elsewhere, which leaves its worktree on the old files.
+  const moveBranch = (branch) => {
+    const other = NodePath.join(root, "other");
+    git("worktree", "add", "--quiet", "--detach", other, branch);
+    NodeFS.writeFileSync(NodePath.join(other, "base.txt"), "moved\n");
+    git("-C", other, "commit", "--quiet", "-am", "moved");
+    git("update-ref", `refs/heads/${branch}`, git("-C", other, "rev-parse", "HEAD"));
+  };
+
+  it("fixed --unchanged gives the branch back and keeps the later steps", () => {
+    const { path } = withOverlays();
+    const wt = holderOf("overlay/a");
+    expect(upgrade(["fix", "overlay/a"], path).code).toBe(0);
+    expect(branchIn(wt)).toBe("");
+
+    const plain = upgrade(["fixed", "overlay/a", "--note", "not ours"], path);
+    expect(plain.code).toBe(1);
+    expect(plain.err).toContain("fixed overlay/a --unchanged --note");
+
+    const r = upgrade(["fixed", "overlay/a", "--unchanged", "--note", "not ours"], path);
+    expect(r.code, r.err).toBe(0);
+    expect(branchIn(wt)).toBe("overlay/a");
+    const state = readState();
+    expect(state.overlays["overlay/a"].heldBy).toBeUndefined();
+    expect(state.overlays["overlay/a"].fixes).toBeUndefined();
+    expect(state.steps.rebuild.status).toBe("ok");
+    expect(state.notes.map((n) => n.text)).toEqual(["not ours"]);
+  });
+
+  it("fixed --unchanged refuses a branch that has new commits", () => {
+    const { path } = withOverlays();
+    moveBranch("overlay/a");
+    const r = upgrade(["fixed", "overlay/a", "--unchanged", "--note", "nothing"], path);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("1 new commit");
+  });
+
+  it.each([["sync"], ["fix", "overlay/a"]])("%s refreshes a stale worktree first", (...args) => {
+    const { stub, path } = withOverlays();
+    stub("mise", "exit 0");
+    const wt = holderOf("overlay/a");
+    const held = git("rev-parse", "overlay/a^{tree}");
+    moveBranch("overlay/a");
+    const r = upgrade(args, path);
+    expect(r.code, r.err).toBe(0);
+    expect(git("-C", wt, "status", "--porcelain")).toBe("");
+    expect(readState().notes[0].text).toContain(held);
+  });
+
+  it("preflight refreshes a stale worktree and lists one the last run left detached", () => {
+    const { stub, path } = withOverlays();
+    stub("mise", "exit 0");
+    const wt = holderOf("overlay/a");
+    moveBranch("overlay/a");
+    writeRun({
+      status: "verified",
+      overlays: { "overlay/b": { status: "synced", heldBy: "/worktrees/b" } },
+    });
+    const upstream = git("commit-tree", "local^{tree}", "-p", "local", "-m", "upstream");
+    for (const remote of ["origin", "fork"]) {
+      const dir = NodePath.join(root, `${remote}.git`);
+      git("init", "--quiet", "--bare", dir);
+      git("remote", "add", remote, dir);
+      git("push", "--quiet", remote, `${upstream}:refs/heads/main`, "local");
+    }
+    const r = upgrade(["preflight"], {
+      ...path,
+      T3_RUNTIME_DIR: NodePath.join(root, "runtime"),
+      T3_DROID_BIN: NodePath.join(root, "no-droid"),
+    });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain(`refreshed ${NodeFS.realpathSync(wt)}`);
+    expect(git("-C", wt, "status", "--porcelain")).toBe("");
+    expect(r.out).toContain("git -C /worktrees/b switch overlay/b");
+    const id = NodeFS.readFileSync(NodePath.join(root, "upgrades", "current"), "utf8").trim();
+    expect(id).not.toBe(RUN);
+    expect(NodeFS.readFileSync(NodePath.join(root, "upgrades", id, "report.md"), "utf8")).toContain(
+      "refreshed",
+    );
   });
 });
