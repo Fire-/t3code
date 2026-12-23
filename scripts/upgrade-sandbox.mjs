@@ -14,7 +14,7 @@ const defaultTmpdir = () => process.env.TMPDIR ?? NodeOS.tmpdir();
 // allows: tests building paths under the user's home and tools reading real dotfiles
 // get a clean home, and nothing written there survives the command.
 export const newTempHome = (tmpdir = defaultTmpdir()) =>
-  NodeFS.mkdtempSync(NodePath.join(tmpdir, "upgrade-home-"));
+  NodeFS.mkdtempSync(NodePath.join(NodeFS.realpathSync(tmpdir), "upgrade-home-"));
 
 // Checks and tests run inside mise's write sandbox: only the checkout, the system
 // temp dir, and pnpm's cache are writable. HOME is set after the `--`, never in mise's
@@ -27,18 +27,22 @@ export const sandboxArgv = (checkout, cmd, args, { home, tmpdir = defaultTmpdir(
   // GIT_CONFIG_PARAMETERS: an injected hooksPath cannot work inside the sandbox.
   const userHome = NodeOS.homedir();
   const pnpmCache = NodePath.join(userHome, "Library", "Caches", "pnpm");
+  // macOS's $TMPDIR goes through the /var symlink. A test that compares a temp path with
+  // its real path would see two spellings, so the command gets the real one.
+  const realTmpdir = NodeFS.realpathSync(tmpdir);
   return [
     "mise",
     "x",
     "--deny-write",
     `--allow-write=${checkout}`,
-    `--allow-write=${tmpdir}`,
+    `--allow-write=${realTmpdir}`,
     `--allow-write=${pnpmCache}`,
     "--",
     "env",
     "-u",
     "GIT_CONFIG_PARAMETERS",
     `HOME=${home}`,
+    `TMPDIR=${realTmpdir}`,
     `PLAYWRIGHT_BROWSERS_PATH=${NodePath.join(userHome, "Library", "Caches", "ms-playwright")}`,
     `pnpm_config_cache_dir=${pnpmCache}`,
     cmd,

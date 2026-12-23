@@ -11,10 +11,26 @@ const realTmpdir = process.env.TMPDIR;
 // Paths under the real home the sandbox must still reach (read-only for playwright,
 // read-write for pnpm's cache). Computed here the same way sandboxArgv does, so the
 // expectations follow whatever home this machine has.
+const tmpdir = NodeFS.realpathSync(process.env.TMPDIR ?? NodeOS.tmpdir());
 const pnpmCache = NodePath.join(NodeOS.homedir(), "Library", "Caches", "pnpm");
 const playwrightBrowsers = NodePath.join(NodeOS.homedir(), "Library", "Caches", "ms-playwright");
 
+let linkedRoot = null;
+// A real temp dir and a symlink to it, the shape of macOS's /var/folders $TMPDIR.
+const linkedTmpdir = () => {
+  linkedRoot = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sandbox-link-")),
+  );
+  const real = NodePath.join(linkedRoot, "real");
+  const link = NodePath.join(linkedRoot, "link");
+  NodeFS.mkdirSync(real);
+  NodeFS.symlinkSync(real, link);
+  return { real, link };
+};
+
 afterEach(() => {
+  if (linkedRoot) NodeFS.rmSync(linkedRoot, { recursive: true, force: true });
+  linkedRoot = null;
   if (realTmpdir === undefined) delete process.env.TMPDIR;
   else process.env.TMPDIR = realTmpdir;
 });
@@ -28,13 +44,14 @@ describe("sandboxArgv", () => {
       "x",
       "--deny-write",
       "--allow-write=/checkout",
-      `--allow-write=${process.env.TMPDIR ?? "/tmp"}`,
+      `--allow-write=${tmpdir}`,
       `--allow-write=${pnpmCache}`,
       "--",
       "env",
       "-u",
       "GIT_CONFIG_PARAMETERS",
       "HOME=/fake-home",
+      `TMPDIR=${tmpdir}`,
       `PLAYWRIGHT_BROWSERS_PATH=${playwrightBrowsers}`,
       `pnpm_config_cache_dir=${pnpmCache}`,
       "vp",
@@ -61,6 +78,7 @@ describe("sandboxArgv", () => {
       "-u",
       "GIT_CONFIG_PARAMETERS",
       "HOME=/fake-home",
+      `TMPDIR=${tmpdir}`,
       expect.stringMatching(/^PLAYWRIGHT_BROWSERS_PATH=/),
       expect.stringMatching(/^pnpm_config_cache_dir=/),
       "vp",
@@ -71,10 +89,19 @@ describe("sandboxArgv", () => {
   });
 
   it("uses $TMPDIR when set, not just /tmp", () => {
-    process.env.TMPDIR = "/var/folders/xk/T/";
+    const { real } = linkedTmpdir();
+    process.env.TMPDIR = real;
     expect(sandboxArgv("/checkout", "vp", [], { home: "/fake-home" })).toContain(
-      "--allow-write=/var/folders/xk/T/",
+      `--allow-write=${real}`,
     );
+  });
+
+  it("gives the command the temp dir's real path, so tests that compare paths see one spelling", () => {
+    const { real, link } = linkedTmpdir();
+    const argv = sandboxArgv("/checkout", "vp", [], { home: "/fake-home", tmpdir: link });
+    expect(argv).toContain(`--allow-write=${real}`);
+    expect(argv.slice(argv.indexOf("--"))).toContain(`TMPDIR=${real}`);
+    expect(argv.join("\n")).not.toContain(link);
   });
 
   it("sets HOME after `--`, so mise itself still sees the real home and its tools", () => {
@@ -116,8 +143,15 @@ describe("sandboxArgv", () => {
 });
 
 describe("newTempHome", () => {
+  it("returns a path under the temp dir's real path", () => {
+    const { real, link } = linkedTmpdir();
+    expect(NodePath.dirname(newTempHome(link))).toBe(real);
+  });
+
   it("creates a fresh directory under the sandbox's temp dir for the caller to remove", () => {
-    const tmpdir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sandbox-test-"));
+    const tmpdir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "sandbox-test-")),
+    );
     const home = newTempHome(tmpdir);
     try {
       expect(NodeFS.statSync(home).isDirectory()).toBe(true);
