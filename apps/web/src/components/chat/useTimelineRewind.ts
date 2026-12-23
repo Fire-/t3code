@@ -44,7 +44,10 @@ interface TimelineRewindInput {
   readonly routeThreadRef: ScopedThreadRef;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
-  readonly serverProjection: Pick<ThreadStructure, "checkpoints" | "checkpointScopes"> | null;
+  readonly serverProjection: Pick<
+    ThreadStructure,
+    "checkpoints" | "checkpointScopes" | "messages"
+  > | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly timelineMessages: ReadonlyArray<ChatMessage>;
   readonly phase: SessionPhase;
