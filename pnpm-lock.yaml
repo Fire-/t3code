@@ -1218,6 +1218,9 @@ importers:
       '@t3tools/source-control-gitlab':
         specifier: workspace:*
         version: link:../../packages/source-control-gitlab
+      '@t3tools/source-control-tangled':
+        specifier: workspace:*
+        version: link:../../packages/source-control-tangled
       '@t3tools/source-control-tanstack-source':
         specifier: workspace:*
         version: link:../../packages/source-control-tanstack-source
@@ -2754,6 +2757,9 @@ importers:
       '@t3tools/source-control-gitlab':
         specifier: workspace:*
         version: link:../source-control-gitlab
+      '@t3tools/source-control-tangled':
+        specifier: workspace:*
+        version: link:../source-control-tangled
       '@t3tools/source-control-tanstack-source':
         specifier: workspace:*
         version: link:../source-control-tanstack-source
