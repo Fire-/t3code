@@ -14,10 +14,20 @@ import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definit
 
 import { definition, tangledRepository } from "../shared/definition.ts";
 import * as TangledCli from "./TangledCli.ts";
-import { patchFork, repositoryName } from "./tangledMappers.ts";
 import {
+  enrichedHandles,
+  MINI_DOC_TYPE,
+  patchFork,
+  REACTIONS_SOURCE,
+  REACTIONS_TYPE,
+  repositoryName,
+  type TangledHandles,
+} from "./tangledMappers.ts";
+import {
+  decodeEnrichedResponse,
   decodePatchList,
   decodeRepoView,
+  type TangledEnrichment,
   type TangledPatch,
   type TangledTicket,
 } from "./tangledSchemas.ts";
@@ -28,10 +38,18 @@ const OPEN_HEAD_TTL = Duration.minutes(5);
 /** Nothing resubmits a pull request that has ended, and reopening it changes its key here. */
 const ENDED_HEAD_TTL = Duration.days(1);
 const FORK_TTL = Duration.minutes(10);
+const COMMENT_PAGE_SIZE = 100;
+/** Older comments keep their authors' DIDs and show no reactions. */
+const COMMENT_PAGES = 5;
 
 const headKey = (ticket: TangledTicket) =>
   [ticket.state, ticket.stateUpdatedAt ?? "", ticket.uri].join("\n");
 
+/** Who the accounts around a ticket are, and what was reacted to it and its comments. */
+export interface TangledEnriched {
+  readonly data: TangledEnrichment;
+  readonly handles: TangledHandles;
+}
 export interface TangledRepositoryInput {
   readonly cwd: string;
   readonly context?: SourceControlProviderContext;
@@ -69,6 +87,12 @@ export class TangledTickets extends Context.Service<
     readonly knownHead: (
       ticket: TangledTicket,
     ) => Effect.Effect<TangledHead, TangledCli.TangledCliError>;
+    /** What the CLI's own reads leave out of a ticket. Only a signed-in `viewerDid` finds its reactions. */
+    readonly enrich: (
+      operation: string,
+      ticketUri: string,
+      viewerDid: string | null,
+    ) => Effect.Effect<TangledEnriched, TangledCli.TangledCliError>;
   }
 >()("@t3tools/source-control-tangled/server/TangledTickets") {}
 
@@ -141,7 +165,80 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  const enrich = Effect.fn("TangledTickets.enrich")(function* (
+    operation: string,
+    ticketUri: string,
+    viewerDid: string | null,
+  ) {
+    const post = (xrpc: string, params: object, sources: ReadonlyArray<object>) =>
+      cli.api(
+        {
+          operation,
+          cwd,
+          nsid: "org.tangled.query.enrichResponse",
+          method: "post",
+          fields: {
+            xrpc,
+            params: JSON.stringify(params),
+            enrich: JSON.stringify(sources),
+            ...(viewerDid === null ? {} : { viewer: viewerDid }),
+          },
+        },
+        decodeEnrichedResponse,
+      );
+    const reactionsOn = (target: string) => ({
+      source: REACTIONS_SOURCE,
+      type: REACTIONS_TYPE,
+      targets: [target],
+    });
+    const commentPage = (cursor: string | null) =>
+      post(
+        "org.tangled.feed.listComments",
+        {
+          subject: ticketUri,
+          order: "desc",
+          limit: COMMENT_PAGE_SIZE,
+          ...(cursor === null ? {} : { cursor }),
+        },
+        [
+          {
+            source: "org.tangled.feed.comment:.repo",
+            type: MINI_DOC_TYPE,
+            targets: ["items[].uri", "items[].editor"],
+          },
+          reactionsOn("items[].uri"),
+        ],
+      );
+    const [ticket, newest] = yield* Effect.all(
+      [
+        post("org.tangled.track.getTicketView", { uri: ticketUri }, [
+          {
+            source: "org.tangled.track.ticket:.repo",
+            type: MINI_DOC_TYPE,
+            targets: ["assignees[]"],
+          },
+          reactionsOn("uri"),
+        ]),
+        commentPage(null),
+      ],
+      { concurrency: 2 },
+    );
+    const responses = [ticket, newest];
+    let cursor = newest.output?.cursor;
+    while (cursor && responses.length <= COMMENT_PAGES) {
+      const page: typeof newest = yield* commentPage(cursor);
+      responses.push(page);
+      cursor = page.output?.cursor;
+    }
+    const data = responses.map((response) => response.data ?? {});
+    return {
+      data: Object.assign({}, ...data) as TangledEnrichment,
+      handles: new Map(data.flatMap((page) => [...enrichedHandles(page)])),
+    };
+  });
+
   return TangledTickets.of({
+    enrich,
     resolveRepository: Effect.fn("TangledTickets.resolveRepository")(function* (operation, input) {
       const named = input.repository?.trim();
       const url = named ? null : (input.context?.remoteUrl ?? (yield* checkoutRemote(input.cwd)));

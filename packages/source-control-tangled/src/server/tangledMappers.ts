@@ -172,7 +172,7 @@ export function mapPull(
   const state = mapPullState(ticket.state);
   return {
     number,
-    title: markupText(ticket.value.title),
+    title: markupText(ticket.value.title).trim() || `#${number}`,
     url: `${repositoryWebUrl(context.repository)}/pulls/${number}`,
     author: mapActor(ticket.author, context.handles),
     // A pull request made from a pasted patch has no branch, and a long list looks up only some.
@@ -202,10 +202,11 @@ export function mapIssue(
   const key = parseRecordUri(ticket.uri)?.rkey;
   if (key === undefined || ticket.value.targetBranch) return null;
   const { createdAt, updatedAt, endedAt } = ticketDates(ticket);
+  const displayKey = ticketNumber(key) === null ? key : `#${key}`;
   return {
     key,
-    displayKey: ticketNumber(key) === null ? key : `#${key}`,
-    title: markupText(ticket.value.title),
+    displayKey,
+    title: markupText(ticket.value.title).trim() || displayKey,
     url: `${repositoryWebUrl(context.repository)}/issues/${key}`,
     author: mapActor(ticket.author, context.handles),
     state: mapIssueState(ticket.state),
@@ -250,6 +251,7 @@ function mapComments(
               id,
               uri: comment.uri,
               replyTo: comment.replyTo?.uri ?? null,
+              authorDid: author,
               author: mapActor(author, handles),
               body: markupText(comment.body),
               createdAt: toIsoUtc(comment.createdAt),
@@ -265,10 +267,12 @@ export function mapPullComments(
   handles: TangledHandles,
   pullUrl: string,
   reactionsOf: (uri: string) => ReadonlyArray<PullRequestReaction> = () => [],
+  viewerDid: string | null = null,
 ): ReadonlyArray<PullRequestComment> {
   return mapComments(comments, handles, pullUrl).map(
-    ({ uri, replyTo: _replyTo, ...comment }): PullRequestComment => ({
+    ({ uri, replyTo: _replyTo, authorDid, ...comment }): PullRequestComment => ({
       ...comment,
+      canEdit: authorDid === viewerDid,
       kind: "issue-comment",
       path: null,
       reviewState: null,
@@ -286,7 +290,7 @@ export function mapIssueComments(
 ): ReadonlyArray<IssueComment> {
   const mapped = mapComments(comments, handles, issueUrl);
   const byUri = new Map(mapped.map((comment) => [comment.uri, comment]));
-  return mapped.map(({ uri, replyTo, body, ...comment }): IssueComment => {
+  return mapped.map(({ uri, replyTo, authorDid: _authorDid, body, ...comment }): IssueComment => {
     const parent = replyTo === null ? undefined : byUri.get(replyTo);
     return {
       ...comment,

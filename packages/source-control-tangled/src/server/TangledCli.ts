@@ -55,6 +55,8 @@ export class TangledCliError extends Schema.TaggedError<TangledCliError>()("Tang
     "invalid-response",
     "failed",
   ]),
+  /** What the CLI suggests, which can be the only words that name the cause. */
+  hint: Schema.optional(Schema.String),
   /** When a rate-limited command may run again, in epoch milliseconds. */
   retryAt: Schema.optional(Schema.Number),
   cause: Schema.optional(Schema.Defect()),
@@ -95,7 +97,7 @@ const TIMEOUT_EXIT_CODE = 8;
 export function classifyTangledFailure(
   stderr: string,
   exitCode: number,
-): Pick<TangledCliError, "reason" | "detail"> {
+): Pick<TangledCliError, "reason" | "detail" | "hint"> {
   const lines = stderr.split(/\r?\n/u);
   const errorIndex = lines.findIndex((line) => /^Error: /u.test(line));
   // Warnings come first and can quote an account or a title.
@@ -106,7 +108,12 @@ export function classifyTangledFailure(
   if (reason === "unauthenticated") return { reason, detail: UNAUTHENTICATED_DETAIL };
   if (reason === "rate-limited") return { reason, detail: RATE_LIMITED_DETAIL };
   const message = Option.getOrElse(firstNonEmptyLine(report), () => "Tangled CLI command failed.");
-  return { reason, detail: message.replace(/^Error: /u, "").slice(0, MAX_DETAIL_LENGTH) };
+  const hint = /^Hint: (.+)$/mu.exec(report)?.[1];
+  return {
+    reason,
+    detail: message.replace(/^Error: /u, "").slice(0, MAX_DETAIL_LENGTH),
+    ...(hint === undefined ? {} : { hint }),
+  };
 }
 
 export interface TangledRunInput {
