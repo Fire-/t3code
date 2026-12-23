@@ -21,6 +21,7 @@ import {
 } from "./upgrade-droid.mjs";
 import { afterMet, splitAfter, waitsOn } from "./upgrade-inbox.mjs";
 import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
+import { showsMessageInPage, threadUrl } from "./upgrade-ui.mjs";
 
 const HOME = NodeOS.homedir();
 const RUNTIME = process.env.T3_RUNTIME_DIR ?? NodePath.join(HOME, ".t3/code");
@@ -1306,25 +1307,28 @@ async function ui() {
      WHERE ${live} AND json_extract(t.payload_json, '$.settledAt') IS NULL
        AND json_extract(t.payload_json, '$.snoozedUntil') IS NULL LIMIT 20`,
   ).map((r) => r.title);
-  // A thread with tool calls exercises the most rendering paths; its last user message proves the timeline rendered.
-  // Provider notices are user-role messages too, but the timeline shows a summary row instead of their text.
-  const thread = sqliteRo(
+  // A thread with tool calls exercises the most rendering paths. It must end on a reply, so that
+  // a message row is at the bottom of the timeline, where the page opens.
+  const [thread] = sqliteRo(
     db,
-    `SELECT t.thread_id AS id, t.title AS title,
-       (SELECT json_extract(m.payload_json, '$.text') FROM orchestration_v2_projection_messages m
-        WHERE m.thread_id = t.thread_id AND m.role = 'user'
-          AND json_extract(m.payload_json, '$.notification') IS NULL
-        ORDER BY m.created_at DESC LIMIT 1) AS lastUser
+    `SELECT t.thread_id AS id
      FROM orchestration_v2_projection_threads t
      WHERE ${live} AND EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items i
        WHERE i.thread_id = t.thread_id AND i.payload_json LIKE '%"tool%')
-     ORDER BY t.updated_at DESC LIMIT 10`,
-  )
-    .map((t) => ({
-      ...t,
-      snippet: (t.lastUser ?? "").match(/[A-Za-z][A-Za-z ,']{14,40}[A-Za-z]/)?.[0],
-    }))
-    .find((t) => t.snippet);
+       AND (SELECT m.role = 'assistant' AND trim(json_extract(m.payload_json, '$.text')) <> ''
+         FROM orchestration_v2_projection_messages m WHERE m.thread_id = t.thread_id
+         ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1)
+     ORDER BY t.updated_at DESC LIMIT 1`,
+  );
+  // Provider notices are user-role messages too, but the timeline shows a summary row instead of their text.
+  const messageIds = thread
+    ? sqliteRo(
+        db,
+        `SELECT message_id AS id FROM orchestration_v2_projection_messages
+         WHERE thread_id = '${thread.id.replaceAll("'", "''")}'
+           AND json_extract(payload_json, '$.notification') IS NULL`,
+      ).map((m) => m.id)
+    : [];
   const shots = NodePath.join(runDir(state.id), "screenshots");
   NodeFS.mkdirSync(shots, { recursive: true });
   const pairing = NodeFS.readFileSync(NodePath.join(reh.base, "pairing-url"), "utf8").trim();
@@ -1372,16 +1376,16 @@ async function ui() {
     await page.screenshot({ path: NodePath.join(shots, "home.png") });
     if (thread) {
       await step("thread opens", () =>
-        page.goto(`${url}/${envId}/${thread.id}`, { timeout: 30_000 }),
+        page.goto(threadUrl(url, envId, thread.id), { timeout: 30_000 }),
       );
-      await step("thread timeline shows its last user message", () =>
-        page.getByText(thread.snippet).first().waitFor({ state: "visible", timeout: 45_000 }),
+      await step("thread timeline shows a message from this thread", () =>
+        page.waitForFunction(showsMessageInPage(messageIds), undefined, { timeout: 45_000 }),
       );
       await sleep(2000);
       await page.screenshot({ path: NodePath.join(shots, "thread.png") });
     } else {
       checks.push({
-        name: "a thread with tool calls exists",
+        name: "a thread with tool calls that ends on a reply exists",
         ok: false,
         detail: "none in the rehearsal copy",
       });

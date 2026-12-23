@@ -26,7 +26,7 @@ Each step records its outcome in `~/.t3/code/upgrades/<run>/state.json` and rewr
 7. `rebuild`. Rebuilds `local`, installs, builds, smoke-tests, and checks for leftover conflict markers.
 8. `check local`. The same checks on the combined build. This catches overlays that merged cleanly but broke against the new upstream.
 9. `rehearse`. If upstream added migrations, it first runs them on an exact copy of the live database. Then it copies recent projects and threads into the run folder and starts the new build on them, on a port in 3790-3799.
-10. `ui`. Opens the rehearsal server in a headless browser, checks that the sidebar and a thread with tool calls render without uncaught page errors, and saves screenshots. Open the screenshots and look at them: a page can pass the checks and still be broken.
+10. `ui`. Opens the rehearsal server in a headless browser, checks that the sidebar lists a thread, that a thread with tool calls shows one of its own messages (matched by message id), and that no page error goes uncaught, and saves screenshots. Open the screenshots and look at them: a page can pass the checks and still be broken.
 11. `rehearse-stop`.
 12. `publish`. Pushes the overlays (never forced) and `local` (with a lease) to `fork`, then confirms the remote matches.
 13. `deploy`. Backs up the live database to `~/.t3/code/backups`, swaps the build into `dist/current`, and checks it is the rehearsed build. The daemon restarts T3 onto it once T3 is idle. This thread's own turn keeps T3 busy, so the restart happens after you finish; the next `preflight` (or `verify-deploy`) confirms it. `deploy` lists the threads busy right now; a thread waiting on a question holds the restart until someone answers it, so name it in your reply.
@@ -41,7 +41,7 @@ VENDOR.md's [Upstream vs. Ours](VENDOR.md#upstream-vs-ours) decides this. Failur
 - A failing test: `node scripts/upgrade.mjs test <test files>` runs `vp test run` on them — never `vp test run` directly, and never a bare glob. `test` refuses an empty file list or any argument that is not an existing file of the checkout: vitest with no file arguments runs every test file in the suite, which is what a glob that matched nothing becomes inside `$(ls ...)`; the existence check also catches a literal unmatched glob. It runs in the upgrade worktree as checked out; `--local` runs it in the main checkout. To tell ours from upstream's, `baseline <test files>` runs them on plain `origin/main`. If it fails there too, it is upstream's: `accept <step|overlay> --note "<why>"`.
 - A failure in a file an overlay changes is ours. `fix <overlay>` checks the overlay out in the upgrade worktree. Make the smallest change that restores the overlay's behavior on the new upstream, commit it there (`type(scope): subject`, one concern per overlay, never `--no-verify`), and run `fixed <overlay> --note "<what broke and how you fixed it>"`. Then `check <overlay>`, `intent`, `rebuild`, and `check local` again.
 - A test that fails once and passes on a rerun: note it as flaky with the test name.
-- A failed `ui` check where the screenshots show the page is fine (for example, a long title the check could not match): `accept ui --note "<what the screenshot shows>"`.
+- A failed `ui` check where the screenshots show the page is fine (for example, a sidebar title the check could not match): `accept ui --note "<what the screenshot shows>"`.
 
 ## Conflict rules
 
