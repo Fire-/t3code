@@ -1,0 +1,33 @@
+[
+  {
+    "workflow": "lint.yml",
+    "step": 0,
+    "content": "lint",
+    "status": "start",
+    "kind": "user",
+    "command": "make lint",
+    "time": "2026-11-25T10:00:00Z"
+  },
+  {
+    "workflow": "lint.yml",
+    "step": 0,
+    "content": "\u001b[31mbad message\u001b[0m\n",
+    "stream": "stderr",
+    "time": "2026-11-25T10:00:01Z"
+  },
+  {
+    "workflow": "lint.yml",
+    "step": 0,
+    "content": "\n",
+    "stream": "stdout",
+    "time": "2026-11-25T10:00:01Z"
+  },
+  {
+    "workflow": "lint.yml",
+    "step": 0,
+    "content": "lint",
+    "status": "end",
+    "outcome": "failed",
+    "time": "2026-11-25T10:00:02Z"
+  }
+]

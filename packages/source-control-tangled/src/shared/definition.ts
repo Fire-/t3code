@@ -59,7 +59,7 @@ export function tangledRepository(path: string): string | null {
   }
 }
 
-const repositoryWebUrl = (repository: string) =>
+export const repositoryWebUrl = (repository: string) =>
   `https://${TANGLED_PUBLIC_HOST}/${withoutOwnerMark(repository)}`;
 
 function parseChangeRequestUrl(url: URL) {

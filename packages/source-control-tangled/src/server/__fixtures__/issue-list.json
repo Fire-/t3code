@@ -1,0 +1,56 @@
+[
+  {
+    "uri": "at://did:plc:repo/org.tangled.track.ticket/7",
+    "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+    "author": { "did": "did:plc:carol", "handle": "carol.test" },
+    "state": "open",
+    "value": {
+      "$type": "org.tangled.track.ticket",
+      "title": {
+        "$type": "org.tangled.markup.markdown#inline",
+        "text": "Pushing hangs on a slow knot"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "steps:\n1. push\n2. watch it hang"
+      },
+      "state": "open",
+      "tangledLabels": [
+        { "$type": "org.tangled.label.defs#labelToken", "key": "bug" },
+        { "$type": "org.tangled.label.defs#labelToken", "key": "deleted" }
+      ],
+      "assignees": ["did:plc:bob"],
+      "createdAt": "2026-11-22T12:00:00.000Z"
+    },
+    "commentCount": 3,
+    "stateUpdatedAt": "2026-11-22T12:00:00.000Z"
+  },
+  {
+    "uri": "at://did:plc:repo/org.tangled.track.ticket/6",
+    "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+    "author": { "did": "did:plc:alice", "handle": "alice.test" },
+    "state": "completed",
+    "value": {
+      "$type": "org.tangled.track.ticket",
+      "title": { "$type": "org.tangled.markup.markdown#inline", "text": "Document the spindle" },
+      "state": "completed",
+      "createdAt": "2026-11-21T12:00:00.000Z"
+    },
+    "commentCount": 0,
+    "stateUpdatedAt": "2026-11-22T09:00:00.000Z"
+  },
+  {
+    "uri": "at://did:plc:repo/org.tangled.track.ticket/3mzissue22222",
+    "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+    "author": { "did": "did:plc:alice", "handle": "alice.test" },
+    "state": "closed",
+    "value": {
+      "$type": "org.tangled.track.ticket",
+      "title": { "$type": "org.tangled.markup.markdown#inline", "text": "It crashes" },
+      "state": "closed",
+      "createdAt": "2025-09-22T10:42:35Z"
+    },
+    "commentCount": 1,
+    "stateUpdatedAt": "2025-09-23T10:42:35Z"
+  }
+]

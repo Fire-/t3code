@@ -135,6 +135,7 @@ const PatchList = Schema.Struct({
         source: Schema.optional(
           Schema.NullOr(Schema.Struct({ repo: OptionalString, branch: OptionalString })),
         ),
+        createdAt: OptionalString,
       }),
     }),
   ),
@@ -156,7 +157,7 @@ const EnrichedResponse = Schema.Struct({
 });
 export type TangledEnrichment = NonNullable<(typeof EnrichedResponse.Type)["data"]>;
 
-export const ReactionSummary = Schema.Struct({
+const ReactionSummary = Schema.Struct({
   reactions: Schema.Array(
     Schema.Struct({
       reaction: Schema.String,
@@ -181,4 +182,6 @@ export const decodePipelineLogFrame = Schema.decodeOption(Schema.fromJsonString(
 export const decodeWriteResult = Schema.decodeEffect(Schema.fromJsonString(WriteResult));
 export const decodePatchList = Schema.decodeEffect(Schema.fromJsonString(PatchList));
 export const decodeMiniDoc = Schema.decodeEffect(Schema.fromJsonString(MiniDoc));
+export const decodeReactionSummary = Schema.decodeUnknownOption(ReactionSummary);
+export const decodeHandle = Schema.decodeUnknownOption(Schema.Struct({ handle: Schema.String }));
 export const decodeEnrichedResponse = Schema.decodeEffect(Schema.fromJsonString(EnrichedResponse));
