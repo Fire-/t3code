@@ -256,6 +256,8 @@ const EMPTY_DRAFT: DraftState = {
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
   maxDeliveryAgeMinutes: "",
+  acceptFiles: false,
+  savedAcceptFiles: false,
   replayKey: "",
   coalesceKey: "",
   coalesceWindowSeconds: "",
@@ -2318,6 +2320,23 @@ function ScheduledTaskEditorForm({
                 <p className="text-xs text-muted-foreground">
                   {gt`Each request runs the prompt. Use ${{ bodyPath: "{{body.path}}" }}, ${{ headerName: "{{headers.name}}" }}, ${{ queryName: "{{query.name}}" }}, ${{ body: "{{body}}" }} or ${{ request: "{{request}}" }} in the prompt; only what it names reaches the agent.`}
                 </p>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor="scheduled-task-accept-files">
+                      <T>Accept files</T>
+                    </Label>
+                    <p className="text-sm text-muted-foreground">
+                      {gt`Saves multipart/form-data uploads (up to 8 files, 100 MB) and attaches them to the run's message as file paths. Text parts work as ${{ bodyName: "{{body.name}}" }}.`}
+                    </p>
+                  </div>
+                  <Switch
+                    id="scheduled-task-accept-files"
+                    checked={draft.acceptFiles}
+                    onCheckedChange={(acceptFiles) =>
+                      setDraft((current) => ({ ...current, acceptFiles }))
+                    }
+                  />
+                </div>
                 <Field
                   label={gt`Skip requests older than`}
                   hint={gt`minutes, optional`}
