@@ -24,6 +24,11 @@ export const TANGLED_INSTALL_HINT =
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** A pull request view carries its whole patch. */
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+/**
+ * The server runs four such processes at once for every host together. Two reads and one write
+ * leave a slot for another host.
+ */
+export const READ_LIMIT = 2;
 const VIEWER_TTL_MS = 60_000;
 const MAX_DETAIL_LENGTH = 500;
 
@@ -54,6 +59,10 @@ export class TangledCliError extends Schema.TaggedError<TangledCliError>()("Tang
     "not-found",
     "unreachable",
     "invalid-response",
+    /** It landed, but what follows it did not. */
+    "partial-write",
+    /** It may have landed. */
+    "unconfirmed-write",
     "failed",
   ]),
   /** What the CLI suggests, which can be the only words that name the cause. */
@@ -69,17 +78,35 @@ export class TangledCliError extends Schema.TaggedError<TangledCliError>()("Tang
 
 const UNAUTHENTICATED_DETAIL =
   "Tangled CLI is not signed in. Run `tangled auth login <handle>` on the T3 Code server and retry.";
+const WRITE_TIMEOUT_DETAIL =
+  "Tangled took too long to answer, so this may already be done. Check on Tangled before trying again.";
 const RATE_LIMITED_DETAIL = "Tangled is limiting requests. Retry in a moment.";
+
+const UNSEEN_COMMIT = /appview hasn't seen/iu;
+/** The CLI names an account to choose here, which signing in again would not settle. */
+const ACCOUNT_CHOICE = /`tangled\.user` is set to|none of them is the default account/iu;
+
+/** Writes that landed in part, or may have. Each quotes its cause, whose own words mean a retry. */
+const LANDED_WRITES: ReadonlyArray<readonly [TangledCliError["reason"], RegExp]> = [
+  [
+    "partial-write",
+    /but marking it as merged failed|unattested record is still on the knot|deleting it from the knot failed too/iu,
+  ],
+  ["unconfirmed-write", /may have written the record before it failed/iu],
+];
 
 // A bare status code can be a pull request's number, so each is matched with the words around it.
 const FAILURES: ReadonlyArray<readonly [TangledCliError["reason"], RegExp]> = [
+  // The branch exists, whatever status the appview gave for its commit.
+  ["failed", UNSEEN_COMMIT],
+  ["unauthenticated", ACCOUNT_CHOICE],
   [
     "rate-limited",
     /429 too many requests|too many requests|returned 429|rate.?limit(?:ed| exceeded)/iu,
   ],
   [
     "unauthenticated",
-    /not logged in|no account|401 unauthorized|returned 401|session (?:\S+ )*(?:is |was |has )?(?:revoked|expired|invalid)|(?:Expired|Invalid)Token/iu,
+    /not logged in|no account|needs an account|needs authentication|401 unauthorized|returned 401|session (?:\S+ )*(?:is |was |has )?(?:revoked|expired|invalid|no longer valid|been deleted)|OAuth session could not be restored|(?:Expired|Invalid)Token/iu,
   ],
   ["forbidden", /403 forbidden|returned 403|only (?:the |a )?(?:author|owner|collaborator)/iu],
   [
@@ -112,18 +139,41 @@ export function classifyTangledFailure(
   // Warnings come first and can quote an account or a title.
   const report = errorIndex < 0 ? stderr : lines.slice(errorIndex).join("\n");
   const reason =
-    FAILURES.find(([, pattern]) => pattern.test(report))?.[0] ??
+    [...LANDED_WRITES, ...FAILURES].find(([, pattern]) => pattern.test(report))?.[0] ??
     (exitCode === TIMEOUT_EXIT_CODE ? "unreachable" : "failed");
-  if (reason === "unauthenticated") return { reason, detail: UNAUTHENTICATED_DETAIL };
+  if (reason === "unauthenticated" && !ACCOUNT_CHOICE.test(report))
+    return { reason, detail: UNAUTHENTICATED_DETAIL };
   if (reason === "rate-limited") return { reason, detail: RATE_LIMITED_DETAIL };
   const message = Option.getOrElse(firstNonEmptyLine(report), () => "Tangled CLI command failed.");
-  const hint = /^Hint: (.+)$/mu.exec(report)?.[1];
+  const hint = Array.from(report.matchAll(/^Hint: (.+)$/gmu), ([, text]) => text).join("\n");
   return {
     reason,
     detail: message.replace(/^Error: /u, "").slice(0, MAX_DETAIL_LENGTH),
-    ...(hint === undefined ? {} : { hint }),
+    ...(hint === "" ? {} : { hint }),
   };
 }
+
+/** A failed write's hint says what is left to do, which can be all that is safe to do. */
+function withHint(failure: ReturnType<typeof classifyTangledFailure>): typeof failure {
+  if (failure.hint === undefined) return failure;
+  const hints = failure.hint.split("\n").map((hint) => `Hint: ${hint}`);
+  return { ...failure, detail: [failure.detail, ...hints].join(". ") };
+}
+
+/** Failures of the whole connection, which no single record should hide. */
+export const isHostFailure = (error: TangledCliError): boolean =>
+  error.reason === "missing-tool" ||
+  error.reason === "unauthenticated" ||
+  error.reason === "rate-limited" ||
+  error.reason === "unreachable";
+
+/** Tangled refuses an edit that changes nothing, where the text is already what was asked for. */
+export const isUnchangedEdit = (error: TangledCliError): boolean =>
+  error.reason === "failed" && /already has these values|^\S+ did not change/iu.test(error.detail);
+
+/** The appview learns of a push a moment after it, and until then refuses to compare the branch. */
+export const isUnseenCommit = (error: TangledCliError): boolean =>
+  UNSEEN_COMMIT.test(error.hint ?? "");
 
 export interface TangledRunInput {
   readonly operation: string;
@@ -213,7 +263,7 @@ const make = Effect.gen(function* () {
         // Knots throttle an account's bursts of writes.
         concurrency: {
           key: `tangled:${mode}:${TANGLED_PUBLIC_HOST}`,
-          limit: mode === "write" ? 1 : 4,
+          limit: mode === "write" ? 1 : READ_LIMIT,
         },
         ...(input.stdin === undefined ? {} : { stdin: input.stdin }),
         ...(input.onStdoutChunk === undefined ? {} : { onStdoutChunk: input.onStdoutChunk }),
@@ -225,21 +275,23 @@ const make = Effect.gen(function* () {
           return new TangledCliError({
             operation: input.operation,
             cwd: input.cwd,
-            reason: missing ? "missing-tool" : timedOut ? "unreachable" : "failed",
-            detail: missing
-              ? TANGLED_INSTALL_HINT
-              : timedOut
-                ? "Tangled took too long to answer."
-                : "Tangled CLI could not be run.",
+            ...(missing
+              ? { reason: "missing-tool", detail: TANGLED_INSTALL_HINT }
+              : !timedOut
+                ? { reason: "failed", detail: "Tangled CLI could not be run." }
+                : mode === "write"
+                  ? { reason: "unconfirmed-write", detail: WRITE_TIMEOUT_DETAIL }
+                  : { reason: "unreachable", detail: "Tangled took too long to answer." }),
             cause,
           });
         }),
       );
     if (result.exitCode === 0 || input.allowNonZeroExit) return result;
+    const failure = classifyTangledFailure(result.stderr, result.exitCode);
     return yield* new TangledCliError({
       operation: input.operation,
       cwd: input.cwd,
-      ...classifyTangledFailure(result.stderr, result.exitCode),
+      ...(mode === "write" ? withHint(failure) : failure),
     });
   });
 

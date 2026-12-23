@@ -402,6 +402,9 @@ export const make = Effect.gen(function* () {
               ...(input.body === undefined ? [] : ["--body", "-"]),
             ],
             input.body === undefined ? {} : { stdin: input.body },
+          ).pipe(
+            Effect.asVoid,
+            Effect.catchIf(TangledCli.isUnchangedEdit, () => Effect.void),
           );
       },
       (effect) => effect.pipe(mapError("update")),

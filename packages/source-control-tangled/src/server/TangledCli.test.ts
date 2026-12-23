@@ -58,6 +58,29 @@ describe("classifyTangledFailure", () => {
     ["Error: org.tangled.repo.getRepo returned 404 Not Found\n{}", "not-found"],
     ["Error: a/b has no label `rate limits`", "not-found"],
     ["Error: Calling the appview: error sending request for url", "unreachable"],
+    [
+      "Error: At://did:plc:repo/org.tangled.track.ticket/12 was merged into main, but marking it as merged failed: 429 Too Many Requests. Mark it as merged by hand",
+      "partial-write",
+    ],
+    [
+      "Error: a/b/12 was written, but attesting it failed (401 Unauthorized) and the rollback failed too (session expired), so the unattested record is still on the knot",
+      "partial-write",
+    ],
+    [
+      "Error: the knot may have written the record before it failed, so it was not retried: 429 Too Many Requests",
+      "unconfirmed-write",
+    ],
+    [
+      "Error: Writing the record failed, so it was rolled back: 429 Too Many Requests",
+      "rate-limited",
+    ],
+    ["Error: the session for alice.test is no longer valid, log in again", "unauthenticated"],
+    [
+      "Error: the saved session has been deleted; run `tangled auth login` again",
+      "unauthenticated",
+    ],
+    ["Error: this call needs an account; log in first", "unauthenticated"],
+    ["Error: org.tangled.repo.getRepo needs authentication: no token", "unauthenticated"],
     ["Warning: bob was not found\nError: The branches have conflicts", "failed"],
   ])("reads %s as %s", (stderr, reason) => {
     assert.strictEqual(TangledCli.classifyTangledFailure(stderr, 1).reason, reason);
@@ -77,9 +100,40 @@ describe("classifyTangledFailure", () => {
       "The branches have conflicts",
     );
   });
+
+  it.each([
+    "`tangled.user` is set to bob.test but you are logged in as alice.test. Login again with bob.test",
+    "you're logged in as alice.test, bob.test, but none of them is the default account; pass --user",
+  ])("keeps the CLI's words when it asks for a choice of account: %s", (message) => {
+    const failure = TangledCli.classifyTangledFailure(`Error: ${message}`, 1);
+    assert.deepStrictEqual(failure, { reason: "unauthenticated", detail: message });
+  });
 });
 
 describe("TangledCli", () => {
+  it.effect("says what a write left undone, and shows its hint", () =>
+    Effect.gen(function* () {
+      const cli = yield* TangledCli.TangledCli;
+      const input = { operation: "merge", cwd: "/repo", args: ["pull", "merge", "12"] };
+      const merge = yield* Effect.flip(cli.run({ ...input, mode: "write" }));
+      assert.strictEqual(merge.reason, "partial-write");
+      assert.strictEqual(
+        merge.detail,
+        "It was merged into main, but marking it as merged failed: 429 Too Many Requests. Mark it as merged by hand. Hint: the code is on the target branch. Hint: run `tangled pull merge 12 --manual`",
+      );
+      const read = yield* Effect.flip(cli.run(input));
+      assert.notInclude(read.detail, "Hint:");
+    }).pipe(
+      Effect.provide(
+        layer(() =>
+          failed(
+            "Error: It was merged into main, but marking it as merged failed: 429 Too Many Requests. Mark it as merged by hand\nHint: the code is on the target branch\nHint: run `tangled pull merge 12 --manual`",
+          ),
+        ),
+      ),
+    ),
+  );
+
   it.effect("names the repository and keeps the CLI headless", () => {
     const calls: Array<SourceControlProcessInput> = [];
     return Effect.gen(function* () {
@@ -101,7 +155,7 @@ describe("TangledCli", () => {
       assert.deepStrictEqual(calls[1]?.args.slice(-5), ["issue", "label", "4", "--", "--odd"]);
       assert.deepStrictEqual(
         calls.map((call) => call.concurrency?.limit),
-        [4, 1],
+        [2, 1],
       );
     }).pipe(Effect.provide(layer(() => TestSourceControlHost.processOutput("[]"), calls)));
   });

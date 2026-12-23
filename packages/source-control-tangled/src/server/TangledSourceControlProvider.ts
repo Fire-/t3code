@@ -147,7 +147,12 @@ const mapError = (operation: string, cwd: string) =>
       operation,
       cwd,
       command: TangledCli.TANGLED_COMMAND,
-      ...(reason === undefined || reason === "failed" ? {} : { reason }),
+      ...(reason === undefined ||
+      reason === "failed" ||
+      reason === "partial-write" ||
+      reason === "unconfirmed-write"
+        ? {}
+        : { reason }),
       detail: known?.detail ?? "Tangled operation failed.",
       cause,
     });

@@ -159,7 +159,13 @@ const mapError = (operation: string, options: { readonly accessHint?: string } =
     return new PullRequestProviderError({
       provider: definition.kind,
       operation,
-      reason: reason === "unreachable" || reason === "invalid-response" ? "failed" : reason,
+      reason:
+        reason === "unreachable" ||
+        reason === "invalid-response" ||
+        reason === "partial-write" ||
+        reason === "unconfirmed-write"
+          ? "failed"
+          : reason,
       detail: known?.detail ?? "Tangled operation failed.",
       ...(known?.retryAt === undefined ? {} : { retryAt: known.retryAt }),
       ...(options.accessHint !== undefined && reason === "not-found"
@@ -211,6 +217,18 @@ export const make = Effect.gen(function* () {
     cli
       .run({ ...target(operation, input), mode: "write", args, ...options })
       .pipe(Effect.asVoid, mapError(operation));
+
+  const edit = (
+    operation: string,
+    input: ProviderRepositoryRef,
+    args: ReadonlyArray<string>,
+    options: Pick<TangledCli.TangledRunInput, "operands" | "stdin">,
+  ) =>
+    cli.run({ ...target(operation, input), mode: "write", args, ...options }).pipe(
+      Effect.asVoid,
+      Effect.catchIf(TangledCli.isUnchangedEdit, () => Effect.void),
+      mapError(operation),
+    );
 
   const readTicket = Effect.fn("TangledPullRequestProvider.readTicket")(function* (
     operation: string,
@@ -304,7 +322,7 @@ export const make = Effect.gen(function* () {
           .pipe(
             Effect.map((pipelines) => mapChecks(pipelines, input.repository)),
             Effect.catchIf(
-              (error) => /^set a spindle|spindle has not indexed/iu.test(error.hint ?? ""),
+              (error) => /^set a spindle|spindle has not indexed/imu.test(error.hint ?? ""),
               () => Effect.succeed<ReadonlyArray<ProviderCheck>>([]),
             ),
             // A spindle is a server of its own, and its outage should not hide the pull request.
@@ -731,7 +749,7 @@ export const make = Effect.gen(function* () {
       (effect) => effect.pipe(mapError("rerunChecks")),
     ),
     updateChangeRequest: (input) =>
-      write(
+      edit(
         "updateChangeRequest",
         input,
         [
@@ -748,7 +766,7 @@ export const make = Effect.gen(function* () {
         stdin: input.body,
       }),
     updateComment: (input) =>
-      write("updateComment", input, ["comment", "edit", "--body", "-"], {
+      edit("updateComment", input, ["comment", "edit", "--body", "-"], {
         operands: [input.commentId],
         stdin: input.body,
       }),

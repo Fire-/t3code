@@ -1,3 +1,4 @@
+import { VcsProcessTimeoutError } from "@t3tools/contracts";
 import type {
   SourceControlProcessInput,
   SourceControlProcessOutput,
@@ -21,7 +22,9 @@ export interface FakeCall {
 }
 
 type Output = SourceControlProcessOutput;
-type Answer = (input: SourceControlProcessInput) => Output;
+type Answer = (
+  input: SourceControlProcessInput,
+) => Output | Effect.Effect<never, VcsProcessTimeoutError>;
 
 export const answer =
   (value: unknown): Answer =>
@@ -35,6 +38,9 @@ export const failed =
       stderr,
       exitCode: ChildProcessSpawner.ExitCode(exitCode),
     });
+
+export const timedOut: Answer = ({ operation, command, cwd, timeoutMs = 0 }) =>
+  Effect.fail(new VcsProcessTimeoutError({ operation, command, cwd, timeoutMs }));
 
 /** The latest patch as `listPatches` answers it. */
 export const patches = (
@@ -79,7 +85,8 @@ export function fakeTangled(
           if (input.command !== TangledCli.TANGLED_COMMAND || start === undefined)
             return Effect.die(`Unexpected ${input.command} ${line}`);
           calls.push({ line, repository, stdin: input.stdin });
-          return Effect.succeed(answers[start]!(input));
+          const output = answers[start]!(input);
+          return Effect.isEffect(output) ? output : Effect.succeed(output);
         }),
     },
   });

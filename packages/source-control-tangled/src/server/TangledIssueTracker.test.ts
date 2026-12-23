@@ -270,6 +270,15 @@ describe("writing", () => {
     ),
   );
 
+  it.effect("takes an edit that changes nothing as done", () =>
+    using(
+      {
+        "issue edit": failed(`Error: ${TICKET} already has these values, so the edit was not made`),
+      },
+      (tracker) => tracker.update!({ ...issue, labels: ["Bug"], title: "Same" }),
+    ),
+  );
+
   it.effect("closes and reopens, and refuses the state the CLI cannot write", () =>
     using({}, (tracker, calls) =>
       Effect.gen(function* () {
