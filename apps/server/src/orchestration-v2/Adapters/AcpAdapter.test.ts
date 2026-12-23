@@ -4977,6 +4977,15 @@ describe("AcpAdapter", () => {
       const recordingPath = host.resolveAttachmentPath(recording);
       if (recordingPath === null) return assert.fail("expected a recording path");
       yield* fs.writeFile(recordingPath, bytes);
+      const webhookClip = {
+        ...recording,
+        id: "webhook-clip",
+        name: "report.wav",
+        pathOnly: true,
+      } as const;
+      const webhookClipPath = host.resolveAttachmentPath(webhookClip);
+      if (webhookClipPath === null) return assert.fail("expected a webhook clip path");
+      yield* fs.writeFile(webhookClipPath, bytes);
       const mislabeled = { ...recording, id: "mislabeled", name: "other.wav" };
       const mislabeledPath = host.resolveAttachmentPath(mislabeled);
       if (mislabeledPath === null) return assert.fail("expected a mislabeled file path");
@@ -4993,7 +5002,7 @@ describe("AcpAdapter", () => {
       yield* fs.writeFile(emptyPath, padding);
       assert.equal(
         (yield* acp.thread.turn("What is in this screenshot?", {
-          attachments: [screenshot, mislabeled, empty, recording],
+          attachments: [screenshot, mislabeled, empty, webhookClip, recording],
         })).terminal.status,
         "completed",
       );
@@ -5015,6 +5024,7 @@ describe("AcpAdapter", () => {
       assert.include(text, `[Attached image "screenshot.png" is saved at: ${screenshotPath}]`);
       assert.include(text, `[Attached file "voice.wav" is saved at: ${recordingPath}]`);
       assert.include(text, `[Attached file "empty.wav" is saved at: ${emptyPath}]`);
+      assert.include(text, `[Attached file "report.wav" is saved at: ${webhookClipPath}]`);
     }).pipe(Effect.provide(layerTest)),
   );
 

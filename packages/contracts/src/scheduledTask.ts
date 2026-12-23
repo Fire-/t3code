@@ -190,6 +190,7 @@ const ScheduledTaskWebhookSchedule = Schema.Struct({
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
   dedupe: Schema.optional(ScheduledTaskWebhookDedupe),
   filters: Schema.optional(ScheduledTaskWebhookFilters),
+  acceptFiles: Schema.optional(Schema.Boolean),
 }).annotate({
   description: "Run on each webhook request.",
 });
@@ -214,6 +215,10 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
   maxDeliveryAgeMinutes: Schema.optional(Schema.NullOr(WebhookMaxDeliveryAgeMinutes)),
   dedupe: Schema.optional(ScheduledTaskWebhookDedupe),
   filters: Schema.optional(ScheduledTaskUpsertWebhookFilters),
+  acceptFiles: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Accept multipart/form-data files (max 8, 100 MB direct). Files attach to the run's message as paths; text parts are {{body.name}}. Omitted: keep stored.",
+  }),
 }).annotate({
   description:
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
