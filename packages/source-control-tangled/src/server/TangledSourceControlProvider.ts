@@ -460,14 +460,17 @@ export const make = Effect.gen(function* () {
             `The fork #${change.number} comes from could not be read.`,
           );
         const remoteUrl = input.context?.remoteUrl;
+        const remoteRepository =
+          input.context &&
+          (yield* tickets
+            .resolveRepository(operation, { cwd, context: input.context })
+            .pipe(Effect.orElseSucceed(() => null)));
         const urls = cloneUrls(source);
         const branch = change.headRefName;
         const localBranch = change.isCrossRepository ? `pr-${change.number}/${branch}` : branch;
         yield* Effect.gen(function* () {
           const remoteName =
-            input.context &&
-            TangledTickets.repositoryFromRemote(input.context.remoteUrl)?.toLowerCase() ===
-              source.toLowerCase()
+            input.context && remoteRepository?.toLowerCase() === source.toLowerCase()
               ? input.context.remoteName
               : yield* git.ensureRemote({
                   cwd,

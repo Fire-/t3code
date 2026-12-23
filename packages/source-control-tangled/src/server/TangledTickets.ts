@@ -13,7 +13,7 @@ import {
 } from "@t3tools/source-control-core/server/SourceControlProvider";
 import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
 
-import { definition, tangledRepository } from "../shared/definition.ts";
+import { definition, repositoryDid, tangledRepository } from "../shared/definition.ts";
 import * as TangledCli from "./TangledCli.ts";
 import {
   enrichedHandles,
@@ -40,11 +40,11 @@ import {
 } from "./tangledSchemas.ts";
 
 const HEAD_CAPACITY = 2_000;
-const FORK_CAPACITY = 200;
+const NAME_CAPACITY = 200;
 const HEAD_TTL = Duration.minutes(5);
 /** Nothing resubmits or reopens a merged pull request. */
 const MERGED_HEAD_TTL = Duration.days(1);
-const FORK_TTL = Duration.minutes(10);
+const NAME_TTL = Duration.minutes(10);
 const ACCOUNT_CAPACITY = 2_000;
 const ACCOUNT_TTL = Duration.hours(1);
 const ACCOUNT_READS = 4;
@@ -75,7 +75,7 @@ export interface TangledEnriched {
 export interface TangledRepositoryInput {
   readonly cwd: string;
   readonly context?: SourceControlProviderContext;
-  /** `owner/name` or a repository URL. */
+  /** `owner/name`, a repository URL, or a repository's own DID. */
   readonly repository?: string;
 }
 
@@ -169,17 +169,18 @@ const make = Effect.gen(function* () {
       requireServicesAt: "lookup",
     },
   );
-  const forks = yield* Cache.makeWith(
+  /** `owner/name` by the repository's DID. */
+  const repositoryNames = yield* Cache.makeWith(
     (did: string) =>
       cli
         .json(
-          { operation: "readFork", cwd, repository: did, args: ["repo", "view"] },
+          { operation: "readRepositoryName", cwd, repository: did, args: ["repo", "view"] },
           decodeRepoView,
         )
         .pipe(Effect.map(repositoryName)),
     {
-      capacity: FORK_CAPACITY,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? FORK_TTL : Duration.zero),
+      capacity: NAME_CAPACITY,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? NAME_TTL : Duration.zero),
       requireServicesAt: "lookup",
     },
   );
@@ -192,7 +193,9 @@ const make = Effect.gen(function* () {
     return {
       patch,
       forkRepository:
-        fork === null ? null : yield* Cache.get(forks, fork).pipe(Effect.orElseSucceed(() => null)),
+        fork === null
+          ? null
+          : yield* Cache.get(repositoryNames, fork).pipe(Effect.orElseSucceed(() => null)),
     };
   });
 
@@ -366,12 +369,14 @@ const make = Effect.gen(function* () {
     setReaction,
     resolveRepository: Effect.fn("TangledTickets.resolveRepository")(function* (operation, input) {
       const named = input.repository?.trim();
-      const url = named ? null : (input.context?.remoteUrl ?? (yield* checkoutRemote(input.cwd)));
-      const repository = named
-        ? (repositoryFromRemote(named) ?? tangledRepository(named))
-        : url
-          ? repositoryFromRemote(url)
-          : null;
+      const url = named || (input.context?.remoteUrl ?? (yield* checkoutRemote(input.cwd)));
+      const did = url ? repositoryDid(url) : null;
+      const repository =
+        did !== null
+          ? yield* Cache.get(repositoryNames, did)
+          : url
+            ? (repositoryFromRemote(url) ?? (named ? tangledRepository(named) : null))
+            : null;
       if (repository !== null) return repository;
       return yield* new TangledCli.TangledCliError({
         operation,

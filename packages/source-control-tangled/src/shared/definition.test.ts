@@ -1,7 +1,7 @@
 import { recognizeRemoteWith } from "@t3tools/source-control-core/shared/definition";
 import { describe, expect, it } from "vite-plus/test";
 
-import { definition, parsePullRequestUrl, tangledRepository } from "./definition.ts";
+import { definition, parsePullRequestUrl, repositoryDid, tangledRepository } from "./definition.ts";
 
 const SHA1 = "cebaf84a4fe3776f27359ef1d978f0650d6b0e51";
 const SHA256 = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
@@ -18,6 +18,21 @@ describe("Tangled definition", () => {
     ["git@github.com:owner/repo.git", false],
   ])("recognizes the remote %s: %s", (remote, tangled) => {
     expect(recognizeRemoteWith(definition, remote)?.kind ?? null).toBe(tangled ? "tangled" : null);
+  });
+
+  it("reads a repository's own DID from a remote on any knot", () => {
+    for (const remote of [
+      "git@tangled.org:did:plc:abc123",
+      "https://tangled.org/did:plc:abc123",
+      "https://knot.example.com/did:plc:abc123.git",
+      "ssh://git@knot.example.com:2222/did:plc:abc123",
+    ]) {
+      expect(repositoryDid(remote), remote).toBe("did:plc:abc123");
+      expect(recognizeRemoteWith(definition, remote)?.kind, remote).toBe("tangled");
+    }
+    expect(repositoryDid("did:plc:abc123")).toBe("did:plc:abc123");
+    for (const remote of ["git@tangled.org:did:plc:abc123/repo", "https://example.com/owner/repo"])
+      expect(repositoryDid(remote), remote).toBeNull();
   });
 
   it("keys every spelling of a repository alike", () => {

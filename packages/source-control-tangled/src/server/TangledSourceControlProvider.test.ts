@@ -290,6 +290,7 @@ describe("checkoutChangeRequest", () => {
     options: {
       readonly force?: boolean;
       readonly branches?: ReadonlyArray<string>;
+      readonly remoteUrl?: string;
     } = {},
   ) => {
     const git: Array<string> = [];
@@ -326,6 +327,7 @@ describe("checkoutChangeRequest", () => {
     return withProvider(fake, (provider) =>
       provider.checkoutChangeRequest({
         ...at,
+        context: { ...context, remoteUrl: options.remoteUrl ?? context.remoteUrl },
         reference: "12",
         ...(options.force === undefined ? {} : { force: options.force }),
       }),
@@ -347,6 +349,18 @@ describe("checkoutChangeRequest", () => {
           "upstream retry origin/retry",
           "switch retry",
         ],
+      );
+    }),
+  );
+
+  it.effect("uses the checkout's own remote when it names the repository by DID", () =>
+    Effect.gen(function* () {
+      assert.deepStrictEqual(
+        yield* checkout(
+          { "util api": patches("retry"), "repo view": answer(repoView) },
+          { remoteUrl: "git@tangled.org:did:plc:repo" },
+        ),
+        ["fetch origin retry:retry", "upstream retry origin/retry", "switch retry"],
       );
     }),
   );

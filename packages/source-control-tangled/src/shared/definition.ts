@@ -59,6 +59,18 @@ export function tangledRepository(path: string): string | null {
   }
 }
 
+/**
+ * The DID a remote names a repository by, as `git@tangled.org:did:plc:abc` does. The appview finds
+ * it from there, whichever knot serves it.
+ */
+export function repositoryDid(value: string): string | null {
+  return (
+    /^(?:(?:https?|ssh|git):\/\/[^/]+\/|[^/:\s]+:)?\/?(did:(?:plc|web):[a-z0-9._:%-]+?)(?:\.git)?\/?$/iu.exec(
+      value.trim(),
+    )?.[1] ?? null
+  );
+}
+
 export const repositoryWebUrl = (repository: string) =>
   `https://${TANGLED_PUBLIC_HOST}/${withoutOwnerMark(repository)}`;
 
@@ -174,8 +186,8 @@ export const definition = defineSourceControl({
   checkoutChangeRequestHost: () => null,
   repositoryKeyFromRemote,
   canonicalRepositoryKey,
-  recognizeRemote: ({ hostname }) =>
-    TANGLED_GIT_HOST.test(hostname)
+  recognizeRemote: ({ hostname, remoteUrl }) =>
+    TANGLED_GIT_HOST.test(hostname) || repositoryDid(remoteUrl) !== null
       ? { kind: KIND, name: "Tangled", baseUrl: `https://${TANGLED_PUBLIC_HOST}` }
       : null,
   changeRequestHost,
