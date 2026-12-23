@@ -68,7 +68,7 @@ const answers = {
     },
   }),
   [`${ENRICH} --method post --field xrpc=org.tangled.feed.listComments`]: answer({
-    output: { items: [] },
+    output: { items: [{ uri: COMMENT }] },
     data: { [COMMENT]: rocket },
   }),
   "issue create": answer({ uri: "at://did:plc:repo/org.tangled.track.ticket/13" }),

@@ -5,6 +5,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import {
@@ -18,6 +19,7 @@ import * as TangledCli from "./TangledCli.ts";
 import {
   enrichedHandles,
   INVALID_HANDLE,
+  mapReactions,
   MINI_DOC_TYPE,
   parseRecordUri,
   patchFork,
@@ -38,6 +40,8 @@ import {
   type TangledPatch,
   type TangledTicket,
 } from "./tangledSchemas.ts";
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const HEAD_CAPACITY = 2_000;
 const NAME_CAPACITY = 200;
@@ -70,6 +74,8 @@ export interface TangledReactionInput {
 export interface TangledEnriched {
   readonly data: TangledEnrichment;
   readonly handles: TangledHandles;
+  /** The URIs of the comments read, with or without reactions. */
+  readonly comments: ReadonlyArray<string>;
 }
 export interface TangledRepositoryInput {
   readonly cwd: string;
@@ -222,8 +228,8 @@ const make = Effect.gen(function* () {
           method: "post",
           fields: {
             xrpc,
-            params: JSON.stringify(params),
-            enrich: JSON.stringify(sources),
+            params: encodeJson(params),
+            enrich: encodeJson(sources),
             ...(viewerDid === null ? {} : { viewer: viewerDid }),
           },
         },
@@ -277,6 +283,7 @@ const make = Effect.gen(function* () {
     return {
       data: Object.assign({}, ...data) as TangledEnrichment,
       handles: new Map(data.flatMap((page) => [...enrichedHandles(page)])),
+      comments: responses.flatMap(({ output }) => output?.items?.map(({ uri }) => uri) ?? []),
     };
   });
 
@@ -328,30 +335,49 @@ const make = Effect.gen(function* () {
       ],
       { concurrency: 2 },
     );
-    const { data } = yield* enrich(input.operation, ticket.uri, viewer.did);
+    const { data, comments } = yield* enrich(input.operation, ticket.uri, viewer.did);
     const subject =
       subjectId === undefined
         ? ticket.uri
-        : Object.keys(data).find((uri) => parseRecordUri(uri)?.rkey === subjectId);
-    const record = subject === undefined ? null : viewerReactionUri(data, subject, content);
-    // Without a record the reaction is already gone.
-    if (record !== null) yield* write(["reaction", "delete", record]);
+        : comments.find((uri) => parseRecordUri(uri)?.rkey === subjectId);
+    if (subject === undefined)
+      return yield* new TangledCli.TangledCliError({
+        operation: input.operation,
+        cwd: input.cwd,
+        reason: "not-found",
+        detail: "Tangled did not list this comment, so its reaction was not removed.",
+      });
+    const record = viewerReactionUri(data, subject, content);
+    if (record !== null) return yield* write(["reaction", "delete", record]);
+    const remains = mapReactions(data, subject, new Map(), viewer.did).some(
+      (reaction) => reaction.content === content && reaction.viewerHasReacted,
+    );
+    if (remains)
+      return yield* new TangledCli.TangledCliError({
+        operation: input.operation,
+        cwd: input.cwd,
+        reason: "failed",
+        detail: "Tangled did not say which reaction is yours, so it was not removed.",
+      });
   });
 
   return TangledTickets.of({
     enrich,
     enrichOrNothing: Effect.fn("TangledTickets.enrichOrNothing")(
       function* (operation, ticketUri, viewer) {
-        const { data, handles } = yield* enrich(operation, ticketUri, viewer?.did ?? null).pipe(
+        const read = yield* enrich(operation, ticketUri, viewer?.did ?? null).pipe(
           Effect.tapError((error) =>
             Effect.logWarning("could not read Tangled handles and reactions", { error }),
           ),
-          Effect.orElseSucceed((): TangledEnriched => ({ data: {}, handles: new Map() })),
+          Effect.orElseSucceed((): TangledEnriched => ({
+            data: {},
+            handles: new Map(),
+            comments: [],
+          })),
         );
-        return {
-          data,
-          handles: viewer === null ? handles : new Map([...handles, [viewer.did, viewer.handle]]),
-        };
+        return viewer === null
+          ? read
+          : { ...read, handles: new Map([...read.handles, [viewer.did, viewer.handle]]) };
       },
     ),
     account: Effect.fn("TangledTickets.account")((identifier) => Cache.get(accounts, identifier)),

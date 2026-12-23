@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { PullRequestAction } from "@t3tools/contracts";
 import type { PullRequestProviderApi } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Effect from "effect/Effect";
+import * as Logger from "effect/Logger";
 import * as TestClock from "effect/testing/TestClock";
 
 import { answer, failed, fakeTangled, patches, patchesOf } from "./__fixtures__/fakeTangled.ts";
@@ -63,7 +64,7 @@ const answers = {
     data: { [TICKET]: rocket, "did:plc:bob": handle("bob.test") },
   }),
   [`${ENRICH} --method post --field xrpc=org.tangled.feed.listComments`]: answer({
-    output: { items: [] },
+    output: { items: [{ uri: PINNED }] },
     data: { [PINNED]: rocket, "did:plc:carol": handle("carol.test") },
   }),
 };
@@ -241,6 +242,29 @@ describe("one pull request", () => {
       }),
     ),
   );
+
+  it.effect("opens a pull request whose diff is missing, and logs that its size is unknown", () => {
+    const { diff: _diff, ...withoutDiff } = pullView;
+    const logs: Array<unknown> = [];
+    return using({ "pull view 12": answer(withoutDiff) }, (provider) =>
+      Effect.gen(function* () {
+        const detail = yield* provider.getChangeRequest(pull);
+        assert.strictEqual(detail.body, "Fixes #7.");
+        assert.deepStrictEqual(logs, [
+          [
+            "Tangled returned no diff, so its size is shown as zero",
+            { repository: "alice.test/core", number: 12 },
+          ],
+        ]);
+      }),
+    ).pipe(
+      Effect.provide(
+        Logger.layer([Logger.make(({ message }) => logs.push(message))], {
+          mergeWithExisting: false,
+        }),
+      ),
+    );
+  });
 
   it.effect("offers workflow approval only while one is blocked", () =>
     using({ "pipeline list": answer([pipelineList[1]]) }, (provider) =>
@@ -465,6 +489,58 @@ describe("writing", () => {
         ]);
       }),
     ),
+  );
+
+  it.effect("takes an edit that changes nothing as done, and no other failure", () =>
+    using(
+      {
+        "pull edit": failed(`Error: ${TICKET} already has these values, so the edit was not made`),
+        "comment edit": failed("Error: 3mzpinned2222 did not change"),
+        "comment create": failed("Error: 3mzpinned2222 did not change"),
+      },
+      (provider) =>
+        Effect.gen(function* () {
+          yield* provider.updateChangeRequest!({ ...pull, title: "Same" });
+          yield* provider.updateComment!({
+            ...pull,
+            commentId: "3mzpinned2222",
+            kind: "issue-comment",
+            body: "same",
+          });
+          yield* Effect.flip(provider.comment({ ...pull, body: "same" }));
+        }),
+    ),
+  );
+
+  it.effect("does not say a reaction is gone when it may still be there", () =>
+    Effect.gen(function* () {
+      const remove = (overrides: Answers, input: object) =>
+        using({ ...writes, ...overrides }, (provider) =>
+          Effect.flip(
+            provider.setReaction({ ...pull, content: "rocket", reacted: false, ...input }),
+          ),
+        );
+      const missing = yield* remove({}, { subjectId: "3mzelsewhere2" });
+      assert.strictEqual(missing.reason, "not-found");
+      const unnamed = yield* remove(
+        {
+          [`${ENRICH} --method post --field xrpc=org.tangled.track.getTicketView`]: answer({
+            output: {},
+            data: {
+              [TICKET]: {
+                [REACTIONS_SOURCE]: {
+                  [REACTIONS_TYPE]: {
+                    reactions: [{ reaction: "🚀", count: 1, reactors: ["did:plc:alice"] }],
+                  },
+                },
+              },
+            },
+          }),
+        },
+        {},
+      );
+      assert.include(unnamed.detail, "did not say which reaction is yours");
+    }),
   );
 
   it.effect("refuses what Tangled has no way to do", () =>

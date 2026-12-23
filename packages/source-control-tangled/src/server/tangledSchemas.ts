@@ -140,7 +140,14 @@ const MiniDoc = Schema.Struct({ did: Schema.String, handle: Schema.String });
 
 /** What the appview knows about each reference in a response, by the source and type it came from. */
 const EnrichedResponse = Schema.Struct({
-  output: Schema.optional(Schema.NullOr(Schema.Struct({ cursor: OptionalString }))),
+  output: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        cursor: OptionalString,
+        items: Schema.optional(Schema.NullOr(Schema.Array(RecordRef))),
+      }),
+    ),
+  ),
   data: Schema.optional(
     Schema.NullOr(
       Schema.Record(

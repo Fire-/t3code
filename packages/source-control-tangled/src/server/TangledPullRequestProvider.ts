@@ -553,6 +553,12 @@ export const make = Effect.gen(function* () {
         const pull = yield* pullOf(operation, input, ticket, { labels }, head);
         const headSha = head.patch?.head.oid;
         const checks = yield* readChecks(operation, input, headSha);
+        // A detail cannot leave its size out, and failing here would hide the whole conversation.
+        if (!ticket.diff)
+          yield* Effect.logWarning("Tangled returned no diff, so its size is shown as zero", {
+            repository: input.repository,
+            number: input.number,
+          });
         return {
           ...pull,
           ...patchStats(ticket.diff?.text ?? ""),
