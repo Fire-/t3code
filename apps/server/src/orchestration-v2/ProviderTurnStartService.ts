@@ -5,8 +5,10 @@ import {
 } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import {
+  expandCitationsForProvider,
+  projectComposerContextForProvider,
+} from "@t3tools/shared/composerContextReferences";
 import {
   CommandId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -1262,8 +1264,7 @@ export const layer: Layer.Layer<
         },
       );
       if (
-        expandAssistantCitationsForProvider(providerMessage.text).length >
-        PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+        expandCitationsForProvider(providerMessage.text).length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
         yield* writeBeforeStart({
           run,

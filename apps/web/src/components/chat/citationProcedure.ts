@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
+import type { AssistantCitation } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
@@ -23,7 +24,8 @@ export type CitationPhase =
   | { readonly _tag: "failed" };
 
 export interface CitedThreadSnapshot {
-  readonly message: "assistant" | "other" | null;
+  /** Who wrote the cited message, when the loaded history has it. */
+  readonly message: "assistant" | "user" | null;
   readonly hasMoreHistory: boolean;
   /** Loaded deferred turn folds; a page that opens one made progress toward the response. */
   readonly deferredTurnFolds: number;
@@ -65,6 +67,7 @@ const UNAVAILABLE = {
  */
 export async function loadCitedHistory(input: {
   readonly signal: AbortSignal;
+  readonly author?: AssistantCitation["author"];
   readonly readThread: () => Promise<CitedThreadSnapshot | null>;
   readonly loadThrough: () => Promise<HistoryPageResult>;
 }): Promise<CitedHistoryOutcome> {
@@ -74,11 +77,14 @@ export async function loadCitedHistory(input: {
     const thread = await input.readThread();
     if (thread === null || input.signal.aborted) return { _tag: "aborted" };
     if (thread.loadFailed) return COULD_NOT_LOAD;
-    if (thread.message === "assistant") return { _tag: "found" };
-    if (thread.message === "other") {
+    if (thread.message === (input.author ?? "assistant")) return { _tag: "found" };
+    if (thread.message !== null) {
       return {
         _tag: "failed",
-        title: msg("The citation does not refer to an assistant response"),
+        title:
+          input.author === "user"
+            ? msg("The citation does not refer to one of your messages")
+            : msg("The citation does not refer to an assistant response"),
         description: msg("The selected text is still saved in your citation."),
       };
     }
@@ -101,6 +107,7 @@ export async function loadCitedHistory(input: {
 export function resolveCitationPhase(input: {
   readonly history: CitedHistory;
   readonly messageId: string;
+  readonly author?: AssistantCitation["author"];
   readonly entries: ReadonlyArray<TimelineEntry>;
   readonly rows: ReadonlyArray<MessagesTimelineRow>;
 }): CitationPhase {
@@ -113,7 +120,10 @@ export function resolveCitationPhase(input: {
   );
   // The history store can hold the message a render before the entries do.
   if (!source) return { _tag: "loading" };
-  if (source.kind === "message" && source.message.role !== "assistant") return { _tag: "failed" };
+  const role = input.author ?? "assistant";
+  if (source.kind === "message" ? source.message.role !== role : role !== "assistant") {
+    return { _tag: "failed" };
+  }
   const row = input.rows.find(
     (candidate) =>
       (candidate.kind === "message" && candidate.message.id === input.messageId) ||
@@ -163,7 +173,7 @@ export function citedThreadSnapshot(input: {
     (row) => row.item.deferredWork?.deferredTurn === true,
   ).length;
   return {
-    message: item === undefined ? null : item.type === "user_message" ? "other" : "assistant",
+    message: item === undefined ? null : item.type === "user_message" ? "user" : "assistant",
     // A message the thread lacks can also sit in a gap a jump left or inside a deferred turn fold.
     hasMoreHistory:
       input.history.hasMoreHistory ||
@@ -178,6 +188,7 @@ interface CitedHistoryKey {
   readonly environmentId: AssistantCitationRequest["citation"]["environmentId"];
   readonly threadId: AssistantCitationRequest["citation"]["threadId"];
   readonly messageId: AssistantCitationRequest["citation"]["messageId"];
+  readonly author: AssistantCitationRequest["citation"]["author"];
 }
 
 function waitForSettledThread(
@@ -212,7 +223,7 @@ function waitForSettledThread(
  * Plain-object keys compare structurally, so one activation is one procedure.
  */
 const citedHistoryAtom = Atom.family(
-  ({ key, environmentId, threadId, messageId }: CitedHistoryKey) => {
+  ({ key, environmentId, threadId, messageId, author }: CitedHistoryKey) => {
     const ref = { environmentId, threadId };
     const threadAtom = environmentThreadDetails.quietThreadAtom(ref);
     const historyAtom = environmentThreadDetails.historyAtom(ref);
@@ -232,6 +243,7 @@ const citedHistoryAtom = Atom.family(
       get.addFinalizer(() => controller.abort());
       void loadCitedHistory({
         signal: controller.signal,
+        author,
         readThread: () => waitForSettledThread(get.registry, settledThreadAtom, controller.signal),
         loadThrough: async () => {
           const result = await runAtomCommand(
@@ -273,6 +285,7 @@ export function useCitedHistory(request: AssistantCitationRequest | null): Cited
           environmentId: request.citation.environmentId,
           threadId: request.citation.threadId,
           messageId: request.citation.messageId,
+          author: request.citation.author,
         }),
   );
 }
