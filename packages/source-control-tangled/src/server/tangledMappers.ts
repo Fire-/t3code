@@ -32,6 +32,7 @@ import {
   type TangledMarkup,
   type TangledPatch,
   type TangledPipeline,
+  type TangledRepo,
   type TangledTicket,
 } from "./tangledSchemas.ts";
 
@@ -107,6 +108,13 @@ export function mapActor(account: TangledAccount, handles: TangledHandles): Pull
   const known = typeof account === "string" ? null : account;
   const handle = known?.handle && known.handle !== INVALID_HANDLE ? known.handle : handles.get(did);
   return { login: handle ?? did, name: null, avatarUrl: known?.avatar || null };
+}
+
+/** `owner/name`, by the owner's handle when the appview confirmed one. */
+export function repositoryName(repo: TangledRepo): string | null {
+  const owner =
+    repo.ownerHandle && repo.ownerHandle !== INVALID_HANDLE ? repo.ownerHandle : repo.owner;
+  return owner ? `${owner}/${repo.name}` : null;
 }
 
 /** A label definition as a picker shows it. Tangled stores a hex color with or without its `#`. */
