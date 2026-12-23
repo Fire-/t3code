@@ -44,6 +44,7 @@ import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1Threa
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
+import * as StartupWakes from "./orchestration-v2/StartupWakes.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -673,6 +674,20 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
     });
     yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
+    // Read before activation, while no agent runs, so a wake armed under this server waits for the
+    // next start.
+    const startupWakes = yield* StartupWakes.list(serverConfig.stateDir).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not read startup wakes", { cause }).pipe(Effect.as([])),
+      ),
+    );
+    yield* forkParked(
+      StartupWakes.deliverAll({
+        stateDir: serverConfig.stateDir,
+        startedAt: yield* DateTime.now,
+        wakes: startupWakes,
+      }),
+    );
     // Runs after activation: the status check fetches every enabled project's
     // remote, and awaiting it here held command readiness for that long.
     const projectStore = yield* ProjectStore.ProjectStoreV2;

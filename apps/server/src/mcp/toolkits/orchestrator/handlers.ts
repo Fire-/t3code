@@ -1,7 +1,10 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure, type ThreadId } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
+import * as ServerConfig from "../../../config.ts";
+import * as StartupWakes from "../../../orchestration-v2/StartupWakes.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -25,6 +28,17 @@ const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
   never_listed: "task_not_found_never_listed",
 } as const;
+
+const updateStartupWake = Effect.fn("OrchestratorToolkit.updateStartupWake")(function* (
+  threadId: ThreadId,
+  action: "arm" | "status" | "cancel",
+  note: string | undefined,
+) {
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  if (action === "arm") return yield* StartupWakes.arm(stateDir, threadId, note);
+  if (action === "cancel") return yield* StartupWakes.cancel(stateDir, threadId);
+  return yield* StartupWakes.status(stateDir, threadId);
+});
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -106,6 +120,46 @@ const handlers = {
                 });
           }),
         );
+    }),
+  ),
+  t3_wake_on_startup: McpToolAccess.actsAsCaller(
+    Effect.fn("OrchestratorToolkit.wakeOnStartup")(function* ({ action, note }) {
+      if (note !== undefined && action !== "arm") {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "`note` only goes with `arm`.",
+        });
+      }
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = yield* McpInvocationContext.requireThreadScope(
+        scope,
+        "t3_wake_on_startup",
+      );
+      const wake = yield* updateStartupWake(thread.threadId, action, note).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("A startup wake request failed", {
+            threadId: thread.threadId,
+            action,
+            cause,
+          }),
+        ),
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "orchestration_error",
+              message:
+                action === "status"
+                  ? "The startup wake could not be read."
+                  : "The startup wake could not be saved. Nothing changed.",
+            }),
+        ),
+      );
+      if (wake === undefined) return { state: "none" as const };
+      return {
+        state: wake.attempt === 0 ? ("armed" as const) : ("sent" as const),
+        armedAt: DateTime.formatIso(wake.armedAt),
+        ...(wake.note === undefined ? {} : { note: wake.note }),
+      };
     }),
   ),
   schedule_task: McpToolAccess.either(
