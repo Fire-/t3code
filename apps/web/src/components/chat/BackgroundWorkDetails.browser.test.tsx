@@ -45,6 +45,7 @@ it("offers to open a subagent running in a linked environment", async () => {
   await using screen = await render(
     <ThreadNow
       attention={null}
+      tasks={null}
       goal={null}
       work={
         backgroundWorkNowItems({
@@ -112,6 +113,7 @@ it("offers Details for a task the line already shows only when the line is cut o
     <div style={{ width }}>
       <ThreadNow
         attention={null}
+        tasks={null}
         goal={null}
         work={
           backgroundWorkNowItems({
@@ -185,6 +187,7 @@ it("keeps the ticking timer out of the alert that says a task waits on you", asy
   await using _screen = await render(
     <ThreadNow
       work={null}
+      tasks={null}
       goal={null}
       attention={
         backgroundWorkNowItems({
