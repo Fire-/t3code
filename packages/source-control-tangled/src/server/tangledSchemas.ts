@@ -180,7 +180,6 @@ export const decodeLabelList = Schema.decodeEffect(Schema.fromJsonString(Schema.
 export const decodePipelineList = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Array(Pipeline)),
 );
-export const decodePipelineView = Schema.decodeEffect(Schema.fromJsonString(Pipeline));
 export const decodePipelineLogFrame = Schema.decodeOption(Schema.fromJsonString(PipelineLogFrame));
 export const decodeWriteResult = Schema.decodeEffect(Schema.fromJsonString(WriteResult));
 export const decodePatchList = Schema.decodeEffect(Schema.fromJsonString(PatchList));

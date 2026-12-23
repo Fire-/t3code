@@ -74,7 +74,7 @@ export const COMPLETED: IssueState = {
 /** The states the CLI can write. It reads `completed`, but closing an issue always writes `closed`. */
 export const SETTABLE_ISSUE_STATES: ReadonlyArray<IssueState> = [OPEN, CLOSED];
 
-export function mapIssueState(state: string): IssueState {
+function mapIssueState(state: string): IssueState {
   return state === "completed" ? COMPLETED : state === "closed" ? CLOSED : OPEN;
 }
 
@@ -220,7 +220,7 @@ export function mapIssue(
 }
 
 /** A knot-hosted comment's URI names the repository, so its writer is `editor` there. */
-export function commentAuthorDid(comment: TangledComment): string | null {
+function commentAuthorDid(comment: TangledComment): string | null {
   return comment.editor || (parseRecordUri(comment.uri)?.did ?? null);
 }
 
