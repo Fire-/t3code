@@ -27,19 +27,31 @@ workflow depends on.
 ## Creating a New Overlay
 
 ```bash
-# 1. Create branch from origin/main
-git checkout -b overlay/my-feature origin/main
+# 1. Start from the upstream commit local was built on
+git switch -c build/my-feature "$(git merge-base local origin/main)"
 
 # 2. Make changes, commit with conventional commits
 git add <specific-files-only>
 git commit -m "fix(scope): description"
 
-# 3. Overlay onto origin/main (creates single merge commit on clean base)
-bash ~/code/git-overlay/git-overlay origin/main overlay/my-feature
+# 3. Check it, and include the result when you report
+node scripts/check-changed.ts
 
-# 4. Rebuild local and build
-mise run update
+# 4. After review, the reviewer creates the overlay; the next upgrade ships it
+git branch overlay/my-feature build/my-feature
 ```
+
+### Build threads
+
+- Start a new feature from the commit `local` was built on, as above.
+  `origin/main` is often newer than the build fire is running. To change an
+  existing overlay, start from that overlay's tip.
+- Use a `build/*` name until the work is reviewed. Every upgrade syncs and
+  merges every `overlay/*` branch, so that name ships it. The reviewer creates
+  or moves the `overlay/*` branch.
+- Run `node scripts/check-changed.ts` before reporting, and include its result.
+  `vp run check` does not run knip, so it can pass on work the upgrade will
+  reject.
 
 Overlay branches are **independent topics**, each synced onto `origin/main`
 itself — never stacked on each other. The `local` branch is the integration
@@ -241,7 +253,8 @@ pnpm patch mechanism — our overlays never touch it.
 ## Commit Hooks
 
 The repo's pre-commit hook (`vp staged` via `.vite-hooks/`) runs `vp fmt`
-and `vp lint` on staged files, plus knip when code or a manifest changes.
+and the type-aware lint in `scripts/lint-staged.ts` on staged files. Knip runs
+only in `check-changed`.
 
 - **Never bypass hooks.** `--no-verify` is forbidden.
 - If the hook fails where upstream CI would pass (a rejected flag, missing
@@ -277,7 +290,7 @@ These destroy work or violate the overlay model:
 git status
 
 # 2. Make sure you're on the right overlay branch
-git branch --show-current   # should be overlay/*, NOT local
+git branch --show-current   # should be build/* or overlay/*, NOT local
 
 # 3. Add ONLY files you changed
 git add .mise.toml
