@@ -102,6 +102,42 @@ afterEach(() => {
   repo = null;
 });
 
+// Commits a file on top of a ref from a throwaway worktree, so any checkout of it goes stale.
+const commitTo = (ref, file, text) => {
+  const scratch = NodePath.join(root, "scratch");
+  git("worktree", "add", "--quiet", "--detach", scratch, ref);
+  NodeFS.writeFileSync(NodePath.join(scratch, file), text);
+  git("-C", scratch, "add", file);
+  git("-C", scratch, "commit", "--quiet", "-m", text.trim());
+  const commit = git("-C", scratch, "rev-parse", "HEAD");
+  git("worktree", "remove", "--force", scratch);
+  git("update-ref", ref, commit);
+  return commit;
+};
+
+// Bare `origin` and `fork` remotes, for the commands that fetch.
+const addRemotes = () => {
+  for (const remote of ["origin", "fork"]) {
+    const dir = NodePath.join(root, `${remote}.git`);
+    git("init", "--quiet", "--bare", dir);
+    git("remote", "add", remote, dir);
+    git("push", "--quiet", remote, "origin/main:refs/heads/main", "local");
+  }
+};
+// Adds a commit to origin's main without fetching it.
+const pushUpstream = (file, text) => {
+  const tracked = sha("origin/main");
+  git("fetch", "--quiet", "origin", "main");
+  const commit = commitTo("refs/remotes/origin/main", file, text);
+  git("push", "--quiet", "origin", `${commit}:refs/heads/main`);
+  git("update-ref", "refs/remotes/origin/main", tracked);
+  return commit;
+};
+// Keeps preflight away from the real runtime folder and Droid CLI.
+const isolated = () => ({
+  T3_RUNTIME_DIR: NodePath.join(root, "runtime"),
+  T3_DROID_BIN: NodePath.join(root, "no-droid"),
+});
 // Two overlays that contain origin/main, plus a `bin` of stub commands that goes first on PATH.
 const withOverlays = () => {
   newRepo();
@@ -312,14 +348,6 @@ describe("overlay worktrees", () => {
     git("worktree", "add", "--quiet", wt, branch);
     return wt;
   };
-  // A commit made on the branch from elsewhere, which leaves its worktree on the old files.
-  const moveBranch = (branch) => {
-    const other = NodePath.join(root, "other");
-    git("worktree", "add", "--quiet", "--detach", other, branch);
-    NodeFS.writeFileSync(NodePath.join(other, "base.txt"), "moved\n");
-    git("-C", other, "commit", "--quiet", "-am", "moved");
-    git("update-ref", `refs/heads/${branch}`, git("-C", other, "rev-parse", "HEAD"));
-  };
 
   it("fixed --unchanged gives the branch back and keeps the later steps", () => {
     const { path } = withOverlays();
@@ -343,7 +371,7 @@ describe("overlay worktrees", () => {
 
   it("fixed --unchanged refuses a branch that has new commits", () => {
     const { path } = withOverlays();
-    moveBranch("overlay/a");
+    commitTo("refs/heads/overlay/a", "base.txt", "moved\n");
     const r = upgrade(["fixed", "overlay/a", "--unchanged", "--note", "nothing"], path);
     expect(r.code).toBe(1);
     expect(r.err).toContain("1 new commit");
@@ -354,7 +382,7 @@ describe("overlay worktrees", () => {
     stub("mise", "exit 0");
     const wt = holderOf("overlay/a");
     const held = git("rev-parse", "overlay/a^{tree}");
-    moveBranch("overlay/a");
+    commitTo("refs/heads/overlay/a", "base.txt", "moved\n");
     const r = upgrade(args, path);
     expect(r.code, r.err).toBe(0);
     expect(git("-C", wt, "status", "--porcelain")).toBe("");
@@ -365,23 +393,14 @@ describe("overlay worktrees", () => {
     const { stub, path } = withOverlays();
     stub("mise", "exit 0");
     const wt = holderOf("overlay/a");
-    moveBranch("overlay/a");
+    commitTo("refs/heads/overlay/a", "base.txt", "moved\n");
     writeRun({
       status: "verified",
       overlays: { "overlay/b": { status: "synced", heldBy: "/worktrees/b" } },
     });
-    const upstream = git("commit-tree", "local^{tree}", "-p", "local", "-m", "upstream");
-    for (const remote of ["origin", "fork"]) {
-      const dir = NodePath.join(root, `${remote}.git`);
-      git("init", "--quiet", "--bare", dir);
-      git("remote", "add", remote, dir);
-      git("push", "--quiet", remote, `${upstream}:refs/heads/main`, "local");
-    }
-    const r = upgrade(["preflight"], {
-      ...path,
-      T3_RUNTIME_DIR: NodePath.join(root, "runtime"),
-      T3_DROID_BIN: NodePath.join(root, "no-droid"),
-    });
+    addRemotes();
+    pushUpstream("up.txt", "upstream\n");
+    const r = upgrade(["preflight"], { ...path, ...isolated() });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain(`refreshed ${NodeFS.realpathSync(wt)}`);
     expect(git("-C", wt, "status", "--porcelain")).toBe("");
@@ -391,5 +410,130 @@ describe("overlay worktrees", () => {
     expect(NodeFS.readFileSync(NodePath.join(root, "upgrades", id, "report.md"), "utf8")).toContain(
       "refreshed",
     );
+  });
+});
+
+describe("the upstream a run is pinned to", () => {
+  // `mise run sync` merges upstream into each overlay as git-overlay does, and rebuild-local
+  // stops there. Both log the upstream they were given.
+  const MISE = `
+base="\${T3_UPSTREAM_REF:-origin/main}"
+echo "$2 \${T3_UPSTREAM_REF:-unset}" >> "$(dirname "$0")/mise.log"
+case "$2" in
+  sync)
+    for b in overlay/a overlay/b; do
+      git merge-base --is-ancestor "$base" "$b" && continue
+      tree=$(git merge-tree --write-tree "$base" "$b") || exit 1
+      git update-ref "refs/heads/$b" "$(git commit-tree "$tree" -p "$base" -p "$b" -m merge)"
+    done ;;
+  rebuild-local) exit 7 ;;
+esac`;
+  const current = () => {
+    const id = NodeFS.readFileSync(NodePath.join(root, "upgrades", "current"), "utf8").trim();
+    const dir = NodePath.join(root, "upgrades", id);
+    const file = NodePath.join(dir, "state.json");
+    return {
+      id,
+      file,
+      state: JSON.parse(NodeFS.readFileSync(file, "utf8")),
+      beforeDiff: () => NodeFS.readFileSync(NodePath.join(dir, "patches/a.before.diff"), "utf8"),
+    };
+  };
+  const miseLog = () =>
+    NodeFS.readFileSync(NodePath.join(root, "bin/mise.log"), "utf8").trim().split("\n");
+
+  // A planned run, one upstream commit behind, with a change of its own on overlay/a.
+  const plannedRun = () => {
+    const { stub, path } = withOverlays();
+    stub("mise", MISE);
+    writeRun({ status: "verified" });
+    commitTo("refs/heads/overlay/a", "a.txt", "ours\n");
+    addRemotes();
+    const pin = pushUpstream("up.txt", "upstream\n");
+    const run = (...args) => upgrade(args, { ...path, ...isolated() });
+    const ok = (...args) => {
+      const r = run(...args);
+      expect(r.code, `${args.join(" ")}\n${r.out}${r.err}`).toBe(0);
+      return r;
+    };
+    ok("preflight");
+    ok("plan");
+    return { pin, run, ok };
+  };
+
+  it("stays put for sync, intent, and rebuild when origin/main moves", () => {
+    const { pin, run, ok } = plannedRun();
+    const later = pushUpstream("later.txt", "later\n");
+    git("fetch", "--quiet", "origin", "main");
+    expect(sha("origin/main")).toBe(later);
+
+    ok("sync");
+    expect(git("merge-base", "overlay/a", "origin/main")).toBe(pin);
+    git("update-ref", "refs/remotes/upgrade/main", later);
+    ok("intent");
+    expect(current().state.overlays["overlay/a"].intent.result).toBe("same");
+    expect(sha("upgrade/main")).toBe(pin);
+    expect(run("rebuild").err).toContain("rebuild-local failed");
+    expect(miseLog().slice(1)).toEqual(["sync upgrade/main", "rebuild-local upgrade/main"]);
+  });
+
+  it("moves with sync --refetch, which keeps what each overlay was before the run", () => {
+    const { ok } = plannedRun();
+    ok("sync");
+    const before = current();
+    const diff = before.beforeDiff();
+    const tag = `ember-backup/${before.id}/a-pre-upgrade`;
+    const tagged = sha(tag);
+    const { state } = before;
+    for (const s of ["intent", "rebuild", "check-local", "rehearse", "ui", "publish"])
+      state.steps[s] = { status: "ok", at: state.startedAt };
+    Object.assign(state.overlays["overlay/a"], { status: "resolved", check: { status: "ok" } });
+    NodeFS.writeFileSync(before.file, JSON.stringify(state));
+    const later = pushUpstream("later.txt", "later\n");
+
+    ok("sync", "--refetch");
+    const after = current();
+    expect(after.state.upstream).toMatchObject({
+      before: state.upstream.before,
+      after: later,
+      commits: 2,
+    });
+    expect(git("merge-base", "overlay/a", later)).toBe(later);
+    const o = after.state.overlays["overlay/a"];
+    expect(o).toMatchObject({ status: "resolved", before: state.overlays["overlay/a"].before });
+    expect(o.check).toBeUndefined();
+    expect(after.beforeDiff()).toBe(diff);
+    expect(sha(tag)).toBe(tagged);
+    for (const s of ["intent", "rebuild", "check-local", "rehearse", "ui", "publish"])
+      expect(after.state.steps[s].status, s).toBe("stale");
+    ok("intent");
+    expect(current().state.overlays["overlay/a"].intent.result).toBe("same");
+  });
+
+  it("keeps later steps when sync --refetch finds nothing new", () => {
+    const { ok } = plannedRun();
+    ok("sync");
+    ok("intent");
+    const r = ok("sync", "--refetch");
+    expect(r.out).toContain("Upstream has not moved");
+    expect(current().state.steps.intent.status).toBe("ok");
+  });
+
+  it("keeps the first plan's record when plan runs again after sync", () => {
+    const { ok } = plannedRun();
+    const { state, beforeDiff } = current();
+    const diff = beforeDiff();
+    ok("sync");
+    ok("plan");
+    expect(current().state.overlays["overlay/a"].before).toBe(state.overlays["overlay/a"].before);
+    expect(beforeDiff()).toBe(diff);
+  });
+
+  it("is origin/main for a run that started without a pin", () => {
+    const { stub, path } = withOverlays();
+    stub("mise", MISE);
+    const r = upgrade(["sync"], path);
+    expect(r.code, r.err).toBe(0);
+    expect(miseLog()).toEqual(["sync unset"]);
   });
 });

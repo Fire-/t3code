@@ -110,6 +110,21 @@ function worktreesByBranch() {
   }
   return map;
 }
+// Upstream as this run sees it. T3's own background fetches move origin/main during a run, so
+// preflight pins the commit it read; anything else that moves the pin is undone here. Runs
+// started before the pin existed use origin/main.
+const PIN = "upgrade/main";
+function upstreamRef({ upstream }) {
+  if (!upstream.ref) return "origin/main";
+  const ref = `refs/remotes/${upstream.ref}`;
+  if (git(MAIN, "rev-parse", "-q", "--verify", ref).out !== upstream.after)
+    gitOk(MAIN, "update-ref", ref, upstream.after);
+  return upstream.ref;
+}
+// The mise tasks take the same pin, and then do not fetch.
+const taskEnv = (state) =>
+  state.upstream.ref ? { ...process.env, T3_UPSTREAM_REF: upstreamRef(state) } : process.env;
+const commitsBetween = (from, to) => Number(gitOk(MAIN, "rev-list", "--count", `${from}..${to}`));
 const dirty = (cwd) => git(cwd, "status", "--porcelain", "--untracked-files=no").out;
 
 // What is uncommitted in the worktree that has `b` checked out, after refreshing it if it only
@@ -405,15 +420,15 @@ const worktreeEnv = () => ({
   ].join(":"),
 });
 
-function ensureWorktree() {
+function ensureWorktree(state) {
   if (!NodeFS.existsSync(WORKTREE))
-    gitOk(MAIN, "worktree", "add", "--detach", WORKTREE, "origin/main");
+    gitOk(MAIN, "worktree", "add", "--detach", WORKTREE, upstreamRef(state));
   if (dirty(WORKTREE)) die(`${WORKTREE} has uncommitted changes:\n${dirty(WORKTREE)}`);
 }
 
 // One worktree serves every check, so dependencies install only when the lockfile changes.
 function checkoutForCheck(state, ref) {
-  ensureWorktree();
+  ensureWorktree(state);
   gitOk(WORKTREE, "checkout", "-q", "--detach", ref);
   const failure = installWorktree(state);
   if (failure) die(failure);
@@ -570,20 +585,20 @@ async function preflight(args) {
 
   gitOk(MAIN, "fetch", "--quiet", "origin", "main");
   gitOk(MAIN, "fetch", "--quiet", FORK);
+  const upstream = rev("origin/main");
   // Before the up-to-date exit: Droid releases on days upstream has nothing new.
   const droid = await droidUpdate();
   if (droid) console.log(describeDroid(droid));
   const overlays = listOverlays();
-  const behind = overlays.filter((b) => !isAncestor("origin/main", b));
+  const behind = overlays.filter((b) => !isAncestor(upstream, b));
   const inbox = readInbox();
   // Requests that wait for upstream stay in the inbox untouched for a later run.
   const taken = [];
   const kept = [];
-  for (const r of inbox.requests) (r.after && !afterMet(MAIN, r.after) ? kept : taken).push(r);
-  if (!behind.length && isAncestor("origin/main", "local") && !taken.length) {
-    console.log(
-      `Up to date: every overlay and local contain origin/main (${short(rev("origin/main"))}).`,
-    );
+  for (const r of inbox.requests)
+    (r.after && !afterMet(MAIN, r.after, upstream) ? kept : taken).push(r);
+  if (!behind.length && isAncestor(upstream, "local") && !taken.length) {
+    console.log(`Up to date: every overlay and local contain origin/main (${short(upstream)}).`);
     process.exit(10);
   }
 
@@ -591,7 +606,7 @@ async function preflight(args) {
   const today = new Date().toLocaleDateString("sv-SE");
   let id = today;
   for (let n = 2; NodeFS.existsSync(runDir(id)); n++) id = `${today}-${n}`;
-  const localBase = gitOk(MAIN, "merge-base", "local", "origin/main");
+  const localBase = gitOk(MAIN, "merge-base", "local", upstream);
   const forkLocal = gitOk(MAIN, "ls-remote", FORK, "refs/heads/local").split(/\s/)[0] || null;
   const state = {
     id,
@@ -600,8 +615,9 @@ async function preflight(args) {
     startedAt: now(),
     upstream: {
       before: localBase,
-      after: rev("origin/main"),
-      commits: Number(gitOk(MAIN, "rev-list", "--count", `${localBase}..origin/main`)),
+      after: upstream,
+      commits: commitsBetween(localBase, upstream),
+      ref: PIN,
     },
     local: { before: rev("local"), forkBefore: forkLocal },
     deployedBefore: readJson(NodePath.join(RUNTIME, "dist/current/build-info.json")),
@@ -663,20 +679,9 @@ function pruneOldRuns(keep) {
   }
 }
 
-function plan() {
-  const state = requireRun("running");
-  requireSteps(state, "preflight");
-  const tagged = [];
-  for (const b of [...listOverlays(), "local"]) {
-    const tag = `ember-backup/${state.id}/${overlayName(b)}-pre-upgrade`;
-    if (git(MAIN, "rev-parse", "-q", "--verify", `refs/tags/${tag}`).code !== 0) {
-      gitOk(MAIN, "tag", tag, b);
-      tagged.push(tag);
-    }
-  }
-
-  const patches = NodePath.join(runDir(state.id), "patches");
-  NodeFS.mkdirSync(patches, { recursive: true });
+// What this run's upstream means for each overlay, from the overlays as they are now.
+function forecast(state) {
+  const upstream = upstreamRef(state);
   const upstreamFiles = new Set(
     gitOk(MAIN, "diff", "--name-only", state.upstream.before, state.upstream.after)
       .split("\n")
@@ -685,29 +690,27 @@ function plan() {
   const overlap = {};
   for (const b of listOverlays()) {
     const o = (state.overlays[b] ??= { status: "pending" });
-    const base = gitOk(MAIN, "merge-base", b, "origin/main");
-    o.before = rev(b);
-    o.oldBase = base;
-    NodeFS.writeFileSync(
-      NodePath.join(patches, `${overlayName(b)}.before.diff`),
-      normalizedPatch(base, b),
-    );
+    const base = gitOk(MAIN, "merge-base", b, upstream);
     const files = gitOk(MAIN, "diff", "--name-only", base, b).split("\n").filter(Boolean);
     o.files = files.length;
     overlap[b] = files.filter((f) => upstreamFiles.has(f));
-    if (isAncestor("origin/main", b)) {
-      o.status = "synced";
+    // A resolved overlay stays flagged for review, whatever a later upstream does to it.
+    const predict = (status) => {
+      if (o.status !== "resolved") o.status = status;
+    };
+    if (isAncestor(upstream, b)) {
+      predict("synced");
       continue;
     }
-    const merge = git(MAIN, "merge-tree", "--write-tree", "--name-only", "origin/main", b);
+    const merge = git(MAIN, "merge-tree", "--write-tree", "--name-only", upstream, b);
     if (merge.code === 0) {
-      o.status = "clean";
+      predict("clean");
+      delete o.conflicts;
     } else {
-      o.status = "conflict";
+      predict("conflict");
       o.conflicts = merge.out.split("\n\n")[0].split("\n").slice(1).filter(Boolean);
     }
   }
-
   const range = [state.upstream.before, state.upstream.after];
   const added = gitOk(MAIN, "diff", "--name-only", "--diff-filter=A", ...range).split("\n");
   const pkg = gitOk(MAIN, "diff", "-U0", ...range, "--", "package.json")
@@ -722,10 +725,9 @@ function plan() {
     externals: upstreamFiles.has("scripts/lib/cli-external-packages.ts"),
     overlap,
   };
-  record(state, "plan", "ok", {
-    note: `backup tags: ${tagged.length ? tagged.length : "already present"}`,
-  });
+}
 
+function printForecast(state) {
   for (const [b, o] of Object.entries(state.overlays)) {
     console.log(
       `${o.status.padEnd(8)} ${b}${o.conflicts ? `  conflicts: ${o.conflicts.join(", ")}` : ""}`,
@@ -735,6 +737,38 @@ function plan() {
   console.log(
     `\nRisks: migrations ${r.migrations.length}, toolchain ${r.toolchain.length ? "CHANGED" : "same"}, lockfile ${r.lockfile ? "changed" : "same"}, externals ${r.externals ? "CHANGED" : "same"}`,
   );
+}
+
+function plan() {
+  const state = requireRun("running");
+  requireSteps(state, "preflight");
+  const tagged = [];
+  for (const b of [...listOverlays(), "local"]) {
+    const tag = `ember-backup/${state.id}/${overlayName(b)}-pre-upgrade`;
+    if (git(MAIN, "rev-parse", "-q", "--verify", `refs/tags/${tag}`).code !== 0) {
+      gitOk(MAIN, "tag", tag, b);
+      tagged.push(tag);
+    }
+  }
+
+  const upstream = upstreamRef(state);
+  const patches = NodePath.join(runDir(state.id), "patches");
+  NodeFS.mkdirSync(patches, { recursive: true });
+  for (const b of listOverlays()) {
+    const o = (state.overlays[b] ??= { status: "pending" });
+    // Kept when plan runs again: after sync the branch no longer shows what it was.
+    o.before ??= rev(b);
+    o.oldBase ??= gitOk(MAIN, "merge-base", o.before, upstream);
+    NodeFS.writeFileSync(
+      NodePath.join(patches, `${overlayName(b)}.before.diff`),
+      normalizedPatch(o.oldBase, o.before),
+    );
+  }
+  forecast(state);
+  record(state, "plan", "ok", {
+    note: `backup tags: ${tagged.length ? tagged.length : "already present"}`,
+  });
+  printForecast(state);
   console.log("Next: sync");
 }
 
@@ -748,13 +782,47 @@ function recoverBefore(state, b) {
   return holder ? merge : `git -C ${WORKTREE} switch ${b} && ${merge}`;
 }
 
-function sync() {
+// Moves the run to upstream as it is now. What each overlay was before the run stays recorded,
+// so the backup tags and intent diffs still compare against that.
+function refetch(state) {
+  const staging = gitOk(
+    MAIN,
+    "branch",
+    "--list",
+    "*-overlayed-on-top-of-*",
+    "--format=%(refname:short)",
+  );
+  if (staging) die(`Finish ${staging} first; it is based on the upstream this run has now.`);
+  gitOk(MAIN, "fetch", "--quiet", "origin", "main");
+  const { before, after: old } = state.upstream;
+  const after = rev("origin/main");
+  if (after === old) return console.log(`Upstream has not moved from ${short(old)}.`);
+  state.upstream = { before, after, commits: commitsBetween(before, after), ref: PIN };
+  forecast(state);
+  for (const o of Object.values(state.overlays)) delete o.check;
+  invalidate(state, "intent", "rebuild", "check-local", "rehearse", "ui", "publish");
+  state.notes.push({
+    at: now(),
+    subject: "upstream",
+    text: `refetched: ${short(old)} -> ${short(after)}, ${commitsBetween(old, after)} more commits`,
+  });
+  save(state);
+  console.log(
+    `Upstream moved from ${short(old)} to ${short(after)}, ${commitsBetween(old, after)} more commits.`,
+  );
+  printForecast(state);
+}
+
+function sync(args) {
   const state = requireRun("running");
   requireSteps(state, "plan");
+  if (args.length && args[0] !== "--refetch") die("Usage: sync [--refetch]");
+  if (args[0] === "--refetch") refetch(state);
+  const upstream = upstreamRef(state);
   // The sync task refuses any worktree with changes, so refresh the ones that only lag first.
   for (const [b, wt] of worktreesByBranch())
     if (b.startsWith("overlay/")) uncommitted(b, wt, keepNote(state));
-  const r = logged(state, "sync", MAIN, "mise", ["run", "sync"]);
+  const r = logged(state, "sync", MAIN, "mise", ["run", "sync"], taskEnv(state));
   // The sync task exits 3 when git-overlay stops on an overlay. Exit 1 is its conflict listing,
   // which sync reports below. A staging branch left by any non-zero exit also stops sync.
   const stuck =
@@ -784,7 +852,7 @@ function sync() {
   const dropped = [];
   for (const b of listOverlays()) {
     const o = overlayEntry(state, b);
-    if (isAncestor("origin/main", b)) {
+    if (isAncestor(upstream, b)) {
       if (!keepsBefore(MAIN, b, o.before)) {
         dropped.push(b);
         continue;
@@ -821,7 +889,7 @@ function sync() {
       console.log(`  ${b}: ${overlayEntry(state, b).conflicts?.join(", ") ?? ""}`);
     process.exit(2);
   }
-  console.log("All overlays contain origin/main. Next: intent");
+  console.log("All overlays contain this run's upstream. Next: intent");
 }
 
 // git-overlay renames the branch, which fails while another worktree has it checked out.
@@ -847,13 +915,14 @@ function giveBack(state, b) {
 function resolve([b]) {
   const state = requireRun("running");
   if (!state.overlays[b]) die(`Unknown overlay '${b}'.`);
-  if (isAncestor("origin/main", b)) die(`${b} already contains origin/main.`);
+  const upstream = upstreamRef(state);
+  if (isAncestor(upstream, b)) die(`${b} already contains ${upstream}.`);
   // Installed dependencies are what let the repo's pre-commit hook run on the merge commit.
-  checkoutForCheck(state, "origin/main");
+  checkoutForCheck(state, upstream);
   borrow(state, b);
-  const r = exec("bash", [GIT_OVERLAY, "origin/main", b], { cwd: WORKTREE });
+  const r = exec("bash", [GIT_OVERLAY, upstream, b], { cwd: WORKTREE });
   console.log(`${r.out}\n${r.err}`.trim());
-  if (r.code === 0 && isAncestor("origin/main", b)) {
+  if (r.code === 0 && isAncestor(upstream, b)) {
     console.log(`\n${b} merged without conflicts. Run: resolved ${b} --note "<what you checked>"`);
     return;
   }
@@ -872,7 +941,8 @@ function resolved([b, ...args]) {
     die(
       'A decision note is required: resolved <overlay> --note "<decision and why>" (or --note-file <path>)',
     );
-  if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet.`);
+  const upstream = upstreamRef(state);
+  if (!isAncestor(upstream, b)) die(`${b} does not contain ${upstream} yet.`);
   if (!keepsBefore(MAIN, b, o.before)) {
     die(
       `${b} no longer contains its pre-upgrade tip ${short(o.before)}: the merge dropped the overlay's own history. The old tip is tagged ember-backup/${state.id}/${overlayName(b)}-pre-upgrade.\n` +
@@ -895,11 +965,11 @@ function resolved([b, ...args]) {
   o.after = rev(b);
   state.notes.push({ at: now(), subject: b, text: note });
   save(state);
-  const left = listOverlays().filter((x) => !isAncestor("origin/main", x));
+  const left = listOverlays().filter((x) => !isAncestor(upstream, x));
   console.log(
     left.length
       ? `Still behind: ${left.join(", ")}`
-      : "All overlays contain origin/main. Next: intent",
+      : "All overlays contain this run's upstream. Next: intent",
   );
 }
 
@@ -907,8 +977,9 @@ function resolved([b, ...args]) {
 function fix([b]) {
   const state = requireRun("running");
   if (!state.overlays[b]) die(`Unknown overlay '${b}'.`);
-  if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet; use resolve.`);
-  ensureWorktree();
+  const upstream = upstreamRef(state);
+  if (!isAncestor(upstream, b)) die(`${b} does not contain ${upstream} yet; use resolve.`);
+  ensureWorktree(state);
   borrow(state, b);
   gitOk(WORKTREE, "switch", "-q", b);
   // The overlay's own lockfile may be what broke, so a failed install still hands over the branch.
@@ -965,6 +1036,7 @@ function fixed([b, ...args]) {
 
 function intent() {
   const state = requireRun("running");
+  const upstream = upstreamRef(state);
   const patches = NodePath.join(runDir(state.id), "patches");
   const flagged = [];
   // An agent that ignored sync's exit 2 must not carry on onto the lost tip.
@@ -982,11 +1054,11 @@ function intent() {
   }
   for (const b of listOverlays()) {
     const o = overlayEntry(state, b);
-    if (!isAncestor("origin/main", b)) die(`${b} does not contain origin/main yet.`);
+    if (!isAncestor(upstream, b)) die(`${b} does not contain ${upstream} yet.`);
     const name = overlayName(b);
     const beforeFile = NodePath.join(patches, `${name}.before.diff`);
     const afterFile = NodePath.join(patches, `${name}.after.diff`);
-    NodeFS.writeFileSync(afterFile, normalizedPatch("origin/main", b));
+    NodeFS.writeFileSync(afterFile, normalizedPatch(upstream, b));
     const d = exec("git", ["diff", "--no-index", "--no-color", "-U1", beforeFile, afterFile]);
     const intentFile = NodePath.join(patches, `${name}.intent.diff`);
     const changedLines = d.out.split("\n").filter((l) => /^[+-](?![+-]{2} )/.test(l)).length;
@@ -1023,6 +1095,7 @@ function check([target]) {
           .filter(([, o]) => isFlagged(o))
           .map(([b]) => b)
       : [target];
+  const upstream = upstreamRef(state);
   let failed = 0;
   for (const t of targets) {
     if (t === "local") requireSteps(state, "rebuild");
@@ -1037,7 +1110,7 @@ function check([target]) {
       `check-${overlayName(t)}`,
       cwd,
       vp,
-      ["run", "check:changed", "origin/main"],
+      ["run", "check:changed", upstream],
       env,
     );
     const tip = git(MAIN, "rev-parse", "-q", "--verify", `refs/heads/${t}`).out;
@@ -1073,8 +1146,8 @@ function check([target]) {
 
 function baseline(files) {
   const state = requireRun("running");
-  if (!files.length) die("Usage: baseline <test files...>  (runs them on plain origin/main)");
-  checkoutForCheck(state, "origin/main");
+  if (!files.length) die("Usage: baseline <test files...>  (runs them on plain upstream)");
+  checkoutForCheck(state, upstreamRef(state));
   const vp = NodePath.join(WORKTREE, "node_modules/.bin/vp");
   // Sandboxed like check, so both runs see the same conditions.
   const r = loggedSandboxed(
@@ -1087,8 +1160,8 @@ function baseline(files) {
   );
   const verdict =
     r.code === 0
-      ? "pass on origin/main (so the failure is ours)"
-      : "fail on origin/main too (upstream's)";
+      ? "pass on plain upstream (so the failure is ours)"
+      : "fail on plain upstream too (upstream's)";
   state.notes.push({
     at: now(),
     subject: "baseline",
@@ -1128,8 +1201,9 @@ function test(args) {
 
 function rebuild() {
   const state = requireRun("running");
-  const behind = listOverlays().filter((b) => !isAncestor("origin/main", b));
-  if (behind.length) die(`Overlays still behind origin/main: ${behind.join(", ")}`);
+  const upstream = upstreamRef(state);
+  const behind = listOverlays().filter((b) => !isAncestor(upstream, b));
+  if (behind.length) die(`Overlays still behind ${upstream}: ${behind.join(", ")}`);
   requireSteps(state, "intent");
 
   const restored = restoreBuildArtifacts(MAIN);
@@ -1150,7 +1224,7 @@ function rebuild() {
     ["smoke-test", "mise", ["run", "smoke-test"]],
   ];
   for (const [name, cmd, args] of steps) {
-    const r = logged(state, name, MAIN, cmd, args);
+    const r = logged(state, name, MAIN, cmd, args, taskEnv(state));
     if (r.code !== 0) {
       const midMerge = NodeFS.existsSync(NodePath.join(MAIN, ".git/MERGE_HEAD"));
       record(state, "rebuild", "failed", {
@@ -1166,7 +1240,7 @@ function rebuild() {
       );
     }
     if (name === "rebuild-local") {
-      const markers = gitOk(MAIN, "diff", "origin/main", "local")
+      const markers = gitOk(MAIN, "diff", upstream, "local")
         .split("\n")
         .filter((l) => /^\+(<<<<<<<|>>>>>>>) /.test(l));
       if (markers.length) {
@@ -1516,8 +1590,9 @@ function publish() {
   if (open.length)
     die(`Close each request first with done or decline: ${open.map((r) => `#${r.id}`).join(", ")}`);
   const overlays = listOverlays();
-  const behind = overlays.filter((b) => !isAncestor("origin/main", b));
-  if (behind.length) die(`Overlays behind origin/main: ${behind.join(", ")}`);
+  const upstream = upstreamRef(state);
+  const behind = overlays.filter((b) => !isAncestor(upstream, b));
+  if (behind.length) die(`Overlays behind ${upstream}: ${behind.join(", ")}`);
   if (rev("local") !== state.build.commit) die("local moved since the build; rebuild first.");
 
   const pushOverlays = logged(state, "publish", MAIN, "git", ["push", FORK, ...overlays]);
@@ -1813,15 +1888,15 @@ function retire([name, ...args]) {
   const forkTip = git(MAIN, "rev-parse", "-q", "--verify", `refs/remotes/${FORK}/${b}`).out || null;
   if (forkTip && !isAncestor(forkTip, tip))
     die(`${FORK}/${b} has commits ${b} does not; leave it for fire.`);
+  const upstream = upstreamRef(state);
   const archive =
-    gitOk(MAIN, "rev-list", "--topo-order", b, "^origin/main")
+    gitOk(MAIN, "rev-list", "--topo-order", b, `^${upstream}`)
       .split("\n")
       .filter(Boolean)
       .find(
-        (c) =>
-          git(MAIN, "diff", "--quiet", gitOk(MAIN, "merge-base", c, "origin/main"), c).code !== 0,
+        (c) => git(MAIN, "diff", "--quiet", gitOk(MAIN, "merge-base", c, upstream), c).code !== 0,
       ) ?? tip;
-  const base = gitOk(MAIN, "merge-base", archive, "origin/main");
+  const base = gitOk(MAIN, "merge-base", archive, upstream);
   const tag = `retired/${b}`;
   if (git(MAIN, "rev-parse", "-q", "--verify", `refs/tags/${tag}`).code === 0)
     die(`Tag ${tag} already exists.`);

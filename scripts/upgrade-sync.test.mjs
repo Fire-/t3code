@@ -127,11 +127,11 @@ const linkStub = () => {
   NodeFS.writeFileSync(NodePath.join(home, "code/git-overlay/git-overlay"), STUB, { mode: 0o755 });
 };
 
-const runSync = (stubMode = "") => {
+const runSync = (stubMode = "", extra = {}) => {
   const r = NodeChildProcess.spawnSync("bash", ["-c", SYNC], {
     cwd: work,
     encoding: "utf8",
-    env: { ...env, HOME: home, STUB_LOG: log, STUB_MODE: stubMode },
+    env: { ...env, HOME: home, STUB_LOG: log, STUB_MODE: stubMode, ...extra },
   });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 };
@@ -141,6 +141,18 @@ const isAncestor = (a, b) => exitCode(work, "merge-base", "--is-ancestor", a, b)
 const branchExists = (name) =>
   exitCode(work, "show-ref", "--verify", "--quiet", `refs/heads/${name}`) === 0;
 
+// Pins today's upstream as upgrade/main, then moves origin/main past it, once with a fetch
+// and once more without.
+const pinUpstream = () => {
+  const upstream = NodePath.join(root, "upstream");
+  git(work, "fetch", "--quiet", "origin", "main");
+  git(work, "update-ref", "refs/remotes/upgrade/main", "origin/main");
+  commitFile(upstream, "later.txt", "later", "later");
+  git(upstream, "push", "--quiet", "origin", "main");
+  git(work, "fetch", "--quiet", "origin", "main");
+  commitFile(upstream, "unfetched.txt", "unfetched", "unfetched");
+  git(upstream, "push", "--quiet", "origin", "main");
+};
 afterEach(() => {
   if (root) NodeFS.rmSync(root, { recursive: true, force: true });
   root = null;
@@ -209,5 +221,28 @@ describe("sync task", () => {
     );
     expect(r.out).toContain(`staging branch: ${STAGING}`);
     expect(stubCalls()).toEqual(["origin/main overlay/aaa"]);
+  });
+
+  it("overlays onto the pinned upstream without fetching", () => {
+    newFixture();
+    linkGitOverlay(REAL_GIT_OVERLAY);
+    pinUpstream();
+    const tracked = git(work, "rev-parse", "origin/main");
+    const r = runSync("", { T3_UPSTREAM_REF: "upgrade/main" });
+    expect(r.code, r.out).toBe(0);
+    for (const b of ["overlay/aaa", "overlay/bbb"]) {
+      expect(isAncestor("upgrade/main", b)).toBe(true);
+      expect(isAncestor("origin/main", b)).toBe(false);
+    }
+    expect(git(work, "rev-parse", "origin/main")).toBe(tracked);
+  });
+
+  it.each(["conflict", "leave"])("names the pinned staging branch on %s", (mode) => {
+    newFixture();
+    linkStub();
+    pinUpstream();
+    const r = runSync(mode, { T3_UPSTREAM_REF: "upgrade/main" });
+    expect(r.code).toBe(3);
+    expect(r.out).toContain("staging branch: overlay/aaa-overlayed-on-top-of-upgrade/main");
   });
 });

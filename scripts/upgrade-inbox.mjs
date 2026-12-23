@@ -13,8 +13,8 @@ const git = (cwd, ...args) =>
 // True when a commit on origin/main's message contains the text, so preflight may
 // take the request that waits for it. -F matches the text literally, and a missing
 // origin/main ref just means not met yet.
-export const afterMet = (checkout, text) => {
-  const r = git(checkout, "log", "origin/main", "-1", "--format=%H", "-F", `--grep=${text}`);
+export const afterMet = (checkout, text, ref = "origin/main") => {
+  const r = git(checkout, "log", ref, "-1", "--format=%H", "-F", `--grep=${text}`);
   return r.status === 0 && r.stdout.trim() !== "";
 };
 

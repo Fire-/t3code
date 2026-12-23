@@ -17,7 +17,12 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   exit 1
 fi
 branch=$(git branch --show-current)
-git fetch origin main
+# upgrade.mjs pins one upstream commit for its whole run and passes it here.
+base=${T3_UPSTREAM_REF:-}
+if [ -z "$base" ]; then
+  base=origin/main
+  git fetch origin main
+fi
 
 # Re-overlaying a branch that already contains origin/main only adds an empty
 # merge, so a rerun after fixing one conflict leaves the others alone. A dry-run
@@ -26,8 +31,8 @@ pending=""
 conflicts=""
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   case $b in *-overlayed-on-top-of-*) continue ;; esac
-  if git merge-base --is-ancestor origin/main "$b"; then continue; fi
-  if git merge-tree --write-tree --name-only origin/main "$b" >/dev/null; then
+  if git merge-base --is-ancestor "$base" "$b"; then continue; fi
+  if git merge-tree --write-tree --name-only "$base" "$b" >/dev/null; then
     pending="$pending $b"
   else
     conflicts="$conflicts $b"
@@ -68,7 +73,7 @@ done
 stop_on_overlay() {
   overlay=$1
   reason=$2
-  staging="$overlay-overlayed-on-top-of-origin/main"
+  staging="$overlay-overlayed-on-top-of-$base"
   echo "ERROR: sync stopped: $reason. The overlays after $overlay were not attempted."
   if git show-ref --verify --quiet "refs/heads/$staging" || git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     if git show-ref --verify --quiet "refs/heads/$staging"; then echo "  staging branch: $staging"; fi
@@ -84,22 +89,22 @@ stop_on_overlay() {
 }
 for b in $pending; do
   rc=0
-  bash "$HOME/code/git-overlay/git-overlay" origin/main "$b" || rc=$?
+  bash "$HOME/code/git-overlay/git-overlay" "$base" "$b" || rc=$?
   if [ "$rc" -ne 0 ]; then stop_on_overlay "$b" "git-overlay exited $rc on $b"; fi
-  if git show-ref --verify --quiet "refs/heads/$b-overlayed-on-top-of-origin/main" || git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  if git show-ref --verify --quiet "refs/heads/$b-overlayed-on-top-of-$base" || git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     stop_on_overlay "$b" "git-overlay exited 0 but did not finish $b"
   fi
 done
 if [ -n "$branch" ]; then git checkout -q "$branch"; fi
 
-if [ -z "$pending$conflicts" ]; then echo "sync: every overlay already contains origin/main"; fi
+if [ -z "$pending$conflicts" ]; then echo "sync: every overlay already contains $base"; fi
 if [ -n "$conflicts" ]; then
-  echo "ERROR: these overlays conflict with origin/main and were left untouched:"
+  echo "ERROR: these overlays conflict with $base and were left untouched:"
   for b in $conflicts; do
     echo "  $b"
-    git merge-tree --write-tree --name-only origin/main "$b" | sed -n '2,/^$/p' | sed '/^$/d; s/^/    /'
+    git merge-tree --write-tree --name-only "$base" "$b" | sed -n '2,/^$/p' | sed '/^$/d; s/^/    /'
   done
-  echo "Overlay each by hand (bash ~/code/git-overlay/git-overlay origin/main <branch>, resolve, --continue), then rerun sync."
+  echo "Overlay each by hand (bash ~/code/git-overlay/git-overlay $base <branch>, resolve, --continue), then rerun sync."
   exit 1
 fi
 '''
@@ -113,9 +118,10 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   git status --short
   exit 1
 fi
+base=${T3_UPSTREAM_REF:-origin/main}
 mise run check-overlays
 git checkout local
-git reset --hard origin/main
+git reset --hard "$base"
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   case $b in *-overlayed-on-top-of-*) continue ;; esac
   # rerere stages recorded conflict resolutions but merge still exits
@@ -128,7 +134,7 @@ done
 # fully merged source gives the right catalogs. The commit lands before the
 # build, so the recorded build head includes it.
 bash scripts/regenerate-catalogs.sh
-echo "local rebuilt: origin/main + all overlay/* branches (alphabetical order)"
+echo "local rebuilt: $base + all overlay/* branches (alphabetical order)"
 """
 
 # Overlays never stack, so a change two of them need is cherry-picked into
@@ -139,9 +145,10 @@ echo "local rebuilt: origin/main + all overlay/* branches (alphabetical order)"
 description = "Fail if overlay/* branches share a commit SHA (stacked) or a cherry-picked copy (same subject) differs between them"
 run = '''
 set -euo pipefail
+base=${T3_UPSTREAM_REF:-origin/main}
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   case $b in *-overlayed-on-top-of-*) continue ;; esac
-  git log --no-merges -p origin/main.."$b" | git patch-id --stable |
+  git log --no-merges -p "$base".."$b" | git patch-id --stable |
     while read -r pid sha; do
       printf '%s\t%s\t%s\t%s\n' "$(git log -1 --format=%s "$sha")" "$pid" "$b" "$sha"
     done
