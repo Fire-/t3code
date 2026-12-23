@@ -11795,6 +11795,7 @@
   "a294d1740aa48375": "Appuyez sur le raccourci…",
   "9648647691fbd9e4": "Changer le raccourci",
   "5d79960ab601b701": "Choisir un raccourci",
+  "727fca15fb6a7fdb": [["count", "plural", { "one": ["+", ["count"], " more running"], "other": ["+", ["count"], " more running"] }]],
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "18600b36873c0a35": "Accueil T3 Code",
