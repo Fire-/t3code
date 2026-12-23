@@ -1,3 +1,4 @@
+import type { PullRequestReactionContent } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -16,17 +17,23 @@ import { definition, tangledRepository } from "../shared/definition.ts";
 import * as TangledCli from "./TangledCli.ts";
 import {
   enrichedHandles,
+  INVALID_HANDLE,
   MINI_DOC_TYPE,
+  parseRecordUri,
   patchFork,
   REACTIONS_SOURCE,
   REACTIONS_TYPE,
   repositoryName,
+  TANGLED_REACTIONS,
   type TangledHandles,
+  viewerReactionUri,
 } from "./tangledMappers.ts";
 import {
   decodeEnrichedResponse,
+  decodeMiniDoc,
   decodePatchList,
   decodeRepoView,
+  decodeTicketView,
   type TangledEnrichment,
   type TangledPatch,
   type TangledTicket,
@@ -38,12 +45,28 @@ const OPEN_HEAD_TTL = Duration.minutes(5);
 /** Nothing resubmits a pull request that has ended, and reopening it changes its key here. */
 const ENDED_HEAD_TTL = Duration.days(1);
 const FORK_TTL = Duration.minutes(10);
+const ACCOUNT_CAPACITY = 2_000;
+const ACCOUNT_TTL = Duration.hours(1);
+const ACCOUNT_READS = 4;
 const COMMENT_PAGE_SIZE = 100;
 /** Older comments keep their authors' DIDs and show no reactions. */
 const COMMENT_PAGES = 5;
 
 const headKey = (ticket: TangledTicket) =>
   [ticket.state, ticket.stateUpdatedAt ?? "", ticket.uri].join("\n");
+
+export interface TangledReactionInput {
+  readonly operation: string;
+  readonly cwd: string;
+  /** `owner/name`. */
+  readonly repository: string;
+  readonly kind: "issue" | "pull";
+  readonly key: string;
+  /** A comment's record key. Absent for the ticket itself. */
+  readonly subjectId: string | undefined;
+  readonly content: PullRequestReactionContent;
+  readonly reacted: boolean;
+}
 
 /** Who the accounts around a ticket are, and what was reacted to it and its comments. */
 export interface TangledEnriched {
@@ -93,6 +116,21 @@ export class TangledTickets extends Context.Service<
       ticketUri: string,
       viewerDid: string | null,
     ) => Effect.Effect<TangledEnriched, TangledCli.TangledCliError>;
+    /** `enrich`, or nothing when it cannot be read, since a conversation reads without it. */
+    readonly enrichOrNothing: (
+      operation: string,
+      ticketUri: string,
+      viewer: TangledCli.TangledViewer | null,
+    ) => Effect.Effect<TangledEnriched>;
+    /** The account of a handle or DID, or null when there is none. */
+    readonly account: (
+      identifier: string,
+    ) => Effect.Effect<TangledCli.TangledViewer | null, TangledCli.TangledCliError>;
+    /** The handles of these accounts, without those that could not be read. */
+    readonly handles: (dids: ReadonlyArray<string>) => Effect.Effect<TangledHandles>;
+    readonly setReaction: (
+      input: TangledReactionInput,
+    ) => Effect.Effect<void, TangledCli.TangledCliError>;
   }
 >()("@t3tools/source-control-tangled/server/TangledTickets") {}
 
@@ -237,8 +275,96 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const accounts = yield* Cache.makeWith(
+    (identifier: string) =>
+      cli
+        .api(
+          {
+            operation: "readAccount",
+            cwd,
+            nsid: MINI_DOC_TYPE,
+            fields: { identifier },
+          },
+          decodeMiniDoc,
+        )
+        .pipe(
+          Effect.catchIf(
+            (error) => error.reason === "not-found",
+            () => Effect.succeed(null),
+          ),
+        ),
+    {
+      capacity: ACCOUNT_CAPACITY,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? ACCOUNT_TTL : Duration.zero),
+      requireServicesAt: "lookup",
+    },
+  );
+
+  const setReaction = Effect.fn("TangledTickets.setReaction")(function* (
+    input: TangledReactionInput,
+  ) {
+    const { kind, key, subjectId, content, reacted, ...target } = input;
+    const write = (args: ReadonlyArray<string>) =>
+      cli.run({ ...target, mode: "write", args }).pipe(Effect.asVoid);
+    if (reacted)
+      return yield* write([
+        "reaction",
+        "create",
+        TANGLED_REACTIONS[content],
+        subjectId === undefined ? `--on=${key}` : `--on-comment=${subjectId}`,
+      ]);
+    const [ticket, viewer] = yield* Effect.all(
+      [
+        cli.json(
+          { ...target, args: [kind, "view", key, ...(kind === "pull" ? ["--no-patch"] : [])] },
+          decodeTicketView,
+        ),
+        cli.viewer(input.cwd),
+      ],
+      { concurrency: 2 },
+    );
+    const { data } = yield* enrich(input.operation, ticket.uri, viewer.did);
+    const subject =
+      subjectId === undefined
+        ? ticket.uri
+        : Object.keys(data).find((uri) => parseRecordUri(uri)?.rkey === subjectId);
+    const record = subject === undefined ? null : viewerReactionUri(data, subject, content);
+    // Without a record the reaction is already gone.
+    if (record !== null) yield* write(["reaction", "delete", record]);
+  });
+
   return TangledTickets.of({
     enrich,
+    enrichOrNothing: Effect.fn("TangledTickets.enrichOrNothing")(
+      function* (operation, ticketUri, viewer) {
+        const { data, handles } = yield* enrich(operation, ticketUri, viewer?.did ?? null).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("could not read Tangled handles and reactions", { error }),
+          ),
+          Effect.orElseSucceed((): TangledEnriched => ({ data: {}, handles: new Map() })),
+        );
+        return {
+          data,
+          handles: viewer === null ? handles : new Map([...handles, [viewer.did, viewer.handle]]),
+        };
+      },
+    ),
+    account: Effect.fn("TangledTickets.account")((identifier) => Cache.get(accounts, identifier)),
+    handles: Effect.fn("TangledTickets.handles")(function* (dids) {
+      const found = yield* Effect.forEach(
+        new Set(dids),
+        (did) => Cache.get(accounts, did).pipe(Effect.orElseSucceed(() => null)),
+        { concurrency: ACCOUNT_READS },
+      );
+      return new Map(
+        found.flatMap((account) =>
+          account === null || account.handle === INVALID_HANDLE
+            ? []
+            : [[account.did, account.handle] as const],
+        ),
+      );
+    }),
+    setReaction,
     resolveRepository: Effect.fn("TangledTickets.resolveRepository")(function* (operation, input) {
       const named = input.repository?.trim();
       const url = named ? null : (input.context?.remoteUrl ?? (yield* checkoutRemote(input.cwd)));

@@ -36,10 +36,8 @@ import {
   parseCheckId,
   parseRecordUri,
   patchStats,
-  TANGLED_REACTIONS,
   type TangledTicketContext,
   ticketNumber,
-  viewerReactionUri,
 } from "./tangledMappers.ts";
 import {
   decodeLabelList,
@@ -592,12 +590,7 @@ export const make = Effect.gen(function* () {
           { concurrency: 2 },
         );
         const viewerDid = viewer?.did ?? null;
-        const { data, handles } = yield* tickets.enrich(operation, ticket.uri, viewerDid).pipe(
-          Effect.tapError((error) =>
-            Effect.logWarning("could not read Tangled handles and reactions", { error }),
-          ),
-          Effect.orElseSucceed(() => ({ data: {}, handles: new Map<string, string>() })),
-        );
+        const { data, handles } = yield* tickets.enrichOrNothing(operation, ticket.uri, viewer);
         const { url } = yield* pullOf(
           operation,
           input,
@@ -611,7 +604,7 @@ export const make = Effect.gen(function* () {
         const reactionsOf = (uri: string) => mapReactions(data, uri, handles, viewerDid);
         const comments = mapPullComments(
           ticket.comments ?? [],
-          viewer === null ? handles : new Map([...handles, [viewer.did, viewer.handle]]),
+          handles,
           url,
           reactionsOf,
           viewerDid,
@@ -754,31 +747,17 @@ export const make = Effect.gen(function* () {
         operands: [input.commentId],
         stdin: input.body,
       }),
-    setReaction: Effect.fn("TangledPullRequestProvider.setReaction")(function* (input) {
-      const operation = "setReaction";
-      const { subjectId } = input;
-      if (input.reacted)
-        return yield* write(operation, input, [
-          "reaction",
-          "create",
-          TANGLED_REACTIONS[input.content],
-          subjectId === undefined ? `--on=${input.number}` : `--on-comment=${subjectId}`,
-        ]);
-      const record = yield* Effect.gen(function* () {
-        const [ticket, viewer] = yield* Effect.all(
-          [readTicket(operation, input, ["--no-patch"]), cli.viewer(input.cwd)],
-          { concurrency: 2 },
-        );
-        const { data } = yield* tickets.enrich(operation, ticket.uri, viewer.did);
-        const subject =
-          subjectId === undefined
-            ? ticket.uri
-            : Object.keys(data).find((uri) => parseRecordUri(uri)?.rkey === subjectId);
-        return subject === undefined ? null : viewerReactionUri(data, subject, input.content);
-      }).pipe(mapError(operation));
-      // Without a record the reaction is already gone.
-      if (record !== null) yield* write(operation, input, ["reaction", "delete", record]);
-    }),
+    setReaction: (input) =>
+      tickets
+        .setReaction({
+          ...target("setReaction", input),
+          kind: "pull",
+          key: String(input.number),
+          subjectId: input.subjectId,
+          content: input.content,
+          reacted: input.reacted,
+        })
+        .pipe(mapError("setReaction")),
     listLabelCandidates: Effect.fn("TangledPullRequestProvider.listLabelCandidates")(
       function* (input) {
         const operation = "listLabelCandidates";

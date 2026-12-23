@@ -48,7 +48,7 @@ export interface TangledTicketContext {
 }
 
 /** The appview's word for a handle it could not confirm. */
-const INVALID_HANDLE = "handle.invalid";
+export const INVALID_HANDLE = "handle.invalid";
 
 export const TANGLED_REACTIONS: Record<PullRequestReactionContent, string> = {
   "thumbs-up": "👍",

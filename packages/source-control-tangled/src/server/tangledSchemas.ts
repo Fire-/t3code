@@ -142,6 +142,8 @@ const PatchList = Schema.Struct({
 });
 export type TangledPatch = (typeof PatchList.Type)["items"][number]["value"];
 
+const CollaboratorList = Schema.Array(Schema.Struct({ subject: Schema.String }));
+
 const MiniDoc = Schema.Struct({ did: Schema.String, handle: Schema.String });
 
 /** What the appview knows about each reference in a response, by the source and type it came from. */
@@ -182,6 +184,7 @@ export const decodePipelineView = Schema.decodeEffect(Schema.fromJsonString(Pipe
 export const decodePipelineLogFrame = Schema.decodeOption(Schema.fromJsonString(PipelineLogFrame));
 export const decodeWriteResult = Schema.decodeEffect(Schema.fromJsonString(WriteResult));
 export const decodePatchList = Schema.decodeEffect(Schema.fromJsonString(PatchList));
+export const decodeCollaboratorList = Schema.decodeEffect(Schema.fromJsonString(CollaboratorList));
 export const decodeMiniDoc = Schema.decodeEffect(Schema.fromJsonString(MiniDoc));
 export const decodeReactionSummary = Schema.decodeUnknownOption(ReactionSummary);
 export const decodeHandle = Schema.decodeUnknownOption(Schema.Struct({ handle: Schema.String }));
