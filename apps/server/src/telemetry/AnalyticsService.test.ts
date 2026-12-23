@@ -145,7 +145,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         provider: "codex",
         model: "custom:codex",
         inputTokens: 3,
+        fork: "fire-/t3code",
       });
+      assert.equal(
+        batches.every((batch) =>
+          batch.events.every((event) => event.properties.fork === "fire-/t3code"),
+        ),
+        true,
+      );
       assert.match(batches[0]?.installId ?? "", /^[0-9a-f]{64}$/);
       assert.deepInclude(batches[0]?.context, {
         os: "Linux",
@@ -182,7 +189,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         {
           ...batches[0]!.events[0]!,
           event: "provider.turn.completed",
-          properties: { provider: "codex", model: "custom:codex" },
+          properties: { provider: "codex", model: "custom:codex", fork: "fire-/t3code" },
         },
       ]);
     }),
@@ -227,6 +234,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           source: "defect",
           errorTag: "TypeError",
           appFrames: ["apps/server/src/ws.ts:12"],
+          fork: "fire-/t3code",
           fingerprint: undefined,
         },
       );
@@ -444,6 +452,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         subject: "general",
         userRequested: false,
         trace: null,
+        fork: "fire-/t3code",
       });
       assert.isNull(batches[1]?.installId);
       assert.deepEqual(Object.keys(batches[1]?.context ?? {}).toSorted(), [
