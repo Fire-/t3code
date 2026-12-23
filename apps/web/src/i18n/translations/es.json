@@ -11722,6 +11722,7 @@
   "a294d1740aa48375": "Pulsa el atajo…",
   "9648647691fbd9e4": "Cambiar atajo",
   "5d79960ab601b701": "Elegir atajo",
+  "727fca15fb6a7fdb": [["count", "plural", { "one": ["+", ["count"], " more running"], "other": ["+", ["count"], " more running"] }]],
   "2fbd421139ce3c29": "Atrás",
   "c4828c33d09ed09c": "Adelante",
   "18600b36873c0a35": "Inicio de T3 Code",
