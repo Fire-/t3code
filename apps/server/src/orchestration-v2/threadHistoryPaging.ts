@@ -671,13 +671,15 @@ export function planDeferredWorkGroups<Row extends HistoryRow>(
     readonly turnFoldRunKeys?: ReadonlySet<string> | undefined;
     /** Called for each row with `workDetailsUnread` whose details could change the plan. */
     readonly onUnreadWorkRow?: ((row: Row) => void) | undefined;
+    /** Blocked runs, when `items` is only the part of the rows the caller folds. */
+    readonly blocked?: ReadonlySet<string> | undefined;
   },
 ): ReadonlyArray<DeferredWorkGroup<Row>> {
   const inlineLimit = options?.inlineLimit ?? THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT;
   const mode = options?.mode ?? "work";
   const latestStartedRunId = options?.latestStartedRunId ?? null;
   const subagentMode = options?.subagentMode ?? "normal";
-  const blocked = blockedTurnFoldRunIds(items);
+  const blocked = options?.blocked ?? blockedTurnFoldRunIds(items);
   const runInfoByKey =
     mode === "turn"
       ? computeCompletedRunTurnFoldInfo(
@@ -760,14 +762,19 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(
   mode: DeferredWorkMode = "work",
   latestStartedRunId?: string | null,
   turnFoldRunKeys?: ReadonlySet<string>,
+  end = items.length,
 ): Row[] {
-  const groups = planDeferredWorkGroups(items, {
+  // An interrupt past `end` still keeps its whole run inline.
+  const blocked = blockedTurnFoldRunIds(items);
+  const kept = items.slice(0, end);
+  const groups = planDeferredWorkGroups(kept, {
     inlineLimit,
     mode,
     latestStartedRunId,
     turnFoldRunKeys,
+    blocked,
   });
-  if (groups.length === 0) return [...items];
+  if (groups.length === 0) return [...kept];
   const omitted = new Set<Row>();
   const anchors = new Map<Row, Row>();
   for (const {
@@ -815,7 +822,7 @@ export function deferWorkHistoryRows<Row extends HistoryRow>(
       },
     });
   }
-  return items.flatMap((row) => (omitted.has(row) ? [] : [anchors.get(row) ?? row]));
+  return kept.flatMap((row) => (omitted.has(row) ? [] : [anchors.get(row) ?? row]));
 }
 
 export function selectDeferredWorkPage<Row extends HistoryRow>(input: {
@@ -1036,7 +1043,7 @@ export function selectRecentTimelineWindow(input: {
   });
 }
 
-export function findCursorEndIndex(
+function findCursorEndIndex(
   items: ReadonlyArray<HistoryRow>,
   cursor: ThreadHistoryCursorPayload,
 ): number {
@@ -1116,6 +1123,50 @@ export const THREAD_HISTORY_DETACHED_PAGE_POLICY: ThreadHistoryPagePolicy = {
   trimUnmatchedTurn: false,
 };
 
+interface DeferredHistoryPageFold<Row extends HistoryRow> {
+  readonly inlineLimit?: number | undefined;
+  readonly retainEntryId?: string | undefined;
+  readonly mode?: DeferredWorkMode | undefined;
+  readonly latestStartedRunId?: string | null | undefined;
+  readonly turnFoldRunKeys?: ReadonlySet<string> | undefined;
+  /** `items` already folded with these options. */
+  readonly folded?: ReadonlyArray<Row> | undefined;
+}
+
+/**
+ * Pages fold the whole history alike, so a work group that the row budget splits across pages
+ * keeps one anchor standing for all of it. A cursor row that folds away was sent unfolded (a
+ * window read mid-run, or a snapshot that folds no work), and the client holds it and the rows
+ * after it. That page folds only the rows before the cursor.
+ */
+function foldHistoryPage<Row extends HistoryRow>(
+  items: ReadonlyArray<Row>,
+  end: number,
+  options: DeferredHistoryPageFold<Row>,
+): { readonly items: ReadonlyArray<Row>; readonly end: number } {
+  const fold = (through?: number) =>
+    deferWorkHistoryRows(
+      items,
+      options.inlineLimit ?? THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT,
+      options.retainEntryId,
+      options.mode,
+      options.latestStartedRunId,
+      options.turnFoldRunKeys,
+      through,
+    );
+  const whole = options.folded ?? fold();
+  const cursorRow = items[end];
+  if (cursorRow === undefined) return { items: whole, end: whole.length };
+  const kept = whole.findIndex(
+    (row) =>
+      row.sourceThreadId === cursorRow.sourceThreadId &&
+      row.sourceItemId === cursorRow.sourceItemId,
+  );
+  if (kept !== -1) return { items: whole, end: kept };
+  const before = fold(end);
+  return { items: before, end: before.length };
+}
+
 export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly items: ReadonlyArray<Row>;
   readonly cursor: string;
@@ -1127,11 +1178,20 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly exclusiveEndIndex?: number | undefined;
   /** Set when `items` holds only the newest part of the history. */
   readonly prefix?: ThreadHistoryPrefix | undefined;
+  /** Folds work rows. Set for deferred pages. */
+  readonly deferWork?: DeferredHistoryPageFold<Row> | undefined;
 }): SelectTimelinePageResult<Row> {
   const decoded = decodeThreadHistoryCursor(input.cursor);
+  // Resolve the cursor before folding work: a window read mid-run can name a row that folds
+  // once the run completes, and its position counts from that window, not from `items`.
+  const end = findCursorEndIndex(input.items, decoded);
+  const folded =
+    input.deferWork === undefined
+      ? { items: input.items, end }
+      : foldHistoryPage(input.items, end, input.deferWork);
   return selectOlderTimelinePage({
-    items: input.items,
-    exclusiveEndIndex: input.exclusiveEndIndex ?? findCursorEndIndex(input.items, decoded),
+    items: folded.items,
+    exclusiveEndIndex: input.exclusiveEndIndex ?? folded.end,
     snapshotSequence: input.snapshotSequence,
     ...(input.rowEncodedBytes === undefined ? {} : { rowEncodedBytes: input.rowEncodedBytes }),
     policy: olderHistoryPagePolicy(input),
