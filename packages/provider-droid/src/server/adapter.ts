@@ -6,6 +6,7 @@ import {
   type ChatAttachment,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderFailure,
@@ -377,8 +378,8 @@ interface DroidThreadState {
    * derived from the running background ones, so the two cannot disagree.
    */
   readonly subagents: Map<string, DroidSubagent>;
-  /** Tool use ids of the `fireAndForget` Execute commands still running. */
-  readonly backgroundCommands: Set<string>;
+  /** The `fireAndForget` Execute commands the roster lists, by tool use id. */
+  readonly backgroundCommands: Map<string, OrchestrationV2PendingBackgroundTask>;
 }
 
 type DroidRequestEvent = Extract<DroidRpcEvent, { readonly _tag: "Request" }>;
@@ -850,10 +851,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         });
 
       /**
-       * The roster is read off the subagents each time rather than kept beside them, and every
-       * thread update the adapter publishes carries it, so no update can drop or resurrect a task.
+       * The roster is read off the subagents and commands each time rather than kept beside them,
+       * and every thread update the adapter publishes carries it, so no update can drop or
+       * resurrect a task.
        */
-      const rosterOf = (state: DroidThreadState) => droidSubagentRoster(state.subagents.values());
+      const rosterOf = (state: DroidThreadState) => [
+        ...droidSubagentRoster(state.subagents.values()),
+        ...state.backgroundCommands.values(),
+      ];
 
       const updateProviderThread =
         /* Provider events include streaming deltas; avoid a span for each update. */
@@ -976,8 +981,20 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         state: DroidThreadState,
         status: DroidSubagentOutcome["status"],
       ) {
-        state.backgroundCommands.clear();
+        if (state.backgroundCommands.size > 0) {
+          state.backgroundCommands.clear();
+          yield* updateProviderThread(state, {});
+        }
         yield* settleSubagents(state, backgroundSubagentsOf(state), { status, result: null });
+      });
+
+      const releaseBackgroundCommand = Effect.fnUntraced(function* (
+        state: DroidThreadState,
+        notification: DroidNotification,
+      ) {
+        const ended = droidBackgroundCommandEnded(notification);
+        if (ended === undefined || !state.backgroundCommands.delete(ended)) return;
+        yield* updateProviderThread(state, {});
       });
 
       /** A background task's report: the subagent ends with it, and the roster stops listing it. */
@@ -1231,6 +1248,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         // An awaited subagent ends with the turn that waits on it. A background one outlives the
         // turn, unless the process goes away with it.
         const processGone = outcome.disposition === "broken" || ended;
+        if (processGone) state.backgroundCommands.clear();
         // Droid drops queued steers on an interrupt, and a dead process takes them along. Its
         // discard notice can trail Stop's reply, and an idle session has nothing to match it to.
         if (outcome.kind === "interrupted" || processGone) {
@@ -1495,13 +1513,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       /**
-       * Stops the background Task subagents a Stop must stop: Droid offers no way to end a Task
-       * it has launched, so only the death of its process does. A turn still open is settled
+       * Stops the background Task subagents and commands a Stop must stop: Droid offers no way to
+       * end one it has launched, so only the death of its process does. A turn still open is settled
        * first so the process end cannot report it as a crash; otherwise that end retires the
        * tasks. Runs under the event permit, like every kill here. Returns whether it killed.
        */
       const stopBackgroundTasks = Effect.fnUntraced(function* (state: DroidThreadState) {
-        if (ended || closing || backgroundSubagentsOf(state).length === 0) return false;
+        if (ended || closing || !hasBackgroundWork(state)) return false;
         const turn = state.activeTurn;
         stopRequested = true;
         // Nothing more is sent to a process on its way out, and a turn still open must read as
@@ -1537,7 +1555,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
        * A native turn Droid starts on its own, once a background task has reported, has no t3 turn
        * to land in. The orchestrator is offered one; the events wait here until it starts it.
        */
-      const armWake = Effect.fnUntraced(function* (state: DroidThreadState, nativeTurnId: string) {
+      const armWake = Effect.fnUntraced(function* (
+        state: DroidThreadState,
+        nativeTurnId: string,
+        notification: DroidNotification,
+      ) {
         const appThreadId = state.providerThread.appThreadId;
         if (
           continuationRequests === undefined ||
@@ -1546,11 +1568,17 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           closing ||
           stopRequested
         ) {
+          yield* releaseBackgroundCommand(state, notification);
           return yield* logDebug(
             `Dropping the turn ${nativeTurnId} Droid started outside a turn: nothing can continue the thread with it.`,
           );
         }
-        const wake: DroidWake = { state, nativeTurnId, entries: [], finished: false };
+        const wake: DroidWake = {
+          state,
+          nativeTurnId,
+          entries: [{ kind: "notification", notification }],
+          finished: false,
+        };
         pendingWake = wake;
         yield* updateProviderSession("running", null);
         yield* continuationRequests.offer({
@@ -1595,7 +1623,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           return;
         }
         const wakeId = droidWakeMessageId(notification);
-        if (wakeId !== undefined) return yield* armWake(state, wakeId);
+        if (wakeId !== undefined) return yield* armWake(state, wakeId, notification);
         // Droid flips its working state on its own account all the time; that is not activity.
         if (notification.type === "droid_working_state_changed") return;
         yield* logDebug(
@@ -1636,8 +1664,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         const turn = state.activeTurn;
         if (notification.type === "create_message") {
-          const endedCommand = droidBackgroundCommandEnded(notification);
-          if (endedCommand !== undefined) state.backgroundCommands.delete(endedCommand);
+          // While idle the command stays listed until the wake it starts has a turn, which replays
+          // this message: a thread that lists nothing in between can be settled under the wake.
+          if (turn !== null) yield* releaseBackgroundCommand(state, notification);
           // Droid reports a finished background task as a message of its own, and does so while
           // idle as well: the task ended whether or not a turn is open to take the report.
           const completion = droidTaskCompletionOf(notification);
@@ -1682,7 +1711,6 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         const ctx = eventContext(state, turn);
         const startedCommand = droidBackgroundCommandStarted(turn.mapper, ctx, notification);
-        if (startedCommand !== undefined) state.backgroundCommands.add(startedCommand);
         const mapped = mapDroidNotification(turn.mapper, ctx, notification, yield* DateTime.now);
         if (mapped.unknownType !== undefined) {
           yield* logDebug(
@@ -1705,6 +1733,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         turn.mapper = mapped.state;
         yield* emitMapped(state, mapped.events);
+        if (startedCommand !== undefined) {
+          state.backgroundCommands.set(startedCommand.taskId, startedCommand);
+          yield* updateProviderThread(state, {});
+        }
         if (notification.type === "tool_call") {
           yield* projectTodoList(state, turn, field(notification, "toolUse"));
         }
@@ -2116,7 +2148,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           latestPlan: undefined,
           latestTodoList: undefined,
           subagents: new Map(),
-          backgroundCommands: new Set(),
+          backgroundCommands: new Map(),
         };
         noteStartedSession(settings, result);
         yield* measureContextLimits();
@@ -2163,7 +2195,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           latestPlan: undefined,
           latestTodoList: undefined,
           subagents: new Map(),
-          backgroundCommands: new Set(),
+          backgroundCommands: new Map(),
         };
         noteLoadedSession(result);
         yield* measureContextLimits();
@@ -3424,7 +3456,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             latestPlan: undefined,
             latestTodoList: undefined,
             subagents: new Map(),
-            backgroundCommands: new Set(),
+            backgroundCommands: new Map(),
           };
           return providerThread;
         }).pipe(permit.withPermits(1));

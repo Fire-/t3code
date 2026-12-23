@@ -8,17 +8,20 @@ import {
   ThreadId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ThreadProjection,
-  type ProviderReplayTranscript,
+  ProviderReplayTranscript,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 import { makeProviderReplayGate } from "@t3tools/provider-testing/replayGate";
 import { readProviderReplayTranscript } from "@t3tools/provider-testing/replayTranscript";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -28,6 +31,7 @@ import {
 } from "./Adapters/DroidAdapterV2.testkit.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   DROID_BACKGROUND_SUBAGENT_PROMPT,
@@ -41,6 +45,10 @@ import {
 
 const threadId = ThreadId.make("thread:droid-queued-messages");
 const projectId = ProjectId.make("project:droid-queued-messages");
+
+const decodeTranscriptJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ProviderReplayTranscript),
+);
 
 const readTranscript = (fixture: string) =>
   readProviderReplayTranscript(
@@ -257,6 +265,96 @@ it.effect(
         }),
       );
     }),
+);
+
+/** The recorded background Task as a `fireAndForget` Execute command, which Droid reports alike. */
+const withBackgroundCommand = Effect.fnUntraced(function* (transcript: ProviderReplayTranscript) {
+  const recorded = JSON.stringify({
+    ...transcript,
+    entries: transcript.entries.filter(
+      (entry) =>
+        entry.type !== "emit_inbound" || entry.label !== "notification:child_session_available",
+    ),
+  });
+  const toolUseId = /"toolUseId":"([^"]+)"/u.exec(recorded)?.[1];
+  if (toolUseId === undefined) return assert.fail("the transcript has no tool result");
+  const command = yield* decodeTranscriptJson(
+    recorded
+      .replaceAll(recordedWakeId(transcript), `execute-completion:${toolUseId}`)
+      .replaceAll('"name":"Task"', '"name":"Execute"')
+      .replaceAll('"description":"sleeper"', '"command":"sleep 10"')
+      .replaceAll('"await":false', '"fireAndForget":true'),
+  );
+  return { transcript: command, toolUseId };
+});
+
+it.effect("a background command holds its thread from settling until its wake has run", () =>
+  Effect.gen(function* () {
+    const { transcript, toolUseId } = yield* withBackgroundCommand(
+      yield* readTranscript("droid_background_subagent"),
+    );
+    const gate = makeProviderReplayGate([DROID_TASK_COMPLETION_LABEL]);
+    yield* withDroidReplay(
+      transcript,
+      { gate },
+      Effect.fn(function* ({ orchestrator, worker, cwd, watch }) {
+        const settlement = Effect.gen(function* () {
+          const shell = yield* orchestrator.getThreadShell(threadId);
+          if (shell === null) return assert.fail("the thread has no shell");
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          return {
+            listed: (shell.pendingBackgroundTasks ?? []).map((task) => task.taskId),
+            delegated: delegatedTaskProgress(projection).state,
+            offered: ThreadSettlementService.isAutoSettlementCandidate(
+              shell,
+              yield* Clock.currentTimeMillis,
+            ),
+          };
+        });
+
+        yield* createThread(orchestrator, cwd);
+        const rootCompleted = yield* watch(isRunCompleted);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("first"),
+          threadId,
+          messageId: MessageId.make("first"),
+          text: DROID_BACKGROUND_SUBAGENT_PROMPT,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(rootCompleted);
+        yield* Effect.promise(() => gate.waitForReached(DROID_TASK_COMPLETION_LABEL));
+        yield* worker.drain();
+        assert.deepEqual(yield* settlement, {
+          listed: [toolUseId],
+          delegated: "waiting_for_children",
+          offered: false,
+        });
+
+        const wakeCreated = yield* watch((event) => event.type === "run.created");
+        const wakeCompleted = yield* watch(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.ordinal === 2 &&
+            event.payload.status === "completed",
+        );
+        gate.release(DROID_TASK_COMPLETION_LABEL);
+        yield* Fiber.join(wakeCreated);
+        yield* worker.drain();
+        yield* Fiber.join(wakeCompleted);
+        yield* worker.drain();
+        assert.deepEqual(yield* settlement, {
+          listed: [],
+          delegated: "result_available",
+          offered: true,
+        });
+      }),
+    );
+  }),
 );
 
 it.effect.each(["queue_after_active", "start_immediately"] as const)(

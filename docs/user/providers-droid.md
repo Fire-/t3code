@@ -106,6 +106,10 @@ restarts. When one finishes
 while the thread is idle, Droid's follow-up appears as a new turn. Droid's questions appear in the
 composer like those of other providers.
 
+Droid also follows up when a command it runs in the background ends, so the thread counts as waiting
+until then and does not settle on its own. That includes a dev server Droid leaves running. **Stop**
+ends background commands and subagents along with the turn.
+
 Droid loads its skills, custom droids, `AGENTS.md`, and MCP servers as it does in a terminal. They
 do not appear in T3 Code's slash or `$` menus.
 

@@ -9,6 +9,7 @@ import {
   type NodeId,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ModelSwitch,
+  type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PlanStep,
   type OrchestrationV2ProviderRef,
@@ -1354,23 +1355,36 @@ function mapToolResult(
 }
 
 /**
- * The tool use id of a `fireAndForget` Execute command a tool result reports as started. It runs
- * on after the turn, until Droid's `execute-completion:` message or the end of its process.
+ * The `fireAndForget` Execute command a tool result reports as started. It runs on after the turn,
+ * until Droid's `execute-completion:` message or the end of its process. Droid always resumes the
+ * agent when it ends, so it is awaited.
  */
 export function droidBackgroundCommandStarted(
   state: DroidMapperState,
   ctx: DroidEventContext,
   notification: DroidNotification,
-): string | undefined {
+): OrchestrationV2PendingBackgroundTask | undefined {
   if (notification.type !== "tool_result" || notification["isError"] === true) return undefined;
   const toolUseId = asTrimmed(notification["toolUseId"]);
-  const tool =
-    toolUseId === undefined ? undefined : state.tools.get(toolNativeItemId(ctx, toolUseId));
-  return tool?.name === "Execute" &&
-    Predicate.isObject(tool.input) &&
-    tool.input["fireAndForget"] === true
-    ? toolUseId
-    : undefined;
+  if (toolUseId === undefined) return undefined;
+  const nativeItemId = toolNativeItemId(ctx, toolUseId);
+  const tool = state.tools.get(nativeItemId);
+  if (
+    tool?.name !== "Execute" ||
+    !Predicate.isObject(tool.input) ||
+    tool.input["fireAndForget"] !== true
+  ) {
+    return undefined;
+  }
+  const description = asTrimmed(tool.input["summary"]) ?? asTrimmed(tool.input["command"]);
+  return {
+    taskId: toolUseId,
+    kind: "command",
+    nativeItemId,
+    ...(ctx.runId === null ? {} : { runId: ctx.runId }),
+    ...(description === undefined ? {} : { description }),
+    awaited: true,
+  };
 }
 
 /**

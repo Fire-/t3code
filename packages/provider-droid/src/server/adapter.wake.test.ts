@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import {
   assistantItems,
@@ -25,6 +26,7 @@ import {
   methodsOf,
   openItems,
   openRuntime,
+  providerThreadUpdates,
   providerTurnsOf,
   requestsOf,
   runIdFor,
@@ -37,7 +39,11 @@ import {
   type OpenRuntime,
   type WakeSource,
 } from "./adapterHarness.testkit.ts";
-import { FAKE_DROID_DEFAULT_SETTINGS, makeFakeDroid } from "./fakeDroid.testkit.ts";
+import {
+  FAKE_DROID_DEFAULT_SETTINGS,
+  makeFakeDroid,
+  type FakeDroidProcess,
+} from "./fakeDroid.testkit.ts";
 
 const isTurnStartError = Schema.is(ProviderAdapter.ProviderAdapterTurnStartError);
 const isInterruptError = Schema.is(ProviderAdapter.ProviderAdapterInterruptError);
@@ -89,6 +95,42 @@ const pending = (opened: OpenRuntime, thread: OrchestrationV2ProviderThread) =>
       yield* opened.runtime.hasPendingBackgroundWorkForThread!(thread),
     ];
   });
+
+const executeReturns = Effect.fnUntraced(function* (
+  process: FakeDroidProcess,
+  id: string,
+  input: Record<string, unknown>,
+  content: string,
+) {
+  yield* process.emit({
+    type: "tool_call",
+    toolUse: { type: "tool_use", id, name: "Execute", input },
+  });
+  yield* process.emit({ type: "tool_result", toolUseId: id, content, isError: false });
+});
+
+const BACKGROUND_COMMAND = "tool-bg";
+const launchBackgroundCommand = (process: FakeDroidProcess, id = BACKGROUND_COMMAND) =>
+  executeReturns(
+    process,
+    id,
+    { command: "sleep 3600", fireAndForget: true },
+    "Background process started (PID: 4242)",
+  );
+
+/** An idle runtime whose first turn ended with a background command still running. */
+const idleWithBackgroundCommand = Effect.fnUntraced(function* () {
+  const idle = yield* idleRuntime();
+  yield* startTurn(idle.opened.runtime, idle.thread, { runtimeMode: "auto" });
+  yield* launchBackgroundCommand(idle.process);
+  yield* idle.process.emit(completed(1));
+  yield* idle.opened.takeEvent(isTerminal);
+  return idle;
+});
+
+const rosterOf = (events: Events) =>
+  providerThreadUpdates(events).at(-1)?.pendingBackgroundTasks ?? [];
+const listedIds = (events: Events) => rosterOf(events).map((task) => task.taskId);
 
 const dispatch = (offer: { readonly dispatchIfCurrent?: unknown }) => {
   const run = offer.dispatchIfCurrent;
@@ -240,29 +282,17 @@ describe("DroidAdapterV2 wake buffering", () => {
     () =>
       Effect.gen(function* () {
         const { opened, thread, offers, process } = yield* idleRuntime();
-        const execute = (id: string, input: Record<string, unknown>, content: string) =>
-          Effect.gen(function* () {
-            yield* process.emit({
-              type: "tool_call",
-              toolUse: { type: "tool_use", id, name: "Execute", input },
-            });
-            yield* process.emit({ type: "tool_result", toolUseId: id, content, isError: false });
-          });
 
         yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
-        yield* execute("tool-fg", { command: "ls" }, "a.ts");
-        yield* execute(
-          "tool-bg",
-          { command: "sleep 3600", fireAndForget: true },
-          "Background process started (PID: 4242)",
-        );
+        yield* executeReturns(process, "tool-fg", { command: "ls" }, "a.ts");
+        yield* launchBackgroundCommand(process);
         yield* process.emit(completed(1));
         yield* opened.takeEvent(isTerminal);
         assert.deepStrictEqual(yield* pending(opened, thread), [true, true]);
 
         yield* wakeStarts(
           { process },
-          { id: "tool-bg", source: "execute-completion", reply: "Slept.", complete: true },
+          { id: BACKGROUND_COMMAND, source: "execute-completion", reply: "Slept.", complete: true },
         );
         yield* Queue.take(offers);
         yield* sessionBecomes(opened, "running");
@@ -278,6 +308,220 @@ describe("DroidAdapterV2 wake buffering", () => {
         assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+
+  describe("the background Execute commands the thread lists", () => {
+    it.effect(
+      "a command is listed as awaited work before its turn ends, and until its wake has a turn",
+      () =>
+        Effect.gen(function* () {
+          const { opened, thread, offers, process } = yield* idleRuntime();
+          yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+          yield* executeReturns(process, "tool-fg", { command: "ls" }, "a.ts");
+          yield* launchBackgroundCommand(process);
+          yield* process.emit(completed(1));
+          const terminal = yield* opened.takeEvent(isTerminal);
+
+          const beforeTerminal = opened.all.slice(0, opened.all.indexOf(terminal));
+          assert.deepStrictEqual(
+            rosterOf(beforeTerminal).map(({ nativeItemId: _, ...task }) => task),
+            [
+              {
+                taskId: BACKGROUND_COMMAND,
+                kind: "command",
+                runId: runIdFor(1),
+                description: "sleep 3600",
+                awaited: true,
+              },
+            ],
+          );
+          const nativeItemId = rosterOf(beforeTerminal)[0]?.nativeItemId;
+          assert.isTrue(
+            opened.all.some(
+              (event) =>
+                event.type === "turn_item.updated" &&
+                event.turnItem.type === "command_execution" &&
+                event.turnItem.input === "sleep 3600" &&
+                event.turnItem.nativeItemRef?.nativeId === nativeItemId,
+            ),
+            "the entry names the command's own item",
+          );
+          assert.isTrue(backgroundWorkHoldsCompletion(rosterOf(opened.all)));
+
+          yield* wakeStarts(
+            { process },
+            {
+              id: BACKGROUND_COMMAND,
+              source: "execute-completion",
+              reply: "Slept.",
+              complete: true,
+            },
+          );
+          yield* Queue.take(offers);
+          assert.isTrue(
+            backgroundWorkHoldsCompletion(rosterOf(opened.all)),
+            "a wake no turn owns yet still holds the thread",
+          );
+
+          yield* startTurn(opened.runtime, thread, {
+            runOrdinal: 2,
+            continuation: true,
+            runtimeMode: "auto",
+          });
+          const wakeTerminal = yield* opened.takeEvent(isTerminal);
+          assert.deepStrictEqual(
+            rosterOf(opened.all.slice(0, opened.all.indexOf(wakeTerminal))),
+            [],
+          );
+          assert.deepStrictEqual(rosterOf(opened.all), []);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a command launched from a Script is listed", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* process.emit({
+          type: "tool_call",
+          toolUse: { type: "tool_use", id: "script", name: "Script", input: { script: "…" } },
+        });
+        yield* process.emit({
+          type: "create_message",
+          message: {
+            id: "script-call",
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: BACKGROUND_COMMAND,
+                name: "Execute",
+                input: { summary: "Run checks", command: "vp run check", fireAndForget: true },
+                scriptExecution: { outerToolUseId: "script" },
+              },
+            ],
+          },
+        });
+        for (const toolUseId of [BACKGROUND_COMMAND, "script"]) {
+          yield* process.emit({ type: "tool_result", toolUseId, content: "ok", isError: false });
+        }
+        yield* process.emit(completed(1));
+        yield* opened.takeEvent(isTerminal);
+
+        assert.deepStrictEqual(
+          rosterOf(opened.all).map(({ taskId, description, awaited }) => ({
+            taskId,
+            description,
+            awaited,
+          })),
+          [{ taskId: BACKGROUND_COMMAND, description: "Run checks", awaited: true }],
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a command that ends while a turn is open leaves the list without a wake", () =>
+      Effect.gen(function* () {
+        const { opened, thread, offers, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* launchBackgroundCommand(process, "tool-ends");
+        yield* launchBackgroundCommand(process, "tool-runs-on");
+        yield* process.emit(wakeMessage("tool-ends", "execute-completion"));
+        yield* process.emit(completed(1));
+        yield* opened.takeEvent(isTerminal);
+
+        assert.deepStrictEqual(listedIds(opened.all), ["tool-runs-on"]);
+        assert.strictEqual(yield* Queue.size(offers), 0);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a user's turn that takes over the wake clears the command", () =>
+      Effect.gen(function* () {
+        const { opened, thread, offers, process } = yield* idleWithBackgroundCommand();
+        yield* wakeStarts(
+          { process },
+          {
+            id: BACKGROUND_COMMAND,
+            source: "execute-completion",
+            reply: "Slept.",
+            complete: true,
+          },
+        );
+        yield* Queue.take(offers);
+
+        yield* startTurn(opened.runtime, thread, { runOrdinal: 2, runtimeMode: "auto" });
+        yield* process.emit(completed(2));
+        yield* opened.takeEvent(isTerminal);
+
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a Stop while only a command runs kills the process and clears the list", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleWithBackgroundCommand();
+        assert.deepStrictEqual(listedIds(opened.all), [BACKGROUND_COMMAND]);
+
+        yield* opened.runtime.interruptTurn({
+          providerThread: thread,
+          providerTurnId: "settled-turn" as never,
+          requestRuntimeRestart: true,
+        });
+        yield* Deferred.await(opened.streamEnded);
+
+        assert.deepStrictEqual(process.signals(), ["SIGTERM"]);
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+        assert.strictEqual(sessionStatuses(opened.all).at(-1), "stopped");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a process that dies while idle clears the list", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleWithBackgroundCommand();
+        assert.deepStrictEqual(listedIds(opened.all), [BACKGROUND_COMMAND]);
+
+        yield* process.exit(1);
+        yield* Deferred.await(opened.streamEnded);
+
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a process that dies during a turn clears the list before the terminal", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* launchBackgroundCommand(process);
+        yield* process.settle;
+        assert.deepStrictEqual(listedIds(opened.all), [BACKGROUND_COMMAND]);
+
+        yield* process.exit(1);
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.deepStrictEqual(rosterOf(opened.all.slice(0, opened.all.indexOf(terminal))), []);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a wake nothing can continue clears the command it reports", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakeDroid();
+        const opened = yield* openRuntime(fake, { runtimeMode: "auto" });
+        const thread = yield* ensure(opened, { runtimeMode: "auto" });
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* launchBackgroundCommand(fake.current());
+        yield* fake.current().emit(completed(1));
+        yield* opened.takeEvent(isTerminal);
+
+        yield* wakeStarts(
+          { process: fake.current() },
+          { id: BACKGROUND_COMMAND, source: "execute-completion" },
+        );
+
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+  });
 
   it.effect(
     "[VAL-SUB-009] a permission request the wake raises is held until a turn owns it, then shown and answered",
