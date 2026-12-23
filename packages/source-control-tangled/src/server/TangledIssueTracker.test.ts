@@ -111,7 +111,7 @@ describe("listing", () => {
         );
         assert.include(
           calls.map(({ line }) => line),
-          "issue list --state open --limit 1000 --order newest --template json",
+          "issue list --state open --limit 2 --order newest --template json",
         );
       }),
     ),
@@ -146,6 +146,44 @@ describe("listing", () => {
       }),
     ),
   );
+
+  it.effect("reads only the rows a page needs, and more when newer issues moved it", () => {
+    const rows = Array.from({ length: 40 }, (_, index) => ({
+      ...issueList[0],
+      uri: `at://did:plc:repo/org.tangled.track.ticket/${140 - index}`,
+      value: {
+        ...issueList[0]!.value,
+        createdAt: `2026-11-22T12:00:${String(59 - index).padStart(2, "0")}.000Z`,
+      },
+    }));
+    let listed = rows.slice(20);
+    return using(
+      {
+        "issue list": (input) =>
+          answer(listed.slice(0, Number(input.args[input.args.indexOf("--limit") + 1])))(input),
+      },
+      (tracker, calls) =>
+        Effect.gen(function* () {
+          const limits = () =>
+            calls.flatMap(({ line }) => /^issue list .*--limit (\d+)/u.exec(line)?.[1] ?? []);
+          const read = (cursor?: string) =>
+            tracker
+              .listIssues({ ...list, limit: 3, ...(cursor === undefined ? {} : { cursor }) })
+              .pipe(Effect.map((page) => ({ ...page, keys: page.items.map(({ key }) => key) })));
+          const first = yield* read();
+          assert.deepStrictEqual(first.keys, ["120", "119", "118"]);
+          const second = yield* read(first.nextCursor!);
+          assert.deepStrictEqual(second.keys, ["117", "116", "115"]);
+          assert.deepStrictEqual(limits(), ["4", "7"]);
+          listed = rows;
+          const third = yield* read(second.nextCursor!);
+          assert.deepStrictEqual(third.keys, ["114", "113", "112"]);
+          assert.deepStrictEqual(limits().slice(2), ["10", "20", "40"]);
+          yield* tracker.listIssues({ ...list, limit: 3, query: "hangs" });
+          assert.strictEqual(limits().at(-1), "1000");
+        }),
+    );
+  });
 
   it.effect("matches people, text and labels itself, since Tangled only filters by state", () =>
     using({}, (tracker) =>

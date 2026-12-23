@@ -172,26 +172,39 @@ export const make = Effect.gen(function* () {
         const operation = "listIssues";
         const wantedLabels = (input.labels ?? []).map((label) => label.toLowerCase());
         const labelList = readLabels(operation, input);
-        const [rows, labels, viewerDid, assigneeDid] = yield* Effect.all(
+        const limit = Math.max(1, input.limit);
+        const [cursorDate, cursorKey, listedBefore] = input.cursor?.split("~") ?? [];
+        const resumeAfter = input.cursor && `${cursorDate}~${cursorKey}`;
+        const narrowed =
+          input.involvement !== "all" ||
+          input.assignee !== undefined ||
+          wantedLabels.length > 0 ||
+          Boolean(input.query?.trim());
+        // One row past the page says whether another follows.
+        const pageEnd = (input.cursor ? Number(listedBefore) : 0) + limit + 1;
+        let rowLimit = narrowed || !(pageEnd < MAX_LIST_ROWS) ? MAX_LIST_ROWS : pageEnd;
+        const readRows = (rowCount: number) =>
+          cli.json(
+            {
+              ...target(operation, input),
+              // The CLI orders by creation and filters by state alone.
+              args: [
+                "issue",
+                "list",
+                "--state",
+                input.state,
+                "--limit",
+                String(rowCount),
+                "--order",
+                "newest",
+              ],
+              timeoutMs: LIST_TIMEOUT_MS,
+            },
+            decodeTicketList,
+          );
+        const [firstRows, labels, viewerDid, assigneeDid] = yield* Effect.all(
           [
-            cli.json(
-              {
-                ...target(operation, input),
-                // The CLI orders by creation and filters by state alone.
-                args: [
-                  "issue",
-                  "list",
-                  "--state",
-                  input.state,
-                  "--limit",
-                  String(MAX_LIST_ROWS),
-                  "--order",
-                  "newest",
-                ],
-                timeoutMs: LIST_TIMEOUT_MS,
-              },
-              decodeTicketList,
-            ),
+            readRows(rowLimit),
             // Unread labels only go missing from a row, unless the list is narrowed by them.
             wantedLabels.length > 0 ? labelList : labelList.pipe(Effect.orElseSucceed(() => [])),
             input.involvement === "all"
@@ -222,27 +235,33 @@ export const make = Effect.gen(function* () {
         const sortedBy = (issue: TrackerIssueSummary) =>
           input.sort === "created" ? issue.createdAt : issue.updatedAt;
         const position = (issue: TrackerIssueSummary) => `${sortedBy(issue)}~${issue.key}`;
-        const matching = rows
-          .flatMap((ticket) => {
-            const issue = mapIssue(ticket, { ...context, handles: NO_HANDLES });
-            if (
-              issue === null ||
-              !isInvolved(ticket) ||
-              (assigneeDid !== null && !assigneeDids(ticket).includes(assigneeDid))
-            )
-              return [];
-            const carried = new Set(issue.labels.map((label) => label.name.toLowerCase()));
-            if (!wantedLabels.every((label) => carried.has(label))) return [];
-            const text =
-              `${issue.title} ${issue.displayKey} ${issue.author?.login ?? ""} ${markupText(ticket.value.body)}`.toLowerCase();
-            return words.every((word) => text.includes(word)) ? [{ ticket, issue }] : [];
-          })
-          .toSorted((left, right) => position(right.issue).localeCompare(position(left.issue)))
-          .filter(
-            ({ issue }) =>
-              input.cursor === undefined || position(issue).localeCompare(input.cursor) < 0,
-          );
-        const delivered = matching.slice(0, Math.max(1, input.limit));
+        const match = (rows: typeof firstRows) =>
+          rows
+            .flatMap((ticket) => {
+              const issue = mapIssue(ticket, { ...context, handles: NO_HANDLES });
+              if (
+                issue === null ||
+                !isInvolved(ticket) ||
+                (assigneeDid !== null && !assigneeDids(ticket).includes(assigneeDid))
+              )
+                return [];
+              const carried = new Set(issue.labels.map((label) => label.name.toLowerCase()));
+              if (!wantedLabels.every((label) => carried.has(label))) return [];
+              const text =
+                `${issue.title} ${issue.displayKey} ${issue.author?.login ?? ""} ${markupText(ticket.value.body)}`.toLowerCase();
+              return words.every((word) => text.includes(word)) ? [{ ticket, issue }] : [];
+            })
+            .toSorted((left, right) => position(right.issue).localeCompare(position(left.issue)))
+            .filter(({ issue }) => !resumeAfter || position(issue).localeCompare(resumeAfter) < 0);
+        let rows = firstRows;
+        let matching = match(rows);
+        // Issues opened since the last page push this one further down.
+        while (matching.length <= limit && rows.length >= rowLimit && rowLimit < MAX_LIST_ROWS) {
+          rowLimit = Math.min(rowLimit * 2, MAX_LIST_ROWS);
+          rows = yield* readRows(rowLimit);
+          matching = match(rows);
+        }
+        const delivered = matching.slice(0, limit);
         const handles = yield* tickets.handles(
           delivered.flatMap(({ ticket }) => [...unnamedAccounts(ticket)]),
         );
@@ -254,7 +273,7 @@ export const make = Effect.gen(function* () {
           nextCursor:
             last === undefined || matching.length === delivered.length
               ? null
-              : position(last.issue),
+              : `${position(last.issue)}~${rows.length - matching.length + delivered.length}`,
         };
       },
       (effect) => effect.pipe(mapError("listIssues")),
