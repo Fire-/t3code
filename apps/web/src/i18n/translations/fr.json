@@ -4518,6 +4518,7 @@
   "6e389393e0a32fda": "Votre prochain message démarre une nouvelle session",
   "e037b5138d879a2a": "L’agent ne verra pas les messages précédents de ce fil.",
   "47d48991411b7be7": "Garder la session actuelle",
+  "45c49aa3e3662fe7": [["count", "plural", { "one": ["L’agent a posé ", ["count"], " question · Ouvrir"], "other": ["L’agent a posé ", ["count"], " questions · Ouvrir"] }]],
   "fb0ed973eddc882d": "Modifiez ou appuyez sur Échap pour annuler",
   "00a790e096f9fa31": [["count", "plural", { "one": "Envoi dès que l’image est prête", "other": ["Envoi dès que les ", ["count"], " images sont prêtes"] }]],
   "1f7eedafdb6423d7": "Envoi du message",
