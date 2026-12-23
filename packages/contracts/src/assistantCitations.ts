@@ -20,6 +20,8 @@ export const AssistantCitation = Schema.Struct({
   comment: Schema.optional(
     Schema.String.check(Schema.isMaxLength(ASSISTANT_CITATION_MAX_COMMENT_LENGTH)),
   ),
+  /** Absent for an assistant response; "user" when the quote is from the user's own message. */
+  author: Schema.optional(Schema.Literal("user")),
   start: NonNegativeInt.check(Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER)),
   end: NonNegativeInt.check(Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER)),
   prefix: Schema.String.check(Schema.isMaxLength(ASSISTANT_CITATION_CONTEXT_LENGTH)),

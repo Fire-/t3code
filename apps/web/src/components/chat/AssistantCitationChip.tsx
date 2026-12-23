@@ -8,6 +8,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { PencilIcon, QuoteIcon } from "lucide-react";
 import {
+  use,
   useEffect,
   useEffectEvent,
   useRef,
@@ -16,6 +17,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  captureTapCiteItem,
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,
 } from "~/lib/assistantTextSelection";
@@ -26,6 +28,7 @@ import {
 } from "../../lib/assistantCitationNavigation";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "~/lib/utils";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -35,8 +38,10 @@ import {
 } from "./AssistantCitationCommentEditor";
 import { resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { observeAssistantCitationCommentSource } from "./AssistantCitationSource";
+import { holdCitationCommentOpen } from "./citationCommentPresence";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { textDirection } from "~/textDirection";
+import { OwnerMessageAuthorContext } from "./TimelineRowParts";
 
 function useCitationSourceLinkProps(citation: AssistantCitation) {
   const navigate = useNavigate();
@@ -86,6 +91,14 @@ function resolveCommentAnchorRect({ source, range, clickedAt }: AssistantCitatio
 
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
+/** Who a quote from the user's own message is by, as the timeline names the owner; null otherwise. */
+function useOwnQuoteAuthor(citation: AssistantCitation): string | null {
+  const gt = useGT();
+  const owner = use(OwnerMessageAuthorContext);
+  if (citation.author !== "user") return null;
+  return owner ?? gt({ context: "author of the user's own message" })`You`;
+}
+
 export const citationCardClassName =
   "block min-w-0 rounded-lg bg-black/10 px-2.5 py-1.5 text-start text-sm text-muted-foreground! no-underline! wrap-break-word hover:bg-black/14 focus-visible:outline-2 focus-visible:outline-ring dark:bg-black/35 dark:hover:bg-black/50";
 
@@ -127,6 +140,7 @@ function ResponseCard({
     // One copy boundary for the card and its comment, so a copied card carries the comment once.
     <span
       data-markdown-copy={copyMarkdown}
+      data-citation-card
       className={cn("block", !leading && "mt-[0.65rem]", !trailing && "mb-[0.65rem]")}
     >
       <Link
@@ -135,6 +149,7 @@ function ResponseCard({
         data-markdown-copy={cardCopyMarkdown}
         // The response is findable in its own message; here it is clamped and mostly hidden.
         data-thread-find-ignore
+        data-citation-excluded
         aria-label={label}
         // The message's markdown styles colour and underline links; a card is neither.
         className={citationCardClassName}
@@ -145,7 +160,11 @@ function ResponseCard({
         </span>
       </Link>
       {comment ? (
-        <span className="mt-1.5 block whitespace-pre-wrap" dir={textDirection(comment)}>
+        <span
+          data-citation-comment
+          className="mt-1.5 block whitespace-pre-wrap"
+          dir={textDirection(comment)}
+        >
           {comment}
         </span>
       ) : null}
@@ -164,14 +183,21 @@ export function AssistantCitationEmbed({
   trailing: boolean;
 }) {
   const gt = useGT();
+  const ownAuthor = useOwnQuoteAuthor(citation);
   const wholeResponse = citation.prefix === "" && citation.suffix === "";
   const { comment, ...quoted } = citation;
+  const quoteLabel = assistantCitationLabel(quoted);
   return (
     <ResponseCard
       citation={citation}
       copyMarkdown={serializeAssistantCitation(citation)}
       cardCopyMarkdown={serializeAssistantCitation(quoted)}
-      label={gt`Go to quoted response: ${{ label: assistantCitationLabel(quoted) }}`}
+      title={ownAuthor ?? undefined}
+      label={
+        ownAuthor === null
+          ? gt`Go to quoted response: ${{ label: quoteLabel }}`
+          : gt`Go to your quoted message: ${{ label: quoteLabel }}`
+      }
       comment={comment}
       leading={leading}
       trailing={trailing}
@@ -230,6 +256,8 @@ export function AssistantCitationChip({
     speechTarget?: AssistantCitationSpeechTarget | undefined;
     onOpenChange: (open: boolean) => void;
     onCancel?: () => void;
+    /** A new cite whose box stays open for a tap on another item; that item's cite replaces it. */
+    onYieldToNextCite?: () => void;
     onSave: (comment: string) => boolean;
     onSaveAndSend?: (comment: string) => boolean;
     onDraftChange?: (comment: string) => void;
@@ -239,11 +267,14 @@ export function AssistantCitationChip({
   const gt = useGT();
   const view = useOwnerWindow();
   const sourceLinkProps = useCitationSourceLinkProps(citation);
+  const ownAuthor = useOwnQuoteAuthor(citation);
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const draftCommentRef = useRef<string | null>(null);
   const editorRef = useRef<AssistantCitationCommentEditorHandle>(null);
+  const commentTriggerRef = useRef<HTMLButtonElement>(null);
   const [voiceSetupOpen, setVoiceSetupOpen] = useState(false);
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
   const [unavailableSourceAnchor, setUnavailableSourceAnchor] =
     useState<AssistantCitationSourceAnchor | null>(null);
   const commentOpen = commentEditor?.open ?? false;
@@ -252,6 +283,10 @@ export function AssistantCitationChip({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops the uncommitted comment draft held in a ref once the parent closes the comment editor
   useEffect(() => {
     if (!commentOpen) draftCommentRef.current = null;
+  }, [commentOpen]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
+  useEffect(() => {
+    if (commentOpen) return holdCitationCommentOpen();
   }, [commentOpen]);
   const settleDraft = (reason: string): boolean => {
     const dismissal = resolveAssistantCitationCommentDismissal({
@@ -275,7 +310,20 @@ export function AssistantCitationChip({
     });
     return !finishing && settleDraft(reason);
   };
-  // The timeline virtualizes rows, so a vanished source is routine; the user may still be typing.
+  // Closing an empty new cite keeps its chip, and the tap's click is about to cite the tapped
+  // item; staying open lets that cite take this one's place. A typed comment closes and saves.
+  const yieldsToTappedItem = (reason: string, event: Event | undefined): boolean =>
+    reason === "outside-press" &&
+    commentEditor?.onYieldToNextCite !== undefined &&
+    !citation.comment &&
+    !draftCommentRef.current?.trim() &&
+    editorRef.current?.active() !== true &&
+    captureTapCiteItem(
+      event?.target ?? null,
+      event instanceof MouseEvent ? { x: event.clientX, y: event.clientY } : undefined,
+    ) !== null;
+  // The timeline virtualizes rows and folds finished turns, so cited text can vanish mid-typing.
+  // Re-anchor at the chip instead of closing, which would drop the typist into the composer.
   const onSourceUnavailable = useEffectEvent(() => {
     if (sourceAnchor) setUnavailableSourceAnchor(sourceAnchor);
   });
@@ -314,14 +362,38 @@ export function AssistantCitationChip({
         getBoundingClientRect: () => resolveCommentAnchorRect(activeSourceAnchor),
       }
     : undefined;
+  // On a phone the soft keyboard shrinks the window under the cited text and pushes an
+  // anchored box off screen; docked on the composer, it rises with it above the keyboard.
+  const placement = coarsePointer
+    ? ({
+        side: "top",
+        align: "center",
+        anchor: () =>
+          commentTriggerRef.current?.closest<HTMLElement>(
+            '[data-chat-composer-main-surface="true"]',
+          ) ?? commentTriggerRef.current,
+        collisionAvoidance: { side: "none" },
+        width: "anchor",
+      } as const)
+    : ({
+        side: activeSourceAnchor && !activeSourceAnchor.clickedAt ? "bottom" : "top",
+        align: "end",
+        anchor: popupAnchor,
+        width: "md",
+      } as const);
   const label = assistantCitationLabel(citation);
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}
       className="inline-flex min-w-0 items-center gap-[0.2em] self-baseline text-inherit no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current rounded-sm"
-      aria-label={gt`View cited assistant text: ${{ label }}`}
+      aria-label={
+        ownAuthor === null
+          ? gt`View cited assistant text: ${{ label }}`
+          : gt`View your cited message: ${{ label }}`
+      }
     >
       <QuoteIcon aria-hidden="true" />
+      {ownAuthor === null ? null : <span className="shrink-0 font-medium">{ownAuthor}</span>}
       <ContextChipLabel className="max-w-[16em]" dir={textDirection(label)}>
         {label}
       </ContextChipLabel>
@@ -339,6 +411,11 @@ export function AssistantCitationChip({
         <Popover
           open={commentEditor.open && !voiceSetupOpen}
           onOpenChange={(open, eventDetails) => {
+            if (!open && yieldsToTappedItem(eventDetails.reason, eventDetails.event)) {
+              eventDetails.cancel();
+              commentEditor.onYieldToNextCite?.();
+              return;
+            }
             if (!open && !settleDraftOnClose(eventDetails.reason)) {
               eventDetails.cancel();
               return;
@@ -348,6 +425,7 @@ export function AssistantCitationChip({
         >
           <PopoverTrigger
             aria-label={citation.comment ? gt`Edit citation comment` : gt`Add comment to citation`}
+            ref={commentTriggerRef}
             data-citation-comment-trigger="true"
             render={<ContextChipAction />}
           >
@@ -358,15 +436,14 @@ export function AssistantCitationChip({
               // The editor stays mounted while its voice setup dialog replaces the popover.
               keepMounted
               {...composerFloatingLayerProps}
-              side={activeSourceAnchor && !activeSourceAnchor.clickedAt ? "bottom" : "top"}
-              align="end"
+              {...placement}
               alignOffset={
-                activeSourceAnchor?.clickedAt
+                !coarsePointer && activeSourceAnchor?.clickedAt
                   ? () => -(saveOffset(commentPopupRef.current)?.x ?? 0)
                   : undefined
               }
               sideOffset={
-                activeSourceAnchor?.clickedAt
+                !coarsePointer && activeSourceAnchor?.clickedAt
                   ? ({ side, positioner }) => {
                       const offset = saveOffset(commentPopupRef.current);
                       if (!offset || side !== "top") return 4;
@@ -378,8 +455,9 @@ export function AssistantCitationChip({
                     }
                   : undefined
               }
-              anchor={popupAnchor}
               initialFocus={() => {
+                // Focus would open the soft keyboard; tapping the field opens it instead.
+                if (coarsePointer) return false;
                 const input = commentInputRef.current;
                 if (input) {
                   input.focus({ preventScroll: true });
@@ -394,8 +472,10 @@ export function AssistantCitationChip({
                   ? () => {
                       const activeElement = document.activeElement;
                       if (
-                        activeElement === document.body ||
-                        (activeElement !== null && commentPopupRef.current?.contains(activeElement))
+                        !coarsePointer &&
+                        (activeElement === document.body ||
+                          (activeElement !== null &&
+                            commentPopupRef.current?.contains(activeElement)))
                       ) {
                         commentEditor.onRestoreFocus?.();
                       }
@@ -405,7 +485,6 @@ export function AssistantCitationChip({
               }
               ref={commentPopupRef}
               aria-label={gt`Edit citation comment`}
-              width="md"
               padding="compact"
               onPointerDown={(event) => event.stopPropagation()}
             >
