@@ -343,7 +343,7 @@
   "d3fb0919525e849b": "Ten plik zawiera dane binarne i nie można go wyświetlić jako tekstu.",
   "aba618e6a2fb5f83": "Podgląd ograniczony do pierwszego 1 MB obciętego pliku.",
   "2f88c222a37f8bb1": "Stuknij inny wiersz, aby zaznaczyć zakres",
-  "96d0a9d0e6ec43e4": [["count", "plural", { "one": [["count"], " wiersz"], "few": [["count"], " wiersze"], "many": [["count"], " wierszy"], "other": [["count"], " wierszy"] }]],
+  "96d0a9d0e6ec43e4": [["count", "plural", { "few": [["count"], " wiersze"], "many": [["count"], " wierszy"], "one": [["count"], " wiersz"], "other": [["count"], " wierszy"] }]],
   "1d693f240f41851d": "Cytuj",
   "742ebcf8df19d4d8": "Skomentuj",
   "33e4f8947262aec9": "Zacytowano w szkicu",
@@ -2168,7 +2168,7 @@
   "b6aae8d6ff8b786e": "This connection can't change this environment's settings.",
   "5ec2998fb2e355f4": "Loading models…",
   "3ac1369d8b4af862": "This environment has no models to list.",
-  "d7a188a723ac7d5a": [["count", "plural", { "one": [["count"], " język"], "few": [["count"], " języki"], "many": [["count"], " języków"], "other": [["count"], " języków"] }]],
+  "d7a188a723ac7d5a": [["count", "plural", { "few": [["count"], " języki"], "many": [["count"], " języków"], "one": [["count"], " język"], "other": [["count"], " języków"] }]],
   "b04636a77e7686a9": "Zalecane",
   "3c6e3d936701c4ca": [["model"], " (in use)"],
   "703685bb1916cc7e": "Weryfikowanie…",
@@ -3474,12 +3474,12 @@
   "1b154eba05367b3e": [["count", "plural", { "few": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "many": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "one": ["Próbowano sprawdzić motywy ", ["count"], " raz"], "other": ["Próbowano sprawdzić motywy ", ["count"], " razy"] }]],
   "bc21d23c12125114": [["count", "plural", { "few": ["Ustawiono motyw ", ["count"], " razy"], "many": ["Ustawiono motyw ", ["count"], " razy"], "one": ["Ustawiono motyw ", ["count"], " raz"], "other": ["Ustawiono motyw ", ["count"], " razy"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "few": ["Próbowano ustawić motyw ", ["count"], " razy"], "many": ["Próbowano ustawić motyw ", ["count"], " razy"], "one": ["Próbowano ustawić motyw ", ["count"], " raz"], "other": ["Próbowano ustawić motyw ", ["count"], " razy"] }]],
-  "aef5df95b3f3c660": [["count", "plural", { "one": ["Sprawdzono serwery MCP ", ["count"], " raz"], "few": ["Sprawdzono serwery MCP ", ["count"], " razy"], "many": ["Sprawdzono serwery MCP ", ["count"], " razy"], "other": ["Sprawdzono serwery MCP ", ["count"], " razy"] }]],
-  "888e374f90f72c5c": [["count", "plural", { "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"], "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"] }]],
-  "e9b9f9db57cc859f": [["count", "plural", { "one": ["Skonfigurowano ", ["count"], " serwer MCP"], "few": ["Skonfigurowano ", ["count"], " serwery MCP"], "many": ["Skonfigurowano ", ["count"], " serwerów MCP"], "other": ["Skonfigurowano ", ["count"], " serwera MCP"] }]],
-  "f80b4b6d124f8863": [["count", "plural", { "one": ["Próbowano skonfigurować ", ["count"], " serwer MCP"], "few": ["Próbowano skonfigurować ", ["count"], " serwery MCP"], "many": ["Próbowano skonfigurować ", ["count"], " serwerów MCP"], "other": ["Próbowano skonfigurować ", ["count"], " serwera MCP"] }]],
-  "b4bd920198f2446f": [["count", "plural", { "one": ["Usunięto ", ["count"], " serwer MCP"], "few": ["Usunięto ", ["count"], " serwery MCP"], "many": ["Usunięto ", ["count"], " serwerów MCP"], "other": ["Usunięto ", ["count"], " serwera MCP"] }]],
-  "b9a1b086b2f18ed6": [["count", "plural", { "one": ["Próbowano usunąć ", ["count"], " serwer MCP"], "few": ["Próbowano usunąć ", ["count"], " serwery MCP"], "many": ["Próbowano usunąć ", ["count"], " serwerów MCP"], "other": ["Próbowano usunąć ", ["count"], " serwera MCP"] }]],
+  "aef5df95b3f3c660": [["count", "plural", { "few": ["Sprawdzono serwery MCP ", ["count"], " razy"], "many": ["Sprawdzono serwery MCP ", ["count"], " razy"], "one": ["Sprawdzono serwery MCP ", ["count"], " raz"], "other": ["Sprawdzono serwery MCP ", ["count"], " razy"] }]],
+  "888e374f90f72c5c": [["count", "plural", { "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"], "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"] }]],
+  "e9b9f9db57cc859f": [["count", "plural", { "few": ["Skonfigurowano ", ["count"], " serwery MCP"], "many": ["Skonfigurowano ", ["count"], " serwerów MCP"], "one": ["Skonfigurowano ", ["count"], " serwer MCP"], "other": ["Skonfigurowano ", ["count"], " serwera MCP"] }]],
+  "f80b4b6d124f8863": [["count", "plural", { "few": ["Próbowano skonfigurować ", ["count"], " serwery MCP"], "many": ["Próbowano skonfigurować ", ["count"], " serwerów MCP"], "one": ["Próbowano skonfigurować ", ["count"], " serwer MCP"], "other": ["Próbowano skonfigurować ", ["count"], " serwera MCP"] }]],
+  "b4bd920198f2446f": [["count", "plural", { "few": ["Usunięto ", ["count"], " serwery MCP"], "many": ["Usunięto ", ["count"], " serwerów MCP"], "one": ["Usunięto ", ["count"], " serwer MCP"], "other": ["Usunięto ", ["count"], " serwera MCP"] }]],
+  "b9a1b086b2f18ed6": [["count", "plural", { "few": ["Próbowano usunąć ", ["count"], " serwery MCP"], "many": ["Próbowano usunąć ", ["count"], " serwerów MCP"], "one": ["Próbowano usunąć ", ["count"], " serwer MCP"], "other": ["Próbowano usunąć ", ["count"], " serwera MCP"] }]],
   "615176df27d7c853": [["count", "plural", { "few": ["Wypisano powiązane środowiska ", ["count"], " razy"], "many": ["Wypisano powiązane środowiska ", ["count"], " razy"], "one": ["Wypisano powiązane środowiska ", ["count"], " raz"], "other": ["Wypisano powiązane środowiska ", ["count"], " razy"] }]],
   "995c7e349939f9f2": [
     ["count", "plural", { "few": ["Próbowano wypisać powiązane środowiska ", ["count"], " razy"], "many": ["Próbowano wypisać powiązane środowiska ", ["count"], " razy"], "one": ["Próbowano wypisać powiązane środowiska ", ["count"], " raz"], "other": ["Próbowano wypisać powiązane środowiska ", ["count"], " razy"] }]
@@ -6325,7 +6325,7 @@
   "701803815df46b6e": "Otwiera kartę przeglądarki na pełnym ekranie",
   "bdfd50409fc94532": "Zamknij pływający podgląd",
   "50a3f1ad686cf15d": "Oglądaj i kontroluj karty przeglądarki otwarte w tym wątku",
-  "d600a23042aca16a": { "t": "Select", "i": 1, "d": { "b": { "singular": "Jedna karta otwarta", "other": [{ "i": 2, "v": "v" }, " otwartych kart"] }, "t": "s" } },
+  "d600a23042aca16a": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " otwartych kart"], "singular": "Jedna karta otwarta" }, "t": "s" }, "i": 1, "t": "Select" },
   "bb42e5259b4a0da4": "Pomaga zespołowi T3 Code naprawiać problemy z połączeniami. Ślady zawierają czasy, typy błędów, identyfikator tej sesji aplikacji i wersję aplikacji, nigdy Twoje wątki, prompty ani kod. Możesz to zmienić w Ustawienia > O T3 Code > Diagnostyka.",
   "303f9e0e53a6ce33": ["Akcje dla ", ["environment"]],
   "380ac33a4ff9f22e": "Wczytywanie środowisk",
@@ -6381,7 +6381,7 @@
   "03620c7b7897054d": [["count", "plural", { "one": ["Wygasa za ", ["count"], " dzień"], "other": ["Wygasa za ", ["count"], " dni"] }]],
   "b76bd86598f18228": "Osiągalna",
   "4c6b2d924da2c94d": "Nie połączono jeszcze żadnych środowisk.",
-  "28494052dfb4647a": ["Dotknij ", { "t": "Text", "i": 1, "c": "+" }, " aby dodać jedno."],
+  "28494052dfb4647a": ["Dotknij ", { "c": "+", "i": 1, "t": "Text" }, " aby dodać jedno."],
   "b745d481a18e6108": "Wyłączone",
   "c0c0088eed04bdaa": "Zachowuj żądania kontroli wersji na tym środowisku.",
   "66767f7dc1521327": "Czytaj PR-y",
@@ -6403,7 +6403,7 @@
   "01c880e6e1bf6e64": "Pokaż sterowanie urządzeniem",
   "a373590cbd15c434": "Łączenie z urządzeniem...",
   "67f0f24add51966c": "Oglądaj i kontroluj urządzenia otwarte w tym wątku",
-  "de3efe0728808a78": { "t": "Select", "i": 1, "d": { "b": { "singular": "Jedno urządzenie otwarte", "other": [{ "i": 2, "v": "v" }, " otwartych urządzeń"] }, "t": "s" } },
+  "de3efe0728808a78": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " otwartych urządzeń"], "singular": "Jedno urządzenie otwarte" }, "t": "s" }, "i": 1, "t": "Select" },
   "464403aea87c6189": "Dziennik awarii niedostępny",
   "7464b878a45eda77": "Zapisy awarii przy uruchamianiu są przechowywane tylko w wersjach ze sklepu i TestFlight.",
   "b769ecfb64585798": "Raporty awarii",
@@ -6474,7 +6474,7 @@
   "1bc76534865951ed": "Otwórz go w przeglądarce plików, zapisz albo dodaj do czatu.",
   "98bea7379e80dfb1": [
     { "i": 1, "v": "v" },
-    { "t": "Text", "i": 2, "c": [" ", "z ", { "i": 3, "v": "v" }] }
+    { "c": [" ", "z ", { "i": 3, "v": "v" }], "i": 2, "t": "Text" }
   ],
   "da26d922c7e1895b": ["Wymuś zatrzymanie ", ["name"]],
   "c4664e872a13bbbb": "Filtruj wątki według środowiska",
@@ -6681,24 +6681,24 @@
     { "t": "Text", "i": 3, "c": " zatwierdził wcześniej" }
   ],
   "928d3424675dfce4": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " zatwierdził" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " zatwierdził", "i": 3, "t": "Text" }
   ],
   "c74217b40d06cd8f": [
     { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
     { "t": "Text", "i": 3, "c": " wycofał zatwierdzenie" }
   ],
   "e22ef57cbb035e7f": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " zażądał zmian" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " zażądał zmian", "i": 3, "t": "Text" }
   ],
   "d8c589a7b99420a2": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " skomentował" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " skomentował", "i": 3, "t": "Text" }
   ],
   "e8209ed8444d2a47": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " rozpoczął dyskusję" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " rozpoczął dyskusję", "i": 3, "t": "Text" }
   ],
   "29f0824614831f53": "Przegląd",
   "62c3b9089374dccf": "Więcej aktywności jest dostępnych u dostawcy.",
@@ -6999,7 +6999,7 @@
   "43585b71a2f6edd2": "Weryfikowanie pobierania…",
   "97e8846a95676d83": ["Pobrano ", ["percent"], "% · Dotknij, aby anulować"],
   "ad4b2266be8e33a7": ["Postęp pobierania ", ["model"]],
-  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, "% błędu)"],
+  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "c": { "i": 3, "v": "v" }, "i": 2, "t": "Text" }, " ", "(", { "i": 4, "v": "v" }, "% błędu)"],
   "ac6e291d0364e865": ["Nie udało się sprawdzić wydań (", ["status"], "). Spróbuj ponownie."],
   "fd5639b545281ae6": "Nie udało się sprawdzić aktualizacji.",
   "caa740edef55246a": "Sprawdzanie aktualizacji przekroczyło czas. Spróbuj ponownie.",
@@ -7514,8 +7514,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "Adres URL zgłoszenia zmiany lub #42", "mr": "Adres URL merge requesta lub #42", "other": "Adres URL pull requesta lub #42" }]],
   "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
-  "270bc6ec122a3a2f": "Sterowanie czeka, aż agent je odczyta po zakończeniu działającego polecenia",
-  "f79d0bbc0cdc88f6": "Steruj",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Anulowano",
   "c200964be0b383bb": "Zatrzymano, zanim agent potwierdził odczytanie. Wiadomość mogła nie zostać dostarczona.",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
@@ -7760,14 +7760,14 @@
   "78b96e6088c4cb45": "Usuń z grupy",
   "e94e473de6830d10": "Grupa",
   "a65290b28738cfdc": "Nie udało się zaktualizować grupy",
-  "fd27cb192580730f": [["count", "plural", { "one": [["count"], " wątku nie udało się zaktualizować"], "few": [["count"], " wątków nie udało się zaktualizować"], "many": [["count"], " wątków nie udało się zaktualizować"], "other": [["count"], " wątku nie udało się zaktualizować"] }]],
+  "fd27cb192580730f": [["count", "plural", { "few": [["count"], " wątków nie udało się zaktualizować"], "many": [["count"], " wątków nie udało się zaktualizować"], "one": [["count"], " wątku nie udało się zaktualizować"], "other": [["count"], " wątku nie udało się zaktualizować"] }]],
   "c2cb29128044e0d2": "Nowa grupa",
   "2cec26b48868bb17": "Utwórz",
   "24f4b84c739c460f": ["Rozgrupować ", ["name"], "?"],
   "3399ff8d8652ca56": "Wątki zostaną na swoich obecnych listach.",
   "9f93cd2411723c4a": "Przytrzymaj wątek. Wybierz „Więcej” → „Dodaj do grupy” lub „Więcej” → „Grupa”, jeśli wątek jest już w grupie. Forki i wątki uruchomione przez agenta dołączają automatycznie. Subagenci pozostają osobno.",
   "3842b7c563d94e76": "Przytrzymaj wątek. W „Więcej” (potem „Organizuj”, jeśli jest widoczne) wybierz „Dodaj do grupy” lub „Przenieś do grupy”. Forki i wątki uruchomione przez agenta dołączają automatycznie. Subagenci pozostają osobno.",
-  "47cd1f3aafc890ef": [["count", "plural", { "one": [["shown"], " wątek"], "few": [["shown"], " wątki"], "many": [["shown"], " wątków"], "other": [["shown"], " wątku"] }]],
+  "47cd1f3aafc890ef": [["count", "plural", { "few": [["shown"], " wątki"], "many": [["shown"], " wątków"], "one": [["shown"], " wątek"], "other": [["shown"], " wątku"] }]],
   "5ca008b1629ffacb": ["Pull requesty: ", ["count"]],
   "3e9a8eef15d24479": "Pokazuje wątki grupy.",
   "5de57696f3ecc2e5": "Ukrywa wątki grupy.",
@@ -7926,18 +7926,18 @@
   "d16419640330f989": "Wygeneruj tytuły ponownie",
   "0dd9c50df357f591": ["Oznacz jako nieprzeczytane (", ["count"], ")"],
   "fc5b2a4b55f5fcc0": ["Usuń (", ["count"], ")"],
-  "8738fbeb3a1cf5db": [["count", "plural", { "one": ["Zaznaczono ", ["count"]], "few": ["Zaznaczono ", ["count"]], "many": ["Zaznaczono ", ["count"]], "other": ["Zaznaczono ", ["count"]] }]],
+  "8738fbeb3a1cf5db": [["count", "plural", { "few": ["Zaznaczono ", ["count"]], "many": ["Zaznaczono ", ["count"]], "one": ["Zaznaczono ", ["count"]], "other": ["Zaznaczono ", ["count"]] }]],
   "80573729671bc914": "Anuluj zaznaczenie",
-  "f47d10ffa0b3695e": [["count", "plural", { "one": ["Nie udało się dokończyć ", ["count"], " wątku"], "few": ["Nie udało się dokończyć ", ["count"], " wątków"], "many": ["Nie udało się dokończyć ", ["count"], " wątków"], "other": ["Nie udało się dokończyć ", ["count"], " wątków"] }]],
+  "f47d10ffa0b3695e": [["count", "plural", { "few": ["Nie udało się dokończyć ", ["count"], " wątków"], "many": ["Nie udało się dokończyć ", ["count"], " wątków"], "one": ["Nie udało się dokończyć ", ["count"], " wątku"], "other": ["Nie udało się dokończyć ", ["count"], " wątków"] }]],
   "039627a71a320b43": [
-    ["count", "plural", { "one": ["Nie udało się cofnąć dokończenia ", ["count"], " wątku"], "few": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"], "many": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"], "other": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"] }]
+    ["count", "plural", { "few": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"], "many": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"], "one": ["Nie udało się cofnąć dokończenia ", ["count"], " wątku"], "other": ["Nie udało się cofnąć dokończenia ", ["count"], " wątków"] }]
   ],
-  "0d201fedf15c35be": [["count", "plural", { "one": ["Nie udało się uśpić ", ["count"], " wątku"], "few": ["Nie udało się uśpić ", ["count"], " wątków"], "many": ["Nie udało się uśpić ", ["count"], " wątków"], "other": ["Nie udało się uśpić ", ["count"], " wątków"] }]],
-  "767a48d6d8f93ee5": [["count", "plural", { "one": ["Nie udało się obudzić ", ["count"], " wątku"], "few": ["Nie udało się obudzić ", ["count"], " wątków"], "many": ["Nie udało się obudzić ", ["count"], " wątków"], "other": ["Nie udało się obudzić ", ["count"], " wątków"] }]],
-  "589c51f650ba0b4d": [["count", "plural", { "one": ["Nie udało się przypiąć ", ["count"], " wątku"], "few": ["Nie udało się przypiąć ", ["count"], " wątków"], "many": ["Nie udało się przypiąć ", ["count"], " wątków"], "other": ["Nie udało się przypiąć ", ["count"], " wątków"] }]],
-  "0ed2ab439be022b6": [["count", "plural", { "one": ["Nie udało się odpiąć ", ["count"], " wątku"], "few": ["Nie udało się odpiąć ", ["count"], " wątków"], "many": ["Nie udało się odpiąć ", ["count"], " wątków"], "other": ["Nie udało się odpiąć ", ["count"], " wątków"] }]],
+  "0d201fedf15c35be": [["count", "plural", { "few": ["Nie udało się uśpić ", ["count"], " wątków"], "many": ["Nie udało się uśpić ", ["count"], " wątków"], "one": ["Nie udało się uśpić ", ["count"], " wątku"], "other": ["Nie udało się uśpić ", ["count"], " wątków"] }]],
+  "767a48d6d8f93ee5": [["count", "plural", { "few": ["Nie udało się obudzić ", ["count"], " wątków"], "many": ["Nie udało się obudzić ", ["count"], " wątków"], "one": ["Nie udało się obudzić ", ["count"], " wątku"], "other": ["Nie udało się obudzić ", ["count"], " wątków"] }]],
+  "589c51f650ba0b4d": [["count", "plural", { "few": ["Nie udało się przypiąć ", ["count"], " wątków"], "many": ["Nie udało się przypiąć ", ["count"], " wątków"], "one": ["Nie udało się przypiąć ", ["count"], " wątku"], "other": ["Nie udało się przypiąć ", ["count"], " wątków"] }]],
+  "0ed2ab439be022b6": [["count", "plural", { "few": ["Nie udało się odpiąć ", ["count"], " wątków"], "many": ["Nie udało się odpiąć ", ["count"], " wątków"], "one": ["Nie udało się odpiąć ", ["count"], " wątku"], "other": ["Nie udało się odpiąć ", ["count"], " wątków"] }]],
   "a7d31a790bc73175": [
-    ["count", "plural", { "one": ["Nie udało się wygenerować ponownie ", ["count"], " tytułu"], "few": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"], "many": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"], "other": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"] }]
+    ["count", "plural", { "few": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"], "many": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"], "one": ["Nie udało się wygenerować ponownie ", ["count"], " tytułu"], "other": ["Nie udało się wygenerować ponownie ", ["count"], " tytułów"] }]
   ],
   "892bb98d33e1ccf2": "Nie udało się oznaczyć wątku jako nieprzeczytanego.",
   "4c0c891c91aca1dd": "Nie udało się oznaczyć wątku jako nieprzeczytanego",
@@ -7946,31 +7946,31 @@
       "count",
       "plural",
       {
-        "one": ["Nie udało się oznaczyć ", ["count"], " wątku jako nieprzeczytanego"],
         "few": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"],
         "many": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"],
+        "one": ["Nie udało się oznaczyć ", ["count"], " wątku jako nieprzeczytanego"],
         "other": ["Nie udało się oznaczyć ", ["count"], " wątków jako nieprzeczytanych"]
       }
     ]
   ],
-  "34967004640915a5": [["count", "plural", { "one": ["Nie udało się zarchiwizować ", ["count"], " wątku"], "few": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "many": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "other": ["Nie udało się zarchiwizować ", ["count"], " wątków"] }]],
-  "67b15904fced4288": [["count", "plural", { "one": ["Usunąć ", ["count"], " wątek?"], "few": ["Usunąć ", ["count"], " wątki?"], "many": ["Usunąć ", ["count"], " wątków?"], "other": ["Usunąć ", ["count"], " wątków?"] }]],
+  "34967004640915a5": [["count", "plural", { "few": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "many": ["Nie udało się zarchiwizować ", ["count"], " wątków"], "one": ["Nie udało się zarchiwizować ", ["count"], " wątku"], "other": ["Nie udało się zarchiwizować ", ["count"], " wątków"] }]],
+  "67b15904fced4288": [["count", "plural", { "few": ["Usunąć ", ["count"], " wątki?"], "many": ["Usunąć ", ["count"], " wątków?"], "one": ["Usunąć ", ["count"], " wątek?"], "other": ["Usunąć ", ["count"], " wątków?"] }]],
   "46d17a7af9b7dd41": [
     [
       "count",
       "plural",
       {
-        "one": ["Ten ", ["count"], " wątek zostanie trwale usunięty wraz z historią terminala."],
         "few": ["Te ", ["count"], " wątki zostaną trwale usunięte wraz z historią terminala."],
         "many": ["Tych ", ["count"], " wątków zostanie trwale usuniętych wraz z historią terminala."],
+        "one": ["Ten ", ["count"], " wątek zostanie trwale usunięty wraz z historią terminala."],
         "other": ["Tych ", ["count"], " wątków zostanie trwale usuniętych wraz z historią terminala."]
       }
     ]
   ],
-  "5fb8231d1d42c797": [["count", "plural", { "one": ["Nie udało się usunąć ", ["count"], " wątku"], "few": ["Nie udało się usunąć ", ["count"], " wątków"], "many": ["Nie udało się usunąć ", ["count"], " wątków"], "other": ["Nie udało się usunąć ", ["count"], " wątków"] }]],
-  "2e7823c3a1ea0564": [["count", "plural", { "one": ["Dokończono ", ["count"], " wątek"], "few": ["Dokończono ", ["count"], " wątki"], "many": ["Dokończono ", ["count"], " wątków"], "other": ["Dokończono ", ["count"], " wątków"] }]],
-  "665b0fefb5dad10b": [["count", "plural", { "one": ["Uśpiono ", ["count"], " wątek"], "few": ["Uśpiono ", ["count"], " wątki"], "many": ["Uśpiono ", ["count"], " wątków"], "other": ["Uśpiono ", ["count"], " wątków"] }]],
-  "30592e2c1fb19357": [["count", "plural", { "one": ["Odpięto ", ["count"], " wątek"], "few": ["Odpięto ", ["count"], " wątki"], "many": ["Odpięto ", ["count"], " wątków"], "other": ["Odpięto ", ["count"], " wątków"] }]],
+  "5fb8231d1d42c797": [["count", "plural", { "few": ["Nie udało się usunąć ", ["count"], " wątków"], "many": ["Nie udało się usunąć ", ["count"], " wątków"], "one": ["Nie udało się usunąć ", ["count"], " wątku"], "other": ["Nie udało się usunąć ", ["count"], " wątków"] }]],
+  "2e7823c3a1ea0564": [["count", "plural", { "few": ["Dokończono ", ["count"], " wątki"], "many": ["Dokończono ", ["count"], " wątków"], "one": ["Dokończono ", ["count"], " wątek"], "other": ["Dokończono ", ["count"], " wątków"] }]],
+  "665b0fefb5dad10b": [["count", "plural", { "few": ["Uśpiono ", ["count"], " wątki"], "many": ["Uśpiono ", ["count"], " wątków"], "one": ["Uśpiono ", ["count"], " wątek"], "other": ["Uśpiono ", ["count"], " wątków"] }]],
+  "30592e2c1fb19357": [["count", "plural", { "few": ["Odpięto ", ["count"], " wątki"], "many": ["Odpięto ", ["count"], " wątków"], "one": ["Odpięto ", ["count"], " wątek"], "other": ["Odpięto ", ["count"], " wątków"] }]],
   "aee6ee218f9a6d73": "Odznacza ten wątek.",
   "7e2ae05570ad9a39": "Zaznacza ten wątek.",
   "56ef974c72b05473": "Zrób zdjęcie",
@@ -8099,11 +8099,11 @@
   "3b2d9ef9d4799c03": "Otwieranie wątków",
   "a4b4399b75cd2179": "Pokazuje Twoją ostatnią wiadomość u góry, a odpowiedź pod nią, zamiast przewijać na koniec.",
   "b7a6a8d6c37949f6": ["Przenieś ", ["name"], " na inną maszynę"],
-  "d181b3bad4079daa": [["count", "plural", { "one": ["Napisano ", ["count"], " raport opinii T3"], "few": ["Napisano ", ["count"], " raporty opinii T3"], "many": ["Napisano ", ["count"], " raportów opinii T3"], "other": ["Napisano ", ["count"], " raportu opinii T3"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "one": ["Próbowano napisać ", ["count"], " raport opinii T3"], "few": ["Próbowano napisać ", ["count"], " raporty opinii T3"], "many": ["Próbowano napisać ", ["count"], " raportów opinii T3"], "other": ["Próbowano napisać ", ["count"], " raportu opinii T3"] }]],
+  "d181b3bad4079daa": [["count", "plural", { "few": ["Napisano ", ["count"], " raporty opinii T3"], "many": ["Napisano ", ["count"], " raportów opinii T3"], "one": ["Napisano ", ["count"], " raport opinii T3"], "other": ["Napisano ", ["count"], " raportu opinii T3"] }]],
+  "e7c9da1231bedb7a": [["count", "plural", { "few": ["Próbowano napisać ", ["count"], " raporty opinii T3"], "many": ["Próbowano napisać ", ["count"], " raportów opinii T3"], "one": ["Próbowano napisać ", ["count"], " raport opinii T3"], "other": ["Próbowano napisać ", ["count"], " raportu opinii T3"] }]],
   "99d5c1ebf7b55fa5": [["status", "select", { "completed": "Napisano opinię T3", "declined": "Odrzucono pisanie opinii T3", "failed": "Nie udało się napisać opinii T3", "inProgress": "Pisanie opinii T3", "other": "Pisanie opinii T3", "stopped": "Zatrzymano pisanie opinii T3" }]],
-  "7691b8f075264bbf": [["count", "plural", { "one": ["Przeszukano narzędzia T3 ", ["count"], " raz"], "few": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "many": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "other": ["Przeszukano narzędzia T3 ", ["count"], " razy"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "one": ["Próbowano przeszukać narzędzia T3 ", ["count"], " raz"], "few": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "other": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"] }]],
+  "7691b8f075264bbf": [["count", "plural", { "few": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "many": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "one": ["Przeszukano narzędzia T3 ", ["count"], " raz"], "other": ["Przeszukano narzędzia T3 ", ["count"], " razy"] }]],
+  "8da6d26f2524bdc3": [["count", "plural", { "few": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "one": ["Próbowano przeszukać narzędzia T3 ", ["count"], " raz"], "other": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"] }]],
   "0bbbf11cb77ddc50": [
     ["status", "select", { "completed": "Przeszukano narzędzia T3", "declined": "Odrzucono przeszukiwanie narzędzi T3", "failed": "Nie udało się przeszukać narzędzi T3", "inProgress": "Przeszukiwanie narzędzi T3", "other": "Przeszukiwanie narzędzi T3", "stopped": "Zatrzymano przeszukiwanie narzędzi T3" }]
   ],

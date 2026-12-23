@@ -5655,7 +5655,7 @@
   "701803815df46b6e": "Öppnar webbläsarfliken i helskärm",
   "bdfd50409fc94532": "Stäng svävande förhandsvisning",
   "50a3f1ad686cf15d": "Följ och styr webbläsarflikar som är öppna i den här tråden",
-  "d600a23042aca16a": { "t": "Select", "i": 1, "d": { "b": { "singular": "En flik öppen", "other": [{ "i": 2, "v": "v" }, " flikar öppna"] }, "t": "s" } },
+  "d600a23042aca16a": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " flikar öppna"], "singular": "En flik öppen" }, "t": "s" }, "i": 1, "t": "Select" },
   "bb42e5259b4a0da4": "Hjälper T3 Code-teamet att åtgärda anslutningsproblem. Spårningar innehåller tider, feltyper, ett ID för den här appsessionen och appversionen, aldrig dina trådar, prompter eller din kod. Du kan ändra det under Inställningar > Om T3 Code > Diagnostik.",
   "303f9e0e53a6ce33": ["Åtgärder för ", ["environment"]],
   "380ac33a4ff9f22e": "Läser in miljöer",
@@ -5711,7 +5711,7 @@
   "03620c7b7897054d": [["count", "plural", { "one": ["Går ut om ", ["count"], " dag"], "other": ["Går ut om ", ["count"], " dagar"] }]],
   "b76bd86598f18228": "Nåbar",
   "4c6b2d924da2c94d": "Inga miljöer anslutna än.",
-  "28494052dfb4647a": ["Tryck på ", { "t": "Text", "i": 1, "c": "+" }, " för att lägga till en."],
+  "28494052dfb4647a": ["Tryck på ", { "c": "+", "i": 1, "t": "Text" }, " för att lägga till en."],
   "b745d481a18e6108": "Av",
   "c0c0088eed04bdaa": "Behåll versionshanteringsbegäranden i den här miljön.",
   "66767f7dc1521327": "Läs PR",
@@ -5733,7 +5733,7 @@
   "01c880e6e1bf6e64": "Visa enhetskontroller",
   "a373590cbd15c434": "Ansluter till enheten...",
   "67f0f24add51966c": "Följ och styr enheter som är öppna i den här tråden",
-  "de3efe0728808a78": { "t": "Select", "i": 1, "d": { "b": { "singular": "En enhet öppen", "other": [{ "i": 2, "v": "v" }, " enheter öppna"] }, "t": "s" } },
+  "de3efe0728808a78": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " enheter öppna"], "singular": "En enhet öppen" }, "t": "s" }, "i": 1, "t": "Select" },
   "464403aea87c6189": "Kraschloggen är inte tillgänglig",
   "7464b878a45eda77": "Poster om krascher vid start sparas bara i App Store- och TestFlight-versioner.",
   "b769ecfb64585798": "Kraschrapporter",
@@ -5804,7 +5804,7 @@
   "1bc76534865951ed": "Öppna den i filvisaren, spara den eller lägg till den i chatten.",
   "98bea7379e80dfb1": [
     { "i": 1, "v": "v" },
-    { "t": "Text", "i": 2, "c": [" ", "av ", { "i": 3, "v": "v" }] }
+    { "c": [" ", "av ", { "i": 3, "v": "v" }], "i": 2, "t": "Text" }
   ],
   "da26d922c7e1895b": ["Tvångsstoppa ", ["name"]],
   "c4664e872a13bbbb": "Filtrera trådar efter miljö",
@@ -5996,24 +5996,24 @@
     { "t": "Text", "i": 3, "c": " godkände tidigare" }
   ],
   "928d3424675dfce4": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " godkände" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " godkände", "i": 3, "t": "Text" }
   ],
   "c74217b40d06cd8f": [
     { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
     { "t": "Text", "i": 3, "c": " drog tillbaka sitt godkännande" }
   ],
   "e22ef57cbb035e7f": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " begärde ändringar" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " begärde ändringar", "i": 3, "t": "Text" }
   ],
   "d8c589a7b99420a2": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " kommenterade" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " kommenterade", "i": 3, "t": "Text" }
   ],
   "e8209ed8444d2a47": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " startade en diskussion" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " startade en diskussion", "i": 3, "t": "Text" }
   ],
   "29f0824614831f53": "Översikt",
   "62c3b9089374dccf": "Mer aktivitet finns hos leverantören.",
@@ -6300,7 +6300,7 @@
   "43585b71a2f6edd2": "Verifierar nedladdningen…",
   "97e8846a95676d83": [["percent"], " % nedladdat · Tryck för att avbryta"],
   "ad4b2266be8e33a7": ["Nedladdningsförlopp för ", ["model"]],
-  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, " % fel)"],
+  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "c": { "i": 3, "v": "v" }, "i": 2, "t": "Text" }, " ", "(", { "i": 4, "v": "v" }, " % fel)"],
   "ac6e291d0364e865": ["Kunde inte kontrollera versioner (", ["status"], "). Försök igen."],
   "fd5639b545281ae6": "Kunde inte söka efter uppdateringar.",
   "caa740edef55246a": "Tidsgränsen överskreds vid sökning efter uppdateringar. Försök igen.",
@@ -6773,8 +6773,8 @@
   "8354df41546ca2a0": [["term", "select", { "cr": "Klistra in en URL till en ändringsbegäran eller ange 123 / #123 för trådens repo.", "mr": "Klistra in en URL till en merge request eller ange 123 / #123 för trådens repo.", "other": "Klistra in en URL till en pull request eller ange 123 / #123 för trådens repo." }]],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "URL till ändringsbegäran eller #42", "mr": "URL till merge request eller #42", "other": "URL till pull request eller #42" }]],
   "5661986afecc9e5e": "Omstyrning · väntar på att läsas",
-  "270bc6ec122a3a2f": "Styr om väntar på att agenten läser den när det pågående kommandot är klart",
-  "f79d0bbc0cdc88f6": "Styr om",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Avbrutet",
   "c200964be0b383bb": "Stoppades innan agenten bekräftade att den läst detta. Meddelandet kanske inte levererades.",
   "ad7ed8b0d622f0f2": "Styrde om den aktiva omgången",

@@ -5913,7 +5913,7 @@
   "701803815df46b6e": "Ouvre l’onglet du navigateur en plein écran",
   "bdfd50409fc94532": "Fermer l’aperçu flottant",
   "50a3f1ad686cf15d": "Suivez et contrôlez les onglets du navigateur ouverts dans ce fil",
-  "d600a23042aca16a": { "t": "Select", "i": 1, "d": { "b": { "singular": "Un onglet ouvert", "other": [{ "i": 2, "v": "v" }, " onglets ouverts"] }, "t": "s" } },
+  "d600a23042aca16a": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " onglets ouverts"], "singular": "Un onglet ouvert" }, "t": "s" }, "i": 1, "t": "Select" },
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
@@ -5969,7 +5969,7 @@
   "03620c7b7897054d": [["count", "plural", { "one": ["Expire dans ", ["count"], " jour"], "other": ["Expire dans ", ["count"], " jours"] }]],
   "b76bd86598f18228": "Joignable",
   "4c6b2d924da2c94d": "Aucun environnement connecté pour l’instant.",
-  "28494052dfb4647a": ["Touchez ", { "t": "Text", "i": 1, "c": "+" }, " pour en ajouter un."],
+  "28494052dfb4647a": ["Touchez ", { "c": "+", "i": 1, "t": "Text" }, " pour en ajouter un."],
   "b745d481a18e6108": "Désactivé",
   "c0c0088eed04bdaa": "Garder les requêtes de gestion de versions dans cet environnement.",
   "66767f7dc1521327": "Lire les PR",
@@ -5991,7 +5991,7 @@
   "01c880e6e1bf6e64": "Afficher les contrôles de l’appareil",
   "a373590cbd15c434": "Connexion à l’appareil...",
   "67f0f24add51966c": "Suivez et contrôlez les appareils ouverts dans ce fil",
-  "de3efe0728808a78": { "t": "Select", "i": 1, "d": { "b": { "singular": "Un appareil ouvert", "other": [{ "i": 2, "v": "v" }, " appareils ouverts"] }, "t": "s" } },
+  "de3efe0728808a78": { "d": { "b": { "other": [{ "i": 2, "v": "v" }, " appareils ouverts"], "singular": "Un appareil ouvert" }, "t": "s" }, "i": 1, "t": "Select" },
   "464403aea87c6189": "Journal des plantages indisponible",
   "7464b878a45eda77": "Les plantages au démarrage ne sont enregistrés que dans les builds de l’App Store et de TestFlight.",
   "b769ecfb64585798": "Rapports de plantage",
@@ -6062,7 +6062,7 @@
   "1bc76534865951ed": "Ouvrez-le dans la visionneuse de fichiers, enregistrez-le ou ajoutez-le à la discussion.",
   "98bea7379e80dfb1": [
     { "i": 1, "v": "v" },
-    { "t": "Text", "i": 2, "c": [" ", "sur ", { "i": 3, "v": "v" }] }
+    { "c": [" ", "sur ", { "i": 3, "v": "v" }], "i": 2, "t": "Text" }
   ],
   "da26d922c7e1895b": ["Forcer l’arrêt de ", ["name"]],
   "c4664e872a13bbbb": "Filtrer les fils par environnement",
@@ -6254,24 +6254,24 @@
     { "t": "Text", "i": 3, "c": " avait approuvé" }
   ],
   "928d3424675dfce4": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " a approuvé" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " a approuvé", "i": 3, "t": "Text" }
   ],
   "c74217b40d06cd8f": [
     { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
     { "t": "Text", "i": 3, "c": " a retiré son approbation" }
   ],
   "e22ef57cbb035e7f": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " a demandé des modifications" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " a demandé des modifications", "i": 3, "t": "Text" }
   ],
   "d8c589a7b99420a2": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " a commenté" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " a commenté", "i": 3, "t": "Text" }
   ],
   "e8209ed8444d2a47": [
-    { "t": "Text", "i": 1, "c": { "i": 2, "v": "v" } },
-    { "t": "Text", "i": 3, "c": " a lancé une discussion" }
+    { "c": { "i": 2, "v": "v" }, "i": 1, "t": "Text" },
+    { "c": " a lancé une discussion", "i": 3, "t": "Text" }
   ],
   "29f0824614831f53": "Vue d’ensemble",
   "62c3b9089374dccf": "D’autres activités sont disponibles chez le fournisseur.",
@@ -6558,7 +6558,7 @@
   "43585b71a2f6edd2": "Vérification du téléchargement…",
   "97e8846a95676d83": [["percent"], " % téléchargé · Touchez pour annuler"],
   "ad4b2266be8e33a7": ["Progression du téléchargement de ", ["model"]],
-  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "t": "Text", "i": 2, "c": { "i": 3, "v": "v" } }, " ", "(", { "i": 4, "v": "v" }, " % d’erreur)"],
+  "9a31254219130c6a": [{ "i": 1, "v": "v" }, " ", { "c": { "i": 3, "v": "v" }, "i": 2, "t": "Text" }, " ", "(", { "i": 4, "v": "v" }, " % d’erreur)"],
   "ac6e291d0364e865": ["Impossible de vérifier les versions (", ["status"], "). Réessayez."],
   "fd5639b545281ae6": "Impossible de rechercher des mises à jour.",
   "caa740edef55246a": "La recherche de mises à jour a expiré. Réessayez.",
@@ -7033,8 +7033,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "URL de la demande de modification ou #42", "mr": "URL de la merge request ou #42", "other": "URL de la pull request ou #42" }]],
   "5661986afecc9e5e": "Réorientation · en attente de lecture",
-  "270bc6ec122a3a2f": "Réorientation en attente : l’agent la lira une fois la commande en cours terminée",
-  "f79d0bbc0cdc88f6": "Réorientation",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Annulé",
   "c200964be0b383bb": "Arrêté avant que l’agent ne confirme la lecture. Le message n’a peut-être pas été remis.",
   "ad7ed8b0d622f0f2": "A réorienté le tour actif",
