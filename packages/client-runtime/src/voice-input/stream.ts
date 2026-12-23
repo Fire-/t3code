@@ -4,6 +4,7 @@ import { translatableError } from "../errors/translatable.ts";
 import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   type SpeechAudioEncoding,
+  type SpeechConversationContext,
   SpeechStreamEvent,
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
@@ -21,6 +22,8 @@ export function openSpeechStream(input: {
   readonly audioEncoding?: SpeechAudioEncoding;
   /** False asks the environment to acknowledge audio without transcript text. */
   readonly partialText?: boolean;
+  /** The conversation on this environment whose recent terms can guide final recognition. */
+  readonly conversation?: SpeechConversationContext | undefined;
   readonly signal: AbortSignal;
   readonly canSend: () => boolean;
   readonly onText: (text: SpeechStreamText) => void;
@@ -121,6 +124,7 @@ export function openSpeechStream(input: {
           options: input.options,
           ...(input.audioEncoding === "pcm16" ? { audioEncoding: "pcm16" } : {}),
           ...(input.partialText === false ? { partialText: false } : {}),
+          ...(input.conversation ? { conversation: input.conversation } : {}),
         }),
       );
   });
