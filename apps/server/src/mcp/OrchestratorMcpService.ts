@@ -371,13 +371,17 @@ type ModelPreferences =
   | { readonly hiddenModels: ReadonlyArray<string>; readonly modelOrder: ReadonlyArray<string> }
   | undefined;
 
+/** The picker's rule: a custom model stays visible even when listed as hidden. */
+const isModelVisible = (model: ServerProviderModel, preferences: ModelPreferences) =>
+  model.isCustom || !preferences?.hiddenModels?.includes(model.slug);
+
 /** The models the user has not hidden, in their chosen order. */
 function visibleModels(provider: ServerProvider, preferences: ModelPreferences) {
   const order = preferences?.modelOrder ?? [];
   const rank = new Map(order.map((slug, index) => [slug, index]));
   const rankOf = (model: ServerProviderModel) => rank.get(model.slug) ?? order.length;
   return provider.models
-    .filter((model) => model.isCustom || !preferences?.hiddenModels?.includes(model.slug))
+    .filter((model) => isModelVisible(model, preferences))
     .toSorted((a, b) => rankOf(a) - rankOf(b));
 }
 
@@ -545,6 +549,33 @@ export const requireAdvertisedModel = (provider: ServerProvider, model: string) 
       updateRequired === undefined
         ? `Model ${model} is not advertised by provider ${provider.instanceId}. ${advertisedModelsHint(provider.models, model)}`
         : `Model ${model} needs provider ${provider.instanceId} at ${withV(updateRequired.minVersion)} or newer, but the detected CLI is ${detectedVersion === null ? "an unknown version" : withV(detectedVersion)}. Ask the user to update it or point the provider's binary path at a newer install.`,
+    ),
+  );
+};
+
+/**
+ * Agents may not pick a model the user hid from the picker. Naming the model already `held`
+ * where the pick lands (the caller's or the thread's own) keeps the user's choice, as inheriting does.
+ */
+export const refuseHiddenModel = (input: {
+  readonly provider: ServerProvider;
+  readonly model: string;
+  readonly preferences: ModelPreferences;
+  readonly held: string | undefined;
+}) => {
+  const picked = advertisedModel(input.provider, input.model);
+  if (
+    picked === undefined ||
+    isModelVisible(picked, input.preferences) ||
+    (input.held !== undefined &&
+      (advertisedModel(input.provider, input.held)?.slug ?? input.held) === picked.slug)
+  ) {
+    return Effect.void;
+  }
+  return Effect.fail(
+    failure(
+      "invalid_request",
+      `Model ${picked.slug} is hidden for provider ${input.provider.instanceId} in Settings → Providers. Pick another model or ask the user to unhide it.`,
     ),
   );
 };
@@ -2091,6 +2122,17 @@ const make = Effect.gen(function* () {
         : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
     if (requestedModel !== undefined && optionCatalogModel === undefined) {
       yield* requireAdvertisedModel(provider, model);
+    }
+    if (requestedModel !== undefined && input.skipProjectEnablementFilter !== true) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      yield* refuseHiddenModel({
+        provider,
+        model,
+        preferences: settings.providerModelPreferences?.[provider.instanceId],
+        held: instanceId === inheritedSelection.instanceId ? inheritedSelection.model : undefined,
+      });
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
