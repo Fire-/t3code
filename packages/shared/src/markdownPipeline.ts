@@ -12,6 +12,7 @@ import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import { remarkGithubAlerts } from "./markdownGithubAlerts.ts";
 import { remarkNormalizeListItemIndentation } from "./markdownListIndentation.ts";
+import { remarkObsidianWikilinks } from "./markdownObsidianWikilinks.ts";
 import { remarkKeepOrderedListNumbers } from "./markdownOrderedListNumbers.ts";
 import {
   remarkEnableLeadingWhitespace,
@@ -57,6 +58,7 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS: PluggableList = [
   remarkGithubAlerts,
   remarkKeepOrderedListNumbers,
   remarkNormalizeListItemIndentation,
+  remarkObsidianWikilinks,
   remarkLinkAbsoluteFilePaths,
   remarkCodexDirectives,
   remarkBreakAroundImageLines,
@@ -76,6 +78,7 @@ export const CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [
   remarkGithubAlerts,
   remarkKeepOrderedListNumbers,
   remarkNormalizeListItemIndentation,
+  remarkObsidianWikilinks,
   remarkLinkAbsoluteFilePaths,
   remarkCodexDirectives,
   remarkBreakAroundImageLines,
@@ -504,7 +507,7 @@ interface ImageSourceNode {
  * Collect the fallback and every theme variant so images are available to all viewers.
  */
 export function chatMarkdownImageSources(markdown: string): Array<string> {
-  // Every image starts as `![` or raw HTML; no plugin in this pipeline synthesizes one.
+  // Every image starts as `![` or raw HTML; no plugin in this pipeline makes one from other text.
   if (!markdown.includes("!") && !markdown.includes("<")) return [];
   const sources: Array<string> = [];
   const visit = (node: ImageSourceNode) => {

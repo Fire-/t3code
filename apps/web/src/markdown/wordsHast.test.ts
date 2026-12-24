@@ -1,4 +1,4 @@
-import type { Element, Root } from "hast";
+import type { Element, Root, RootContent } from "hast";
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -723,4 +723,56 @@ describe("chunked footnote references", () => {
     );
     expect(splitMarkdown(text).footnotes?.chunkRefs.flat()).toEqual(rendered);
   });
+});
+
+describe("Obsidian wikilinks", () => {
+  const options = {
+    math: true,
+    breaks: true,
+    escapeHtml: false,
+    insights: false,
+    extensions: {},
+  };
+  const found = (markdown: string, overrides = {}) => {
+    const links: Array<Record<string, unknown>> = [];
+    let text = "";
+    const visit = (node: Root | RootContent) => {
+      if (node.type === "text") text += node.value;
+      if (node.type === "element" && node.properties.dataWikilink !== undefined) {
+        const { href, src, width } = node.properties;
+        links.push({ to: href ?? src, ...(width === undefined ? {} : { width: Number(width) }) });
+      }
+      if ("children" in node) node.children.forEach(visit);
+    };
+    visit(wordsHast(markdown, { ...options, ...overrides }));
+    return { links, text: text.trim() };
+  };
+
+  // The shared matcher's own cases are in markdownObsidianWikilinks.test.ts.
+  it.each([
+    ["see [[Tooling Index|tools]] now", [{ to: "Tooling%20Index.md" }], "see tools now"],
+    ["## [[#Next Steps]]", [{ to: "#next-steps" }], "Next Steps"],
+    ["![[file.png|300]]", [{ to: "file.png", width: 300 }], ""],
+    ["`[[a]]` [x [[b]]](https://t3.gg)", [], "[[a]] x [[b]]"],
+    ["\\[[a]] then\n[[b]] and [\\[c]]", [{ to: "b.md" }], "[[a]] then\nb and [[c]]"],
+    ["> \\[[a]]", [], "[[a]]"],
+    ["[[Tooling", [], "[[Tooling"],
+  ])("renders %s", (markdown, links, text) => {
+    const result = found(markdown);
+    expect(result.links).toEqual(links);
+    expect(result.text).toBe(text);
+  });
+
+  it("reads the escaped alias pipe in a table", () => {
+    expect(found("| a |\n| - |\n| [[Tooling Index\\|tools]] |").links).toEqual([
+      { to: "Tooling%20Index.md" },
+    ]);
+  });
+
+  it.each([{ localFileLinks: false }, { extensions: { inert: true } }])(
+    "leaves text that cannot open files as written (%o)",
+    (overrides) => {
+      expect(found("[[a]] \\[[b]]", overrides)).toEqual({ links: [], text: "[[a]] [[b]]" });
+    },
+  );
 });

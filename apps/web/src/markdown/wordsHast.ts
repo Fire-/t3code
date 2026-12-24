@@ -27,6 +27,11 @@ import {
   rehypePreserveImageSourceMeta,
   sanitizeChatHast,
 } from "@t3tools/shared/markdownHast";
+import {
+  joinEscapedWikilinks,
+  matchWikilinks,
+  splitEscapedWikilinks,
+} from "@t3tools/shared/markdownObsidianWikilinks";
 
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
@@ -947,8 +952,45 @@ const link = (href: string, label: string, properties: Element["properties"] = {
   children: [{ type: "text", value: label }],
 });
 
-/** Links in text: absolute file paths (remarkLinkAbsoluteFilePaths), then a change request's references. */
-function linkText(value: string, walk: Walk): ElementContent[] | null {
+/** Links in text: wikilinks, absolute file paths (remarkLinkAbsoluteFilePaths), then a change request's references. */
+function linkText(text: string, walk: Walk): ElementContent[] | null {
+  const { extensions, localFileLinks } = walk.options;
+  // remarkObsidianWikilinks. Pull request bodies, previews and inert text have no notes to link.
+  const wikilinks =
+    localFileLinks === false || extensions.inert || extensions.preview ? [] : matchWikilinks(text);
+  if (wikilinks.length === 0) return linkPaths(joinEscapedWikilinks(text), walk);
+  const parts: ElementContent[] = [];
+  let offset = 0;
+  const prose = (end: number) => {
+    if (end <= offset) return;
+    const value = joinEscapedWikilinks(text.slice(offset, end));
+    parts.push(...(linkPaths(value, walk) ?? [{ type: "text", value } as Text]));
+  };
+  for (const { index, written, url, label, image, width, height } of wikilinks) {
+    prose(index);
+    parts.push(
+      image
+        ? {
+            type: "element",
+            tagName: "img",
+            properties: {
+              src: normalizeUri(url),
+              alt: label,
+              ...(width === undefined ? {} : { width }),
+              ...(height === undefined ? {} : { height }),
+              dataWikilink: written,
+            },
+            children: [],
+          }
+        : link(normalizeUri(url), label, { dataWikilink: written }),
+    );
+    offset = index + written.length;
+  }
+  prose(text.length);
+  return parts;
+}
+
+function linkPaths(value: string, walk: Walk): ElementContent[] | null {
   let parts: ElementContent[] = [];
   let offset = 0;
   const paths = walk.options.localFileLinks === false ? [] : absoluteFilePathMatches(value);
@@ -1024,6 +1066,7 @@ function transform(node: Root | Element, walk: Walk, inLink: boolean, inCode: bo
       }
       if (inLink) continue;
       const parts = linkText(child.value, walk);
+      child.value = joinEscapedWikilinks(child.value);
       if (!parts) continue;
       if (parts.length === 1) children[index] = parts[0]!;
       else (expanded ??= expandChildren(children)).replace(index, parts);
@@ -1895,6 +1938,30 @@ function applyFootnoteMode(hast: Root, mode: NonNullable<MarkdownExtensions["foo
   hast.children = kept;
 }
 
+/** Text with its place in the tree, outside code and links, where wikilinks are read. */
+function proseTexts(node: Root | Element, found: Text[] = []): Text[] {
+  for (const child of node.children) {
+    if (child.type === "text") found.push(child);
+    else if (isElement(child) && !/^(?:a|code|pre|svg)$/.test(child.tagName))
+      proseTexts(child, found);
+  }
+  return found;
+}
+
+/** Words' text has no positions, so a second parse finds each `[[` that the source escaped. */
+function keepEscapedWikilinks(tree: Root, source: string, options: RenderOptions): Root {
+  const marked = splitEscapedWikilinks(source);
+  if (marked === null) return tree;
+  const texts = proseTexts(tree);
+  const twins = proseTexts(parse(marked, options));
+  if (texts.length !== twins.length) return tree;
+  texts.forEach((text, index) => {
+    const { value } = twins[index]!;
+    if (value !== text.value && joinEscapedWikilinks(value) === text.value) text.value = value;
+  });
+  return tree;
+}
+
 /** ChatMarkdown's sanitized hast for `text`, rendered by Words. */
 export function wordsHast(markdown: string, options: WordsHastOptions): Root {
   const { extensions } = options;
@@ -1922,7 +1989,11 @@ export function wordsHast(markdown: string, options: WordsHastOptions): Root {
   };
   const insights = options.insights ? insightSource(text, renderOptions) : null;
   const source = insights?.source ?? text;
-  const tree = insights?.tree ?? parse(source, renderOptions);
+  const parseProse = (markdown: string, parseOptions: RenderOptions) =>
+    keepEscapedWikilinks(parse(markdown, parseOptions), markdown, parseOptions);
+  const tree = insights
+    ? keepEscapedWikilinks(insights.tree, source, renderOptions)
+    : parseProse(source, renderOptions);
   let documentDefinitions: string[] | undefined;
   const walk: Walk = {
     definitions: (markdown) =>
@@ -1933,7 +2004,7 @@ export function wordsHast(markdown: string, options: WordsHastOptions): Root {
         .map((definition) => `${definition}\n\n`)
         .join(""),
     render: (markdown, indent) =>
-      parse(markdown, {
+      parseProse(markdown, {
         ...renderOptions,
         leadingWhitespace: extensions.leadingWhitespace === true && { indent },
       }),

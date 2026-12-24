@@ -179,6 +179,7 @@
     "./proposedPlanText": "./src/proposedPlanText.ts",
     "./markdownWindowsPaths": "./src/markdownWindowsPaths.ts",
     "./generatedImageMarkdown": "./src/generatedImageMarkdown.ts",
+    "./markdownObsidianWikilinks": "./src/markdownObsidianWikilinks.ts",
     "./markdownPipeline": "./src/markdownPipeline.ts",
     "./threadFindText": "./src/threadFindText.ts",
     "./threadSearch": "./src/threadSearch.ts",
