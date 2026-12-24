@@ -213,7 +213,7 @@ describe("MemoryStore", () => {
       [active.id, fact.id].toSorted().toReversed(),
     );
 
-    yield* store.deleteFact(fact.id);
+    yield* store.deleteFact({ id: fact.id, removeFromOpenThreads: false });
     assert.deepStrictEqual(yield* find("changelog"), ["active: The changelog has a new home"]);
 
     // Every word first, then any word; quotes and wildcards are plain text.
@@ -275,7 +275,7 @@ describe("MemoryStore", () => {
       const v1 = yield* add(here, "Version one");
       const v2 = yield* replace(v1.id, "Version two");
       const v3 = yield* replace(v2.id, "Version three");
-      const gone = yield* store.deleteFact(v3.id);
+      const gone = yield* store.deleteFact({ id: v3.id, removeFromOpenThreads: false });
       assert.deepStrictEqual(gone.toSorted(), [v1.id, v2.id, v3.id]);
       assert.deepStrictEqual(
         (yield* store.listFacts()).map(({ id }) => id),

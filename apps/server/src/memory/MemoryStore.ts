@@ -17,6 +17,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { runMemoryMigrations } from "./MemoryMigrations.ts";
 import { byteLength, clipBytes, looksSecret, singleLine } from "./memoryText.ts";
+import { withoutFacts } from "./wakeBlock.ts";
 
 const FACT_MAX_BYTES = 180;
 const REASON_MAX_BYTES = 200;
@@ -107,6 +108,8 @@ type FactHome = ProjectId | null;
 export class MemoryStore extends Context.Service<
   MemoryStore,
   {
+    /** False when memory's migration failed at startup. */
+    readonly available: boolean;
     /** The project's memory setting, with its override applied. */
     readonly mode: (projectId: ProjectId) => Effect.Effect<AgentMemoryMode, MemoryStoreError>;
     /** Every fact in every status, newest first. */
@@ -168,9 +171,11 @@ export class MemoryStore extends Context.Service<
       ReadError | MemoryFactNotFoundError | MemoryFactInactiveError | MemoryFactDuplicateError
     >;
     /** Deletes the fact and every older version it replaced. Returns the deleted ids. */
-    readonly deleteFact: (
-      id: MemoryFactRef,
-    ) => Effect.Effect<ReadonlyArray<MemoryFactRef>, ReadError | MemoryFactNotFoundError>;
+    readonly deleteFact: (input: {
+      readonly id: MemoryFactRef;
+      /** Also blanks it in blocks threads already hold. Those threads reload once. */
+      readonly removeFromOpenThreads: boolean;
+    }) => Effect.Effect<ReadonlyArray<MemoryFactRef>, ReadError | MemoryFactNotFoundError>;
   }
 >()("t3/memory/MemoryStore") {}
 
@@ -539,7 +544,7 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
   );
 
   const deleteFact: MemoryStore["Service"]["deleteFact"] = Effect.fn("MemoryStore.deleteFact")(
-    function* (id) {
+    function* ({ id, removeFromOpenThreads }) {
       return yield* commit(
         Effect.gen(function* () {
           const { no } = yield* findFact(factNo(id));
@@ -552,7 +557,19 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
             DELETE FROM memory_fact WHERE fact_no IN (SELECT no FROM older)
             RETURNING fact_no AS "no"
           `;
-          return deleted.map((row) => factRef(row.no));
+          const ids = deleted.map((row) => factRef(row.no));
+          if (removeFromOpenThreads) {
+            const gone = new Set<string>(ids);
+            const blocks = yield* sql<{ readonly threadId: string; readonly block: string }>`
+              SELECT thread_id AS "threadId", block FROM memory_snapshot WHERE block IS NOT NULL
+            `;
+            for (const { threadId, block } of blocks) {
+              const next = withoutFacts(block, gone);
+              if (next === block) continue;
+              yield* sql`UPDATE memory_snapshot SET block = ${next} WHERE thread_id = ${threadId}`;
+            }
+          }
+          return ids;
         }),
       ).pipe(Effect.catchTags(failed("deleteFact")));
     },
@@ -571,6 +588,7 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
     );
 
   return MemoryStore.of({
+    available,
     mode: readMode,
     listFacts,
     subscribeFacts,
