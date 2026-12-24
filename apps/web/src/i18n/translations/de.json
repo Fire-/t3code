@@ -12048,6 +12048,7 @@
   "a294d1740aa48375": "Tastenkürzel drücken…",
   "9648647691fbd9e4": "Tastenkürzel ändern",
   "5d79960ab601b701": "Tastenkürzel wählen",
+  "727fca15fb6a7fdb": [["count", "plural", { "one": ["+", ["count"], " more running"], "other": ["+", ["count"], " more running"] }]],
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "18600b36873c0a35": "T3-Code-Startseite",
