@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import {
   CommandId,
   MessageId,
+  PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -12,7 +13,6 @@ import {
 import {
   PROVIDER_AUTO_RETRY_BACKOFF_MS,
   PROVIDER_AUTO_RETRY_JITTER,
-  PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
   PROVIDER_AUTO_RETRY_MAX_HINT_MS,
   providerAutoRetryAttemptForRun,
   providerAutoRetryBackoffMs,

@@ -1423,13 +1423,15 @@ const make = Effect.gen(function* () {
       const dropped = new Set<RunId>();
       const carriesKeptWork = (run: OrchestrationV2Run) =>
         carriesAwaitedWorkOf(run, (runId) => !dropped.has(runId));
+      const continuedRunId = (run: OrchestrationV2Run | undefined) =>
+        run?.restartContinuationOfRunId ?? run?.autoRetryContinuationOfRunId;
       // Work an earlier run left open is that run's, unless the answering run continues it.
       if (input.runId !== undefined) {
         const continued = new Set<RunId>();
         for (
-          let ancestor = anchorRun.restartContinuationOfRunId;
+          let ancestor = continuedRunId(anchorRun);
           ancestor !== undefined && !continued.has(ancestor);
-          ancestor = runsById.get(ancestor)?.restartContinuationOfRunId
+          ancestor = continuedRunId(runsById.get(ancestor))
         ) {
           continued.add(ancestor);
         }
@@ -1438,12 +1440,10 @@ const make = Effect.gen(function* () {
         }
       }
       for (const run of laterRuns) {
-        if (run.restartContinuationOfRunId !== undefined) {
-          const source = runsById.get(run.restartContinuationOfRunId);
-          if (
-            dropped.has(run.restartContinuationOfRunId) &&
-            (source === undefined || !carriesKeptWork(source))
-          )
+        const sourceId = continuedRunId(run);
+        if (sourceId !== undefined) {
+          const source = runsById.get(sourceId);
+          if (dropped.has(sourceId) && (source === undefined || !carriesKeptWork(source)))
             dropped.add(run.id);
           continue;
         }
@@ -1640,10 +1640,14 @@ const make = Effect.gen(function* () {
             "thread.deleted",
             ...(input.questionCursor === undefined ? [] : (["runtime-request.updated"] as const)),
             ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
-            // What delegated work reads besides runs: tasks and their
-            // deliveries, and a provider thread's background tasks.
+            // What delegated work reads besides runs: tasks and their deliveries, a provider
+            // thread's background tasks, and a pending automatic retry.
             ...(untilDelegatedWorkSettled
-              ? (["subagent.updated", "provider-thread.updated"] as const)
+              ? ([
+                  "subagent.updated",
+                  "provider-thread.updated",
+                  "thread.metadata-updated",
+                ] as const)
               : []),
           ] as const
         ).map((eventType) =>

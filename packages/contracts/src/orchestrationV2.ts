@@ -553,6 +553,7 @@ export const OrchestrationV2AutoRetry = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
 });
 export type OrchestrationV2AutoRetry = typeof OrchestrationV2AutoRetry.Type;
+export const PROVIDER_AUTO_RETRY_MAX_ATTEMPTS = 3;
 
 /**
  * `openedAt` is the latest open time for recency sorting.
@@ -3851,6 +3852,8 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    /** Cancel the pending automatic retry of this run, and nothing else. */
+    cancelAutoRetryOfRunId: Schema.optional(RunId),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),

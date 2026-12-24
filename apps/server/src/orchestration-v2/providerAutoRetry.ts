@@ -4,12 +4,13 @@ import {
   type OrchestrationV2AutoRetry,
   type OrchestrationV2Command,
   type OrchestrationV2Run,
+  PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 export const PROVIDER_AUTO_RETRY_BACKOFF_MS = [60_000, 180_000, 600_000] as const;
-export const PROVIDER_AUTO_RETRY_MAX_ATTEMPTS = PROVIDER_AUTO_RETRY_BACKOFF_MS.length;
 export const PROVIDER_AUTO_RETRY_MAX_HINT_MS = 6 * 60 * 60 * 1000;
 export const PROVIDER_AUTO_RETRY_JITTER = 0.1;
 
@@ -27,6 +28,13 @@ export function providerAutoRetryFailureMessage(message: string): string {
   if (flattened.length <= MAX_FAILURE_MESSAGE_LENGTH) return flattened;
   return `${flattened.slice(0, MAX_FAILURE_MESSAGE_LENGTH - 1)}…`;
 }
+
+export const providerAutoRetryArmCommandId = (input: {
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly attempt: number;
+}) =>
+  CommandId.make(`command:provider-auto-retry:${input.threadId}:${input.runId}:${input.attempt}`);
 
 export function providerAutoRetryAttemptForRun(
   run: Pick<OrchestrationV2Run, "autoRetryAttempt">,

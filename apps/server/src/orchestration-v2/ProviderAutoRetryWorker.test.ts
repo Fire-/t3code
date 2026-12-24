@@ -166,6 +166,7 @@ const sendMessage = (
   threadId: ThreadId,
   text: string,
   suffix: string,
+  senderThreadId?: ThreadId,
 ) =>
   orchestrator.dispatch({
     type: "message.dispatch",
@@ -175,8 +176,9 @@ const sendMessage = (
     text,
     attachments: [],
     dispatchMode: { type: "start_immediately" },
-    createdBy: "user",
-    creationSource: "web",
+    ...(senderThreadId === undefined
+      ? { createdBy: "user", creationSource: "web" }
+      : { createdBy: "agent", creationSource: "mcp", senderThreadId }),
   });
 
 const startTurn = (
@@ -187,10 +189,11 @@ const startTurn = (
   threadId: ThreadId,
   text: string,
   suffix: string,
+  senderThreadId?: ThreadId,
 ) =>
   Effect.gen(function* () {
     const running = yield* waitForTurnRunning(orchestrator, eventSink, threadId);
-    yield* sendMessage(orchestrator, threadId, text, suffix);
+    yield* sendMessage(orchestrator, threadId, text, suffix, senderThreadId);
     yield* worker.drain();
     yield* Fiber.join(running);
     yield* settle(worker, eventSink, quiescence);
@@ -510,7 +513,7 @@ it.effect("resets the automatic retry chain after a successful turn", () =>
   }),
 );
 
-it.effect.each(["message", "stop", "interrupt", "archive", "model"] as const)(
+it.effect.each(["message", "stop", "interrupt", "cancel", "archive", "model"] as const)(
   "cancels a pending automatic retry on %s",
   (action) =>
     Effect.gen(function* () {
@@ -589,6 +592,18 @@ it.effect.each(["message", "stop", "interrupt", "archive", "model"] as const)(
           assert.isNull(
             (yield* orchestrator.getThreadProjection(threadId)).thread.autoRetry ?? null,
           );
+        } else if (action === "cancel") {
+          const { thread } = yield* orchestrator.getThreadProjection(threadId);
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("cancel-retry"),
+            threadId,
+            cancelAutoRetryOfRunId: thread.autoRetry!.sourceRunId,
+          });
+          yield* settle(worker, eventSink, harness.quiescence);
+          const cancelled = yield* orchestrator.getThreadProjection(threadId);
+          assert.isNull(cancelled.thread.autoRetry);
+          assert.equal(cancelled.runs[0]?.status, "failed");
         } else if (action === "archive") {
           yield* orchestrator.dispatch({
             type: "thread.archive",
@@ -681,6 +696,256 @@ it.effect.each(["usage_limit", "non_retryable", "interrupted"] as const)(
         yield* settle(worker, eventSink, harness.quiescence);
         assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 1);
         assert.equal(harness.turns.length, 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+const failureNotices = (orchestrator: Orchestrator.OrchestratorV2Shape, threadId: ThreadId) =>
+  orchestrator
+    .getThreadProjection(threadId)
+    .pipe(
+      Effect.map((projection) =>
+        projection.messages.filter((message) => message.notification !== undefined),
+      ),
+    );
+
+it.effect("tells the sending thread once when its run fails and nothing retries it", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(startMs);
+    const harness = yield* makeHarness("notice-rate-limit");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const sender = ThreadId.make("thread:notice-sender");
+      const target = ThreadId.make("thread:notice-target");
+      yield* createThread(orchestrator, sender, harness.cwd, "create");
+      yield* createThread(orchestrator, target, harness.cwd, "create");
+      yield* startTurn(
+        orchestrator,
+        eventSink,
+        worker,
+        harness.quiescence,
+        target,
+        "Build the feature",
+        "sent",
+        sender,
+      );
+      const runId = yield* failCurrentTurn(
+        orchestrator,
+        worker,
+        eventSink,
+        harness.quiescence,
+        harness.turns,
+        target,
+        { ...retryableFailure, message: "429 Rate limit exceeded", retryable: false },
+      );
+
+      const notices = yield* failureNotices(orchestrator, sender);
+      assert.equal(notices.length, 1);
+      const [notice] = notices;
+      for (const part of [
+        target,
+        `"Thread ${target}"`,
+        runId,
+        "provider_error",
+        "429 Rate limit exceeded",
+        "Attempts made: 1.",
+      ])
+        assert.include(notice!.text, part);
+      assert.equal(notice!.notification?.outcome, "failed");
+      assert.deepEqual(notice!.notification?.threads, [{ threadId: target }]);
+      const woken = yield* orchestrator.getThreadProjection(sender);
+      assert.equal(woken.runs.length, 1);
+      assert.equal(woken.runs[0]?.userMessageId, notice!.id);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("tells the sending thread only after the automatic retries run out", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(startMs);
+    const harness = yield* makeHarness("notice-exhausted");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const sender = ThreadId.make("thread:notice-exhausted-sender");
+      const target = ThreadId.make("thread:notice-exhausted-target");
+      yield* createThread(orchestrator, sender, harness.cwd, "create");
+      yield* createThread(orchestrator, target, harness.cwd, "create");
+      yield* startTurn(
+        orchestrator,
+        eventSink,
+        worker,
+        harness.quiescence,
+        target,
+        "Build the feature",
+        "sent",
+        sender,
+      );
+      const fail = failCurrentTurn(
+        orchestrator,
+        worker,
+        eventSink,
+        harness.quiescence,
+        harness.turns,
+        target,
+        retryableFailure,
+      );
+      const firstRunId = yield* fail;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        assert.deepEqual(yield* failureNotices(orchestrator, sender), []);
+        const pending = (yield* orchestrator.getThreadProjection(target)).thread.autoRetry;
+        const running = yield* waitForTurnRunning(orchestrator, eventSink, target);
+        yield* TestClock.adjust(
+          `${Date.parse(pending!.retryAt) - (yield* Clock.currentTimeMillis)} millis`,
+        );
+        yield* runSweep(harness.sweeps, worker);
+        yield* Fiber.join(running);
+        yield* settle(worker, eventSink, harness.quiescence);
+        yield* fail;
+      }
+      const notices = yield* failureNotices(orchestrator, sender);
+      assert.equal(notices.length, 1);
+      assert.include(notices[0]!.text, firstRunId);
+      assert.include(notices[0]!.text, "Attempts made: 4.");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect.each(["completed", "interrupted", "retry-cancelled"] as const)(
+  "sends the sending thread no failure notice when its run is %s",
+  (ending) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(startMs);
+      const harness = yield* makeHarness(`notice-${ending}`);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const sender = ThreadId.make(`thread:notice-${ending}-sender`);
+        const target = ThreadId.make(`thread:notice-${ending}-target`);
+        yield* createThread(orchestrator, sender, harness.cwd, "create");
+        yield* createThread(orchestrator, target, harness.cwd, "create");
+        yield* startTurn(
+          orchestrator,
+          eventSink,
+          worker,
+          harness.quiescence,
+          target,
+          "Build the feature",
+          "sent",
+          sender,
+        );
+        if (ending === "completed") {
+          yield* completeCurrentTurn(
+            orchestrator,
+            worker,
+            eventSink,
+            harness.quiescence,
+            harness.turns,
+            target,
+          );
+        } else {
+          const runId = yield* failCurrentTurn(
+            orchestrator,
+            worker,
+            eventSink,
+            harness.quiescence,
+            harness.turns,
+            target,
+            ending === "interrupted" ? null : retryableFailure,
+            ending === "interrupted" ? "interrupted" : "failed",
+          );
+          if (ending === "retry-cancelled") {
+            yield* orchestrator.dispatch({
+              type: "thread.metadata.update",
+              commandId: CommandId.make("notice-cancel-retry"),
+              threadId: target,
+              cancelAutoRetryOfRunId: runId,
+            });
+            yield* settle(worker, eventSink, harness.quiescence);
+            assert.isNull((yield* orchestrator.getThreadProjection(target)).thread.autoRetry);
+          }
+        }
+        assert.deepEqual(yield* failureNotices(orchestrator, sender), []);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect.each(["cancelled", "done"] as const)(
+  "keeps a wait for the thread's result open until its pending retry is %s",
+  (ending) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(startMs);
+      const harness = yield* makeHarness(`wait-retry-${ending}`);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = ThreadId.make(`thread:wait-retry-${ending}`);
+        yield* createThread(orchestrator, threadId, harness.cwd, "create");
+        yield* startTurn(
+          orchestrator,
+          eventSink,
+          worker,
+          harness.quiescence,
+          threadId,
+          "Build the feature",
+          "start",
+        );
+        const { run } = yield* currentTurn(orchestrator, harness.turns, threadId);
+        const wait = yield* threads
+          .waitForThread({
+            projectId: ProjectId.make(`project:${threadId}`),
+            threadId,
+            runId: run.id,
+            timeoutMs: 24 * 60 * 60 * 1000,
+            untilDelegatedWorkSettled: true,
+          })
+          .pipe(Effect.forkScoped);
+        yield* settle(worker, eventSink, harness.quiescence);
+        yield* failCurrentTurn(
+          orchestrator,
+          worker,
+          eventSink,
+          harness.quiescence,
+          harness.turns,
+          threadId,
+          retryableFailure,
+        );
+        assert.isUndefined(wait.pollUnsafe());
+        if (ending === "cancelled") {
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("wait-cancel-retry"),
+            threadId,
+            cancelAutoRetryOfRunId: run.id,
+          });
+        } else {
+          const pending = (yield* orchestrator.getThreadProjection(threadId)).thread.autoRetry;
+          const running = yield* waitForTurnRunning(orchestrator, eventSink, threadId);
+          yield* TestClock.adjust(
+            `${Date.parse(pending!.retryAt) - (yield* Clock.currentTimeMillis)} millis`,
+          );
+          yield* runSweep(harness.sweeps, worker);
+          yield* Fiber.join(running);
+          yield* settle(worker, eventSink, harness.quiescence);
+          assert.isUndefined(wait.pollUnsafe());
+          yield* completeCurrentTurn(
+            orchestrator,
+            worker,
+            eventSink,
+            harness.quiescence,
+            harness.turns,
+            threadId,
+          );
+        }
+        const result = yield* Fiber.join(wait);
+        assert.isFalse(result.timedOut);
+        assert.equal(result.resultRun?.status, ending === "cancelled" ? "failed" : "completed");
       }).pipe(Effect.provide(harness.layer));
     }),
 );
