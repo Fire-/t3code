@@ -13,7 +13,7 @@ export const PROVIDER_AUTO_RETRY_MAX_ATTEMPTS = PROVIDER_AUTO_RETRY_BACKOFF_MS.l
 export const PROVIDER_AUTO_RETRY_MAX_HINT_MS = 6 * 60 * 60 * 1000;
 export const PROVIDER_AUTO_RETRY_JITTER = 0.1;
 
-export type ProviderAutoRetryDelaySource = "reset_at" | "provider_hint" | "backoff";
+export type ProviderAutoRetryDelaySource = "reset_at" | "backoff";
 
 export interface ProviderAutoRetryDelay {
   readonly retryAtMs: number;
@@ -57,7 +57,6 @@ export function selectProviderAutoRetryDelay(input: {
   readonly nowMs: number;
   readonly attempt: number;
   readonly resetAt?: string | null | undefined;
-  readonly providerHintRetryAtMs?: number | undefined;
   readonly jitterRatio?: number | undefined;
 }): ProviderAutoRetryDelay {
   const backoffMs = providerAutoRetryBackoffMs(input.attempt, input.jitterRatio ?? 0);
@@ -69,17 +68,6 @@ export function selectProviderAutoRetryDelay(input: {
         input.nowMs + PROVIDER_AUTO_RETRY_MAX_HINT_MS,
       ),
       source: "reset_at",
-    };
-  }
-  const hintRetryAtMs = input.providerHintRetryAtMs;
-  if (
-    hintRetryAtMs !== undefined &&
-    Number.isFinite(hintRetryAtMs) &&
-    hintRetryAtMs - input.nowMs > backoffMs
-  ) {
-    return {
-      retryAtMs: Math.min(hintRetryAtMs, input.nowMs + PROVIDER_AUTO_RETRY_MAX_HINT_MS),
-      source: "provider_hint",
     };
   }
   return { retryAtMs: input.nowMs + backoffMs, source: "backoff" };

@@ -24,7 +24,6 @@ import {
   providerAutoRetryTime,
   selectProviderAutoRetryDelay,
 } from "./providerAutoRetry.ts";
-import { droidLongRateLimitWait, latestDroidRateLimitWait } from "./droidRetryWaitHints.ts";
 
 const nowMs = Date.parse("2026-10-19T12:00:00.000Z");
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
@@ -60,7 +59,6 @@ describe("provider auto retry timing", () => {
         nowMs,
         attempt: 1,
         resetAt: iso(nowMs + 20 * 60_000),
-        providerHintRetryAtMs: nowMs + 30 * 60_000,
         jitterRatio: 0.1,
       }),
       { retryAtMs: nowMs + 20 * 60_000, source: "reset_at" },
@@ -76,37 +74,7 @@ describe("provider auto retry timing", () => {
     );
   });
 
-  it("uses a provider hint only when it waits longer than the next backoff, capped at six hours", () => {
-    assert.deepEqual(
-      selectProviderAutoRetryDelay({
-        nowMs,
-        attempt: 1,
-        providerHintRetryAtMs: nowMs + 10 * 60_000,
-        jitterRatio: -0.1,
-      }),
-      { retryAtMs: nowMs + 10 * 60_000, source: "provider_hint" },
-    );
-    assert.deepEqual(
-      selectProviderAutoRetryDelay({
-        nowMs,
-        attempt: 2,
-        providerHintRetryAtMs: nowMs + 2 * 60_000,
-        jitterRatio: 0,
-      }),
-      { retryAtMs: nowMs + 180_000, source: "backoff" },
-    );
-    assert.deepEqual(
-      selectProviderAutoRetryDelay({
-        nowMs,
-        attempt: 1,
-        providerHintRetryAtMs: nowMs + 48 * 60 * 60_000,
-        jitterRatio: 0,
-      }),
-      { retryAtMs: nowMs + PROVIDER_AUTO_RETRY_MAX_HINT_MS, source: "provider_hint" },
-    );
-  });
-
-  it("falls back to the fixed backoff without a reset or provider hint", () => {
+  it("falls back to the fixed backoff without a reset", () => {
     assert.deepEqual(selectProviderAutoRetryDelay({ nowMs, attempt: 1, jitterRatio: 0.1 }), {
       retryAtMs: nowMs + 66_000,
       source: "backoff",
@@ -163,63 +131,6 @@ describe("provider auto retry copy and command", () => {
         threadId: ThreadId.make("thread:auto-retry"),
         autoRetry: { ...autoRetry, attempt: 4 },
       }),
-    );
-  });
-});
-
-describe("Droid retry wait hints", () => {
-  const line = (scheduledAtMs: number, delayMs: number, sessionId: string, statusCode = 429) =>
-    `[${iso(scheduledAtMs)}] INFO: [LLM] Retry wait scheduled | Context: ${JSON.stringify({
-      delay: delayMs,
-      statusCode,
-      tags: { sessionId },
-    })}`;
-
-  it("reads the latest rate limit wait for the session", () => {
-    const log = [
-      line(nowMs - 60_000, 30_000, "other-session"),
-      line(nowMs - 10_000, 260_000, "session-1"),
-      line(nowMs, 250_000, "session-1"),
-    ].join("\n");
-    assert.deepEqual(latestDroidRateLimitWait(log, "session-1"), {
-      scheduledAtMs: nowMs,
-      delayMs: 250_000,
-      retryAtMs: nowMs + 250_000,
-    });
-    assert.deepEqual(latestDroidRateLimitWait(log, "other-session"), {
-      scheduledAtMs: nowMs - 60_000,
-      delayMs: 30_000,
-      retryAtMs: nowMs - 30_000,
-    });
-    assert.isUndefined(latestDroidRateLimitWait(log, "missing"));
-  });
-
-  it("ignores waits from before the turn and waits no longer than the next backoff", () => {
-    const log = [line(nowMs - 120_000, 300_000, "session-1")].join("\n");
-    assert.isUndefined(
-      droidLongRateLimitWait(log, "session-1", {
-        nowMs,
-        notBeforeMs: nowMs - 60_000,
-        minRemainingMs: 60_000,
-      }),
-    );
-    const current = line(nowMs - 1_000, 90_000, "session-1");
-    assert.isDefined(
-      droidLongRateLimitWait(current, "session-1", {
-        nowMs,
-        notBeforeMs: nowMs - 60_000,
-        minRemainingMs: 60_000,
-      }),
-    );
-    assert.isUndefined(
-      droidLongRateLimitWait(current, "session-1", {
-        nowMs,
-        notBeforeMs: nowMs - 60_000,
-        minRemainingMs: 120_000,
-      }),
-    );
-    assert.isUndefined(
-      latestDroidRateLimitWait(line(nowMs, 90_000, "session-1", 500), "session-1"),
     );
   });
 });

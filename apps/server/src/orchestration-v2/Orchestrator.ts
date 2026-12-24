@@ -284,16 +284,13 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
-import { droidLongRateLimitWait, droidLogPath, readDroidLogTail } from "./droidRetryWaitHints.ts";
 import {
   providerAutoRetryAttemptForRun,
-  providerAutoRetryBackoffMs,
   providerAutoRetryFailureMessage,
   providerAutoRetryJitterRatio,
   providerAutoRetryNotice,
   selectProviderAutoRetryDelay,
 } from "./providerAutoRetry.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Random from "effect/Random";
 
 const isMessageQuestionAnswer = Schema.is(
@@ -20630,33 +20627,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
   const activated = (yield* ServerActivation) ?? Effect.void;
-  const providerAutoRetryDroidHint = Effect.fnUntraced(function* (
-    run: OrchestrationV2Run,
-    providerThread: OrchestrationV2ProviderThread | undefined,
-    nowMs: number,
-    backoffMs: number,
-  ) {
-    if (providerThread === undefined) return undefined;
-    const sessionIds = [
-      providerThread.nativeThreadRef?.nativeId,
-      providerThread.providerSessionId === null ? null : String(providerThread.providerSessionId),
-    ].filter((value): value is string => value !== null && value !== undefined && value !== "");
-    if (sessionIds.length === 0) return undefined;
-    const home = yield* HostProcess.HomeDirectory;
-    const logText = yield* readDroidLogTail(fileSystem, droidLogPath(path, home));
-    if (logText === undefined) return undefined;
-    const notBeforeMs = DateTime.toEpochMillis(run.startedAt ?? run.requestedAt);
-    for (const sessionId of sessionIds) {
-      const wait = droidLongRateLimitWait(logText, sessionId, {
-        nowMs,
-        notBeforeMs,
-        minRemainingMs: backoffMs,
-      });
-      if (wait !== undefined) return wait.retryAtMs;
-    }
-    return undefined;
-  });
-
   const armProviderAutoRetry = Effect.fn("Orchestrator.armProviderAutoRetry")(function* (
     threadId: ThreadId,
     runId: RunId,
@@ -20704,21 +20674,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const attempt = providerAutoRetryAttemptForRun(run);
     if (attempt === null) return;
     const jitterRatio = providerAutoRetryJitterRatio(yield* Random.next);
-    const backoffMs = providerAutoRetryBackoffMs(attempt, jitterRatio);
-    const providerThread = projection.providerThreads.find(
-      (candidate) => candidate.id === run.providerThreadId,
-    );
-    const providerHintRetryAtMs = yield* providerAutoRetryDroidHint(
-      run,
-      providerThread,
-      nowMs,
-      backoffMs,
-    );
     const delay = selectProviderAutoRetryDelay({
       nowMs,
       attempt,
       resetAt: failure.resetAt,
-      providerHintRetryAtMs,
       jitterRatio,
     });
     const autoRetry: OrchestrationV2AutoRetry = {
