@@ -37,13 +37,14 @@ export function placeLinkedPrompt(
   prompt: LinkedPrompt,
   notes: ReadonlyArray<string> = [],
   m: M = mSource,
+  title: string = m(msg("Prompt added from a link")),
 ): void {
   warnAboutHiddenCharacters(prompt, m);
   const place = () => {
     useComposerDraftStore.getState().setPrompt(target, prompt.text);
     toastManager.add({
       type: "info",
-      title: m(msg("Prompt added from a link")),
+      title,
       description: [m(msg("Read it before you send.")), ...notes].join(" "),
     });
   };

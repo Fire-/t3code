@@ -6,6 +6,7 @@ import { AsyncResult, type AtomRegistry } from "effect/reactivity";
 
 import { getClientSettings } from "~/hooks/useSettings";
 import { observedPullRequestTitle, pullRequestEnvironment } from "~/state/pullRequests";
+import { showSystemNotification } from "~/systemNotification";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
@@ -98,19 +99,20 @@ function watchGuideRun(
       watch.title ??
       observedPullRequestTitle(registry, watch.environmentId, watch.reference) ??
       `${watch.reference.repository} #${watch.reference.number}`;
+    const location = () => ({
+      to: "/pull-requests",
+      search: {
+        ...readPullRequestListPreferences(),
+        repository: watch.reference.repository,
+        number: watch.reference.number,
+        selectedProjectId: watch.reference.projectId,
+        selectedEnvironmentId: watch.environmentId,
+        ...(watch.reference.host === undefined ? {} : { selectedHost: watch.reference.host }),
+      },
+    });
     const open = () => {
       useGuideRunStore.getState().showPageDetailTab(runKey, "guide");
-      void router.navigate({
-        to: "/pull-requests",
-        search: {
-          ...readPullRequestListPreferences(),
-          repository: watch.reference.repository,
-          number: watch.reference.number,
-          selectedProjectId: watch.reference.projectId,
-          selectedEnvironmentId: watch.environmentId,
-          ...(watch.reference.host === undefined ? {} : { selectedHost: watch.reference.host }),
-        },
-      });
+      void router.navigate(location());
     };
     const mode = getClientSettings().notificationMode;
     if (hasNotificationSound(mode)) {
@@ -148,16 +150,17 @@ function watchGuideRun(
       Notification.permission !== "granted"
     )
       return;
-    try {
-      const notification = new Notification(title, { body, tag: `guide:${runKey}`, silent: true });
-      notification.addEventListener("click", () => {
-        notification.close();
+    const notification = showSystemNotification({
+      title,
+      body,
+      tag: `guide:${runKey}`,
+      path: () => router.buildLocation(location()).href,
+      onClick: () => {
+        notification?.close();
         window.focus();
         open();
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
-    }
+      },
+    });
   };
   const unsubscribe = registry.subscribe(
     atom,
