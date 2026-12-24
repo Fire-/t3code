@@ -54,6 +54,7 @@ import {
   OrchestratorThreadMovedError,
 } from "../../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as StartupWakes from "../../orchestration-v2/StartupWakes.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
@@ -985,6 +986,56 @@ it.effect(
         }),
       ),
     ),
+);
+
+it.effect("t3_wake_on_startup arms, reports and cancels a wake for the calling thread only", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const call = (
+      args: Record<string, unknown>,
+      caller: McpInvocationContext.McpInvocationScope = scope,
+    ) =>
+      server
+        .callTool({ name: "t3_wake_on_startup", arguments: args })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, caller),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const armed = yield* call({ action: "arm", note: "check the deploy" });
+    expect(armed.structuredContent).toMatchObject({ state: "armed", note: "check the deploy" });
+    expect((yield* StartupWakes.list(stateDir)).map((saved) => saved.threadId)).toEqual([threadId]);
+    expect((yield* call({ action: "status" })).structuredContent).toEqual(armed.structuredContent);
+
+    expect(declaredFailure(yield* call({ action: "cancel", note: "x" }))).toMatchObject({
+      code: "invalid_request",
+    });
+    expect((yield* call({ action: "status" })).structuredContent).toMatchObject({ state: "armed" });
+    expect((yield* call({ action: "cancel" })).structuredContent).toEqual({ state: "none" });
+
+    // A client outside a thread is not offered the tool at all.
+    const outside = yield* call({ action: "arm" }, clientScope("full-access")).pipe(Effect.flip);
+    expect(outside.message).toContain("not found");
+    expect(yield* StartupWakes.list(stateDir)).toEqual([]);
+
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const filePath = path.join(stateDir, "startup-wakes.json");
+    yield* fs.remove(filePath);
+    yield* fs.makeDirectory(filePath);
+    expect(declaredFailure(yield* call({ action: "arm" }))).toMatchObject({
+      code: "orchestration_error",
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(
+          layerCoreSupport({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
+        ),
+      ),
+    ),
+  ),
 );
 
 it.effect("discovers workflow stop targets and requires orchestration capability", () => {
