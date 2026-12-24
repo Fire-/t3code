@@ -21,17 +21,17 @@ import {
 } from "@t3tools/shared/markdownGithubAlerts";
 import { parseUrl } from "@t3tools/shared/url";
 import { isWindowsDrivePath } from "@t3tools/shared/path";
-import {
-  joinEscapedWikilinks,
-  matchWikilinks,
-  splitEscapedWikilinks,
-} from "@t3tools/shared/markdownObsidianWikilinks";
 import { absoluteFilePathMatches, literalFileLinkLabel } from "@t3tools/shared/markdownLinks";
 import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
   sanitizeChatHast,
 } from "@t3tools/shared/markdownHast";
+import {
+  joinEscapedWikilinks,
+  matchWikilinks,
+  splitEscapedWikilinks,
+} from "@t3tools/shared/markdownObsidianWikilinks";
 
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
