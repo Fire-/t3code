@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { selectIncomingShareAttachments } from "@t3tools/client-runtime/incoming-share";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
 
 import {
@@ -7,8 +8,6 @@ import {
   hasIncomingShareContent,
   isOwnedShareFileUri,
   isShareFileUriUnderOwnedRoots,
-  selectIncomingShareAttachments,
-  selectIncomingShareAttachmentsForServer,
 } from "./incoming-share-model";
 
 const nativeImage = vi.hoisted(() => ({
@@ -352,51 +351,6 @@ describe("incoming native shares", () => {
       ["content://shared/report"],
       ["file:///documents/report.pdf"],
     ]);
-  });
-
-  it("uses current server support and limits when selecting a reserved share", () => {
-    const file = {
-      id: "file-1",
-      type: "file" as const,
-      name: "report.pdf",
-      mimeType: "application/pdf",
-      sizeBytes: 6 * 1024 * 1024,
-      fileUri: "file:///documents/report.pdf",
-    };
-
-    expect(
-      selectIncomingShareAttachmentsForServer({ attachments: [file], serverConfig: null }),
-    ).toEqual({ status: "pending" });
-    expect(
-      selectIncomingShareAttachmentsForServer({
-        attachments: [file],
-        serverConfig: { environment: { capabilities: {} } },
-      }),
-    ).toMatchObject({ status: "ready", attachments: [] });
-    expect(
-      selectIncomingShareAttachmentsForServer({
-        attachments: [file],
-        serverConfig: {
-          environment: {
-            capabilities: {
-              fileAttachments: { maxUploadBytes: 5 * 1024 * 1024 },
-            },
-          },
-        },
-      }),
-    ).toMatchObject({ status: "ready", attachments: [] });
-    expect(
-      selectIncomingShareAttachmentsForServer({
-        attachments: [file],
-        serverConfig: {
-          environment: {
-            capabilities: {
-              fileAttachments: { maxUploadBytes: 10 * 1024 * 1024 },
-            },
-          },
-        },
-      }),
-    ).toMatchObject({ status: "ready", attachments: [file] });
   });
 });
 

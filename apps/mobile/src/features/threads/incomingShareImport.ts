@@ -5,9 +5,9 @@ import type { DraftComposerAttachment } from "../../lib/composerImages";
 import type { ComposerDraft } from "../../state/use-composer-drafts";
 import type {
   IncomingShareDestination,
-  IncomingShareDraft,
   selectIncomingShareAttachmentsForServer,
-} from "../sharing/incoming-share-model";
+} from "@t3tools/client-runtime/incoming-share";
+import type { IncomingShareDraft } from "../sharing/incoming-share-model";
 
 export type ShareImportPhase =
   | "idle"
@@ -97,7 +97,7 @@ export interface ShareImportDeps {
     share: IncomingShareDraft,
     environmentId: string,
     m: M,
-  ) => ReturnType<typeof selectIncomingShareAttachmentsForServer>;
+  ) => ReturnType<typeof selectIncomingShareAttachmentsForServer<DraftComposerAttachment>>;
   /** Sweeps files no draft retained; the sweep re-checks ownership. */
   readonly releaseUnusedAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
   readonly onWarnings: (warnings: ReadonlyArray<string>) => void;

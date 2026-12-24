@@ -1,3 +1,4 @@
+import { joinSharedText } from "@t3tools/client-runtime/incoming-share";
 import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import type { IncomingSharePayload } from "app-t3platform";
 
@@ -8,18 +9,12 @@ export interface ParsedIncomingShare {
   readonly allFileURIs: ReadonlyArray<string>;
 }
 
-/** Deduplicated text & URL payloads joined by blank lines, matching apps/mobile's sharedText. */
 export function sharedTextFromPayloads(payloads: ReadonlyArray<IncomingSharePayload>): string {
-  const seen = new Set<string>();
-  const values: string[] = [];
-  for (const payload of payloads) {
-    if (payload.shareType !== "text" && payload.shareType !== "url") continue;
-    const value = payload.value.trim();
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    values.push(value);
-  }
-  return values.join("\n\n");
+  return joinSharedText(
+    payloads
+      .filter((payload) => payload.shareType === "text" || payload.shareType === "url")
+      .map((payload) => payload.value),
+  );
 }
 
 /** Stable fingerprint across retries so an interrupted ingest never duplicates a share. */
