@@ -235,6 +235,35 @@ describe("citation comment Enter shortcuts", () => {
     await press({});
     expect(onSave).toHaveBeenCalledExactlyOnceWith("draft");
   });
+
+  it("types a new line on a software keyboard's Enter, as the composer does", async () => {
+    const realMatchMedia = window.matchMedia.bind(window);
+    using _touch = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+    using source = setup();
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    await typeComment("draft");
+
+    const press = async (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(async () => {
+        textarea()!.dispatchEvent(event);
+      });
+      return event;
+    };
+    expect((await press({ code: "" })).defaultPrevented).toBe(false);
+    expect(onSave).not.toHaveBeenCalled();
+
+    expect((await press({ code: "Enter" })).defaultPrevented).toBe(true);
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("draft");
+  });
 });
 
 describe("citation comment discard confirmation", () => {
