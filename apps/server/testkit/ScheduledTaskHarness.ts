@@ -33,6 +33,7 @@ import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as TurnItemPositionStore from "../src/orchestration-v2/TurnItemPositionStore.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../src/processRunner.ts";
+import * as DocumentText from "../src/provider/DocumentText.ts";
 import * as ManagedProjectFolders from "../src/project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../src/project/ProjectCloneTracker.ts";
 import * as ProjectEnrichmentService from "../src/project/ProjectEnrichmentService.ts";
@@ -389,6 +390,8 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     layerSecretRequests,
     layerSecretStore,
     layerProjectService,
+    layerConfig,
+    DocumentText.layer.pipe(Layer.provideMerge(layerNode)),
   ).pipe(
     Layer.provideMerge(layerOrchestrator),
     Layer.provideMerge(layerManagedPolicy),

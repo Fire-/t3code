@@ -1,3 +1,4 @@
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import {
   recordCodexSteers,
@@ -5063,7 +5064,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               inputItems.push(yield* resolveCodexAttachment(attachment));
               continue;
             }
-            if (attachment.type !== "file") continue;
+            if (attachment.type !== "file" || isPathOnlyAttachment(attachment)) continue;
             const extension = attachmentFileExtension(attachment.name);
             if (!codexAudioExtensions.has(extension)) continue;
             sendAudio ??=
