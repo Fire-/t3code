@@ -6,7 +6,8 @@ import {
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { threadPendingAutoRetry } from "@t3tools/client-runtime/state/thread-status";
+import { type EnvironmentId, PROVIDER_AUTO_RETRY_MAX_ATTEMPTS } from "@t3tools/contracts";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -16,7 +17,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { useMessages, T, useGT } from "gt-react-native";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { ProviderIcon } from "../../components/ProviderIcon";
@@ -160,10 +161,7 @@ export function UsageLimitRecoveryCard({
         },
       };
   return (
-    <View
-      accessibilityRole={chatGptLimit ? "alert" : undefined}
-      className="mx-3 mb-2 flex-row gap-2 rounded-xl border border-warning-foreground/25 bg-screen p-3"
-    >
+    <RecoveryCardFrame alert={chatGptLimit}>
       {chatGptLimit ? (
         <View className="pt-0.5">
           <ProviderIcon provider="codex" size={16} />
@@ -238,7 +236,7 @@ export function UsageLimitRecoveryCard({
           </Text>
         ) : null}
       </View>
-    </View>
+    </RecoveryCardFrame>
   );
 }
 
@@ -267,5 +265,76 @@ function RecoveryAction(props: {
         {props.label}
       </Text>
     </Pressable>
+  );
+}
+
+/** The recovery card for a failed run T3 Code will retry on its own. */
+export function AutoRetryCard({
+  thread,
+  environmentId,
+}: {
+  thread: EnvironmentThreadShell;
+  environmentId: EnvironmentId;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const retry = threadPendingAutoRetry(thread);
+  const due = useDeadlinePassed(retry === null ? null : Date.parse(retry.retryAt));
+  if (retry === null) return null;
+  const { attempt, sourceRunId } = retry;
+  const max = PROVIDER_AUTO_RETRY_MAX_ATTEMPTS;
+  const time = new Date(retry.retryAt).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  async function cancel() {
+    setPending(true);
+    setError(null);
+    const result = await updateMetadata({
+      environmentId,
+      input: { threadId: thread.id, cancelAutoRetryOfRunId: sourceRunId },
+    });
+    setPending(false);
+    if (AsyncResult.isFailure(result)) {
+      const cause = squashAtomCommandFailure(result);
+      setError(errorDisplayMessage(cause, m) ?? gt`Could not cancel the retry.`);
+    }
+  }
+  return (
+    <RecoveryCardFrame>
+      <View className="min-w-0 flex-1 gap-1">
+        <Text className="text-sm text-warning-foreground">
+          {due
+            ? gt`Waiting to retry. Attempt ${{ attempt }} of ${{ max }}.`
+            : gt`Retrying at ${{ time }}. Attempt ${{ attempt }} of ${{ max }}.`}
+        </Text>
+        <View className="-mb-3 -mt-2 flex-row flex-wrap gap-x-4">
+          <RecoveryAction
+            label={gt({ context: "cancel a pending automatic retry" })`Cancel`}
+            disabled={pending}
+            onPress={() => void cancel()}
+          />
+        </View>
+        {error ? (
+          <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
+            {error}
+          </Text>
+        ) : null}
+      </View>
+    </RecoveryCardFrame>
+  );
+}
+
+function RecoveryCardFrame(props: { readonly alert?: boolean; readonly children: ReactNode }) {
+  return (
+    <View
+      accessibilityRole={props.alert ? "alert" : undefined}
+      className="mx-3 mb-2 flex-row gap-2 rounded-xl border border-warning-foreground/25 bg-screen p-3"
+    >
+      {props.children}
+    </View>
   );
 }

@@ -111,6 +111,7 @@ import {
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
+  threadPendingAutoRetry,
   shouldRecedeThreadListRow,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -361,6 +362,7 @@ function SidebarThreadTooltip({
     .filter((instanceId) => instanceId !== modelInstanceId)
     .map((instanceId) => providerEntryByInstanceId.get(instanceId)?.displayName ?? instanceId);
   const supportsMultiplePullRequests = useSupportsMultiplePullRequests(thread.environmentId);
+  const pendingAutoRetry = threadPendingAutoRetry(thread);
   const gt = useGT();
   const m = useMessages();
   return (
@@ -479,14 +481,18 @@ function SidebarThreadTooltip({
           <div
             className={cn(
               "flex min-w-0 items-center gap-2",
-              thread.runtime.lastErrorClass === "usage_limit" ? "text-warning" : "text-error",
+              thread.runtime.lastErrorClass === "usage_limit" || pendingAutoRetry !== null
+                ? "text-warning"
+                : "text-error",
             )}
           >
             <CircleAlertIcon className="size-3 shrink-0 stroke-current" />
             <div className="min-w-0 truncate">
               {thread.runtime.lastErrorClass === "usage_limit"
                 ? gt`Usage limit reached`
-                : gt`Error occurred`}
+                : pendingAutoRetry !== null
+                  ? gt`Provider error, retrying automatically`
+                  : gt`Error occurred`}
             </div>
           </div>
         ) : null}
@@ -791,25 +797,33 @@ export function resolveThreadStatusPresentation(
                     icon: "failed" as const,
                     className: "text-warning-foreground",
                   }
-                : input.status === "failed"
+                : input.status === "retrying"
                   ? {
-                      label: gt({ context: "thread status" })`Failed`,
+                      label: gt({
+                        context: "thread status: a failed run will be retried automatically",
+                      })`Retrying`,
                       icon: "failed" as const,
-                      className: "text-error-foreground",
+                      className: "text-warning-foreground",
                     }
-                  : input.woke
+                  : input.status === "failed"
                     ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
-                        className: "text-info-foreground",
+                        label: gt({ context: "thread status" })`Failed`,
+                        icon: "failed" as const,
+                        className: "text-error-foreground",
                       }
-                    : input.unread
+                    : input.woke
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
+                          label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                          icon: "woke" as const,
+                          className: "text-info-foreground",
                         }
-                      : null;
+                      : input.unread
+                        ? {
+                            label: gt({ context: "thread status" })`Done`,
+                            icon: "done" as const,
+                            className: "text-success-foreground",
+                          }
+                        : null;
 }
 
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */

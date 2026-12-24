@@ -264,6 +264,14 @@ const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListStatus, StatusLabel>> = {
     className: "text-warning-foreground",
     iconTintClassName: "accent-warning-foreground",
   },
+  retrying: {
+    label: msg({
+      context: "thread status, a failed run will be retried automatically",
+    })`Retrying`,
+    icon: "exclamationmark.circle.fill",
+    className: "text-warning-foreground",
+    iconTintClassName: "accent-warning-foreground",
+  },
 };
 // Android's Tabler glyphs fill 20 of their 24 units (the filled alarm only 18); SF Symbols and
 // Nitro's Pierre icons fill the whole box, so Android draws a size up to match them.
@@ -2387,7 +2395,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+    (rawStatus === "failed" || rawStatus === "limited" || rawStatus === "retrying") &&
+    Boolean(thread.runtime?.lastError);
   const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
@@ -2470,7 +2479,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
               text: thread.runtime?.lastError ?? "",
               className: selected
                 ? selectedThreadRowColors.mutedForegroundClassName
-                : status === "limited"
+                : status === "limited" || status === "retrying"
                   ? "text-warning-foreground"
                   : "text-danger-foreground",
             }
