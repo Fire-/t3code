@@ -751,6 +751,18 @@ const layerBackgroundCompactionWorker = Layer.effectDiscard(
   }),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerMemoryCleanupWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    yield* ServerActivation.forkParked(
+      MemorySnapshots.forgetDeletedThreads(orchestrator.streamReactorEvents("lifecycle")).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Stopped deleting the memory of deleted threads.", cause),
+        ),
+      ),
+    );
+  }),
+);
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -817,6 +829,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  layerMemoryCleanupWorker,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;

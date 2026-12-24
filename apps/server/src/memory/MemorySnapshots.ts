@@ -1,4 +1,7 @@
-import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -7,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -184,3 +188,29 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(MemorySnapshots, make);
+
+/**
+ * Deletes the stored blocks of deleted threads: those deleted before this start, then each one
+ * `events` reports.
+ */
+export const forgetDeletedThreads = Effect.fn("MemorySnapshots.forgetDeletedThreads")(function* <E>(
+  events: Stream.Stream<Pick<OrchestrationV2DomainEvent, "type">, E>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* MemoryStore.MemoryStore;
+  if (!store.available) return;
+  const sweep = sql`
+    DELETE FROM memory_snapshot WHERE NOT EXISTS (
+      SELECT 1 FROM orchestration_v2_projection_threads AS thread
+      WHERE thread.thread_id = memory_snapshot.thread_id AND thread.deleted_at IS NULL
+    )
+  `.pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not delete the memory of deleted threads.", cause),
+    ),
+  );
+  yield* sweep;
+  yield* Stream.runForEach(events, (event) =>
+    event.type === "thread.deleted" ? sweep : Effect.void,
+  );
+});

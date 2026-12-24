@@ -1068,12 +1068,20 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    // Its own entry too: Codex cuts each one at 4,000 bytes.
+    const memoryContext =
+      input.runtimePolicy.memory === undefined
+        ? undefined
+        : {
+            t3_code_memory: { kind: "application" as const, value: input.runtimePolicy.memory },
+          };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      memoryContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...memoryContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -2270,6 +2278,12 @@ function redactCodexProtocolValue(value: unknown): unknown {
     }
     if (/^Bearer\s+/i.test(value)) {
       return "[REDACTED]";
+    }
+    // The size bound above can cut the closing tag off.
+    const memoryStart = value.indexOf("<t3_memory>");
+    if (memoryStart >= 0) {
+      const memoryEnd = value.indexOf("</t3_memory>", memoryStart);
+      return `${value.slice(0, memoryStart)}[REDACTED]${memoryEnd < 0 ? "" : value.slice(memoryEnd + "</t3_memory>".length)}`;
     }
     const trimmed = value.trim();
     if (!(

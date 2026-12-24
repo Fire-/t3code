@@ -2,15 +2,19 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as RuntimePolicy from "../orchestration-v2/RuntimePolicy.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as MemoryRuntimePolicy from "./MemoryRuntimePolicy.ts";
 import * as MemorySnapshots from "./MemorySnapshots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 
@@ -40,6 +44,15 @@ const layer = MemorySnapshots.layer.pipe(
   Layer.provideMerge(seedProjects),
   Layer.provideMerge(Sqlite.layerMemory),
 );
+
+const basePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+  runtimeMode: "full-access",
+  interactionMode: "default",
+  cwd: "/work",
+});
+const basePolicyLayer = Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+  resolve: () => Effect.succeed(basePolicy),
+});
 
 const makeThread = (
   id: string,
@@ -316,6 +329,59 @@ describe("MemorySnapshots", () => {
         original?.replace("- F1: Leaked value", "- F1: [removed]"),
       );
       assert.strictEqual(yield* forThread(unrelated), untouched);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("sends the block to a turn but not to a call that only looks up a folder", () =>
+    Effect.gen(function* () {
+      yield* addFact(project, "Here");
+      const thread = makeThread("policy");
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const input = { thread, modelSelection: thread.modelSelection };
+      assert.deepEqual(yield* policy.resolve({ ...input, includeWorkspace: false }), basePolicy);
+      assert.isUndefined(yield* reasonOf(thread));
+
+      const first = yield* policy.resolve(input);
+      assert.include(first.memory, "- F1: Here");
+      yield* addFact(project, "Later");
+      assert.deepEqual(yield* policy.resolve(input), first);
+
+      yield* setMode("off");
+      const silent = makeThread("policy off");
+      assert.deepEqual(
+        yield* policy.resolve({ thread: silent, modelSelection: silent.modelSelection }),
+        basePolicy,
+      );
+    }).pipe(
+      Effect.provide(
+        MemoryRuntimePolicy.layer.pipe(Layer.provide(basePolicyLayer), Layer.provideMerge(layer)),
+      ),
+    ),
+  );
+
+  it.effect("drops the stored block of a deleted thread, at startup and when it happens", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [kept, before, during] = [
+        yield* saveThread(makeThread("kept")),
+        yield* saveThread(makeThread("deleted before")),
+        yield* saveThread(makeThread("deleted during")),
+      ];
+      for (const thread of [kept, before, during]) yield* forThread(thread);
+      const markDeleted = (thread: OrchestrationV2AppThread) =>
+        sql`UPDATE orchestration_v2_projection_threads SET deleted_at = ${created}
+          WHERE thread_id = ${thread.id}`;
+
+      yield* markDeleted(before);
+      const deletion = Effect.gen(function* () {
+        assert.isUndefined(yield* reasonOf(before));
+        assert.isDefined(yield* reasonOf(during));
+        yield* markDeleted(during);
+        return { type: "thread.deleted" as const };
+      }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      yield* MemorySnapshots.forgetDeletedThreads(Stream.fromEffect(deletion));
+      assert.isUndefined(yield* reasonOf(during));
+      assert.strictEqual(yield* reasonOf(kept), "frozen: new-thread");
     }).pipe(Effect.provide(layer)),
   );
 });

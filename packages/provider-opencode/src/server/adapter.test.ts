@@ -2812,10 +2812,15 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           ),
         },
       });
-      yield* (yield* b.thread.startTurn("hello")).steer("also cover README");
+      const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
+      yield* (yield* b.thread.startTurn("hello", { runtimePolicy: { memory } })).steer(
+        "also cover README",
+      );
       const [start, steer] = promptInputs;
       assert.deepInclude(start, { agent: "plan", variant: "high" });
       assert.include(start?.system ?? "", "OpenCode");
+      assert.isTrue(start?.system?.endsWith(`\n\n${memory}`));
+      assert.lengthOf(start?.system?.split(memory) ?? [], 2);
       assert.deepEqual(
         { agent: steer?.agent, variant: steer?.variant, system: steer?.system },
         { agent: start?.agent, variant: start?.variant, system: start?.system },
