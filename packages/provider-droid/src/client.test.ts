@@ -12,7 +12,7 @@ import { droidClient } from "./client.ts";
 import { DroidSettings } from "./settings.ts";
 
 const BROWSER_SAFE_SPECIFIER =
-  /^(effect\/[\w/]+|@t3tools\/contracts|@t3tools\/provider-core\/client|\.\/settings\.ts)$/;
+  /^(effect\/[\w/]+|@t3tools\/contracts\/\w+|@t3tools\/provider-core\/client|\.\/settings\.ts)$/;
 
 const importSpecifiers = Effect.fn("importSpecifiers")(function* (file: string) {
   const fileSystem = yield* FileSystem.FileSystem;
