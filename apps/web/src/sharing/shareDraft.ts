@@ -19,17 +19,21 @@ import {
 import { serializeComposerImages } from "../components/chat/composerImagePersistence";
 import {
   addPreparingComposerImages,
+  countPreparingComposerImages,
   isPreparingComposerImage,
   joinPreparedImagesToDraft,
   removePreparingComposerImages,
 } from "../components/chat/preparingComposerImages";
-import { placeLinkedPrompt } from "../components/promptLinks/linkedPrompt";
+import { hasPendingKeys } from "../components/chat/pendingKeys";
+import { warnAboutHiddenCharacters } from "../components/promptLinks/linkedPrompt";
+import { toastManager } from "../components/ui/toast";
 import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
+  composerDraftHasUserContent,
   type ComposerThreadDraftState,
+  type ComposerThreadTarget,
   composerTargetKey,
-  type DraftId,
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { readResizeImageAttachments } from "../hooks/useResizeImageAttachments";
@@ -46,7 +50,7 @@ export function sharedPrompt(share: ReceivedShare): LinkedPrompt {
   return sanitizeLinkedPrompt(joinSharedText([share.title, share.text, share.url]));
 }
 
-interface SharedFile {
+export interface SharedFile {
   readonly file: File;
   readonly kind: "image" | "file";
   /** Why the file cannot go into a draft, or null when it can. */
@@ -57,8 +61,10 @@ export function checkSharedFiles(
   files: ReadonlyArray<File>,
   maxFileAttachmentBytes: number | null,
   m: M,
+  /** How many files the draft already holds. */
+  held = 0,
 ): ReadonlyArray<SharedFile> {
-  let accepted = 0;
+  let accepted = held;
   return files.map((file) => {
     const { name, size: sizeBytes } = file;
     const classified = classifyComposerAttachmentFile(file);
@@ -90,23 +96,42 @@ export function checkSharedFiles(
 }
 
 /**
- * Puts a share into an open, empty draft without sending it. Works on the draft rather than the
- * composer, which may not be mounted yet and reports only the last file it rejects. Resolves with
- * the files that did not make it, and `stored`, which settles once the draft keeps everything
- * without the share.
+ * Puts a share into a draft without sending it, below anything already there. Works on the draft
+ * because its composer may not be mounted yet and reports only the last file it rejects.
  */
 export async function placeShareInDraft(
-  draftId: DraftId,
-  share: ReceivedShare,
+  target: ComposerThreadTarget,
+  prompt: LinkedPrompt,
   files: ReadonlyArray<SharedFile>,
   m: M,
-): Promise<{ readonly rejections: ReadonlyArray<string>; readonly stored: Promise<void> }> {
+): Promise<{
+  /** The whole draft's text. */
+  readonly text: string;
+  readonly rejections: ReadonlyArray<string>;
+  /** Whether the draft already had content. */
+  readonly joinedDraft: boolean;
+  /** Asks the person to read what was added. */
+  readonly announce: () => void;
+  /** Settles once the draft keeps everything without the share. */
+  readonly stored: Promise<void>;
+}> {
   const store = useComposerDraftStore.getState();
-  const prompt = sharedPrompt(share);
-  // Text goes first: attachments would make this look like a draft the user already wrote.
-  if (prompt.text.length > 0) {
-    placeLinkedPrompt(draftId, prompt, [], m, m(msg("Shared text added")));
-  }
+  const targetKey = composerTargetKey(target);
+  const existing = store.getComposerDraft(target);
+  const joinedDraft =
+    composerDraftHasUserContent(existing) ||
+    hasPendingKeys(targetKey) ||
+    countPreparingComposerImages(targetKey) > 0;
+  const text = [existing?.prompt.trimEnd(), prompt.text].filter(Boolean).join("\n\n");
+  store.setPrompt(target, text);
+  const announce = () => {
+    warnAboutHiddenCharacters(prompt, m);
+    toastManager.add({
+      type: "info",
+      title: m(msg("Share added to the draft")),
+      description: m(msg("Read it before you send.")),
+    });
+  };
   const rejections = files.flatMap(({ rejection }) => (rejection === null ? [] : [rejection]));
   const accepted = files.filter(({ rejection }) => rejection === null);
   const documents = accepted
@@ -122,9 +147,8 @@ export async function placeShareInDraft(
         file: new File([file], file.name, { type: mimeType, lastModified: file.lastModified }),
       };
     });
-  store.addFiles(draftId, documents, { allowDuplicates: true });
+  store.addFiles(target, documents, { allowDuplicates: true });
 
-  const targetKey = composerTargetKey(draftId);
   const preparing = accepted
     .filter(({ kind }) => kind === "image")
     .map(({ file }) => ({
@@ -164,17 +188,13 @@ export async function placeShareInDraft(
       previewUrl: URL.createObjectURL(result.file),
       file: result.file,
     };
-    joinPreparedImagesToDraft(() => store.addImages(draftId, [image], { allowDuplicates: true }));
+    joinPreparedImagesToDraft(() => store.addImages(target, [image], { allowDuplicates: true }));
     removePreparingComposerImages(targetKey, new Set([id]));
     images.push(image);
   }
-  await store.appendPersistedAttachments(
-    draftId,
-    images,
-    await serializeComposerImages(images, []),
-  );
+  await store.appendPersistedAttachments(target, images, await serializeComposerImages(images, []));
   const attachmentIds = [...documents, ...images].map(({ id }) => id);
-  return { rejections, stored: whenDraftKeeps(draftId, attachmentIds) };
+  return { text, rejections, joinedDraft, announce, stored: whenDraftKeeps(target, attachmentIds) };
 }
 
 /**
@@ -193,9 +213,12 @@ function draftKeepsAttachment(draft: ComposerThreadDraftState | null, id: string
   return file === undefined || file.uploadedAttachmentId !== undefined;
 }
 
-async function whenDraftKeeps(draftId: DraftId, ids: ReadonlyArray<string>): Promise<void> {
+async function whenDraftKeeps(
+  target: ComposerThreadTarget,
+  ids: ReadonlyArray<string>,
+): Promise<void> {
   const kept = () => {
-    const draft = useComposerDraftStore.getState().getComposerDraft(draftId);
+    const draft = useComposerDraftStore.getState().getComposerDraft(target);
     return ids.every((id) => draftKeepsAttachment(draft, id));
   };
   if (!kept()) {
@@ -209,6 +232,6 @@ async function whenDraftKeeps(draftId: DraftId, ids: ReadonlyArray<string>): Pro
   }
   // The draft writes itself on a delay; this writes it now, with its text.
   const store = useComposerDraftStore.getState();
-  const draft = store.getComposerDraft(draftId);
-  if (draft) await store.syncPersistedAttachments(draftId, draft.persistedAttachments);
+  const draft = store.getComposerDraft(target);
+  if (draft) await store.syncPersistedAttachments(target, draft.persistedAttachments);
 }

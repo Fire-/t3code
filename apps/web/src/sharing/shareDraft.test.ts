@@ -4,7 +4,7 @@ import { mSource } from "gt-react";
 import { beforeEach, expect, it } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { checkSharedFiles, placeShareInDraft } from "./shareDraft";
+import { checkSharedFiles, placeShareInDraft, sharedPrompt } from "./shareDraft";
 
 const MB = 1024 * 1024;
 const environmentId = EnvironmentId.make("environment-local");
@@ -44,7 +44,7 @@ it("names every shared file it rejects and keeps the rest", () => {
   ]);
 });
 
-it("reports a share stored only once its file is uploaded", async () => {
+it("adds a share below a draft and reports it stored only once its file is uploaded", async () => {
   const report = new File(["report"], "report.pdf", { type: "application/pdf" });
   const share = {
     id: "share-1",
@@ -54,9 +54,10 @@ it("reports a share stored only once its file is uploaded", async () => {
     url: "",
     files: [report],
   };
-  const { rejections, stored } = await placeShareInDraft(
+  useComposerDraftStore.getState().setPrompt(draftId, "My own words");
+  const { joinedDraft, rejections, stored } = await placeShareInDraft(
     draftId,
-    share,
+    sharedPrompt(share),
     checkSharedFiles(share.files, 50 * MB, mSource),
     mSource,
   );
@@ -68,7 +69,8 @@ it("reports a share stored only once its file is uploaded", async () => {
   const draft = store.getComposerDraft(draftId);
   const [file] = draft?.files ?? [];
   expect(rejections).toEqual([]);
-  expect(draft?.prompt).toContain("Report\n\nhttps://t3.codes/report");
+  expect(joinedDraft).toBe(true);
+  expect(draft?.prompt).toBe("My own words\n\nReport\n\nhttps://t3.codes/report");
   expect(file?.name).toBe("report.pdf");
   await Promise.resolve();
   expect(isStored).toBe(false);
