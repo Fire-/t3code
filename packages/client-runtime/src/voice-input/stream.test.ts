@@ -99,7 +99,10 @@ it("fails on disconnect and times out stalled inference", async () => {
   try {
     const first = connect();
     first.socket.close();
-    await expect(first.stream.finish()).rejects.toThrow("connection closed");
+    await expect(first.stream.finish()).rejects.toMatchObject({ code: "connection-lost" });
+    expect(first.onError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ code: "connection-lost" }),
+    );
     const second = connect();
     second.stream.feed(new Float32Array([0.1]));
     await vi.advanceTimersByTimeAsync(120_000);

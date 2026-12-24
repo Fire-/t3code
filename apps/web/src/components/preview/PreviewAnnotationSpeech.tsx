@@ -100,7 +100,7 @@ export function PreviewAnnotationSpeech({
     available,
     phase: state.phase,
     errorAction: state.errorAction,
-    status: resolveSpeechPresentation(state, null, messages).status,
+    status: resolveSpeechPresentation(state, null, messages, speech.reconnecting).status,
     preview: preview ? preview.committed + preview.tentative : null,
     level,
     shortcutLabel,

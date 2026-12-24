@@ -12,6 +12,7 @@ import {
   voiceInputBlocksSubmission,
 } from "@t3tools/client-runtime/voice-input";
 import type {
+  EnvironmentConnectionPhase,
   EnvironmentPresentation as BaseEnvironmentPresentation,
   PreparedConnection,
 } from "@t3tools/client-runtime/connection";
@@ -43,7 +44,11 @@ import {
 import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { environmentPresentations } from "../state/presentation";
-import { useEnvironmentScope, usePreparedConnection } from "../state/session";
+import {
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+  usePreparedConnection,
+} from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
@@ -67,6 +72,14 @@ import {
 export const APPLE_SPEECH_LABEL = "Apple Speech";
 
 const NULL_PRESENTATION_ATOM = Atom.make<BaseEnvironmentPresentation | null>(null);
+
+const EXPECTED_BACK: ReadonlySet<EnvironmentConnectionPhase> = new Set([
+  "offline",
+  "connecting",
+  "reconnecting",
+  // The connection is up before the session on it is known.
+  "connected",
+]);
 
 const INITIAL_SETUP = {
   open: false,
@@ -117,6 +130,7 @@ type HookInput = {
   readonly projectId?: ProjectId | null | undefined;
   readonly projectName?: string | null | undefined;
   readonly ownerKey: string;
+  /** Discards a live recording, so a lost connection must not set it. */
   readonly disabled?: boolean | undefined;
   /**
    * Until a destination is chosen, voice input is offered and its first gesture opens Voice
@@ -151,10 +165,9 @@ type HookInput = {
 };
 
 /**
- * Dictation audio leaves this device only for the environment the person chose, and the
- * recording is abandoned the moment that choice changes or its connection drops. Apple Speech
- * ("device") and `localDefaultEnvironmentId`, the environment on this same machine, keep audio
- * on the device; the latter becomes a grant only on a mic press.
+ * Dictation audio leaves this device only for the environment the person chose. Changing that choice
+ * abandons the recording; a dropped connection does not. Apple Speech ("device") and
+ * `localDefaultEnvironmentId` keep audio on this machine; the latter needs a mic press to be granted.
  */
 export function useVoiceTranscriptionDestination() {
   const gt = useGT();
@@ -197,6 +210,12 @@ export function useVoiceTranscriptionDestination() {
         provider ? "cloudVoiceTranscription" : "voiceTranscription"
       ] === true,
   );
+  const dictationDenied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const expectedBack = useAtomValue(
+    environmentPresentationAtom,
+    (presentation) => presentation !== null && EXPECTED_BACK.has(presentation.connection.phase),
+  );
+  const prepared = supported && canDictate ? connection : null;
   return {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
     ...(hydrated && choice === null && primaryIsClientHost && primaryTranscribes
@@ -214,7 +233,10 @@ export function useVoiceTranscriptionDestination() {
       : provider && environmentLabel !== null
         ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environmentLabel }}`
         : environmentLabel,
-    prepared: supported && canDictate ? connection : null,
+    prepared,
+    ...(prepared === null && supported && !dictationDenied && expectedBack
+      ? { reconnecting: true }
+      : {}),
   };
 }
 
@@ -261,6 +283,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }
 
   const { session, destinationSession } = useRetainedVoiceInputSession({
+    environmentId: destination.environmentId,
     prepared,
     grantId,
     onDevice,
@@ -326,7 +349,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       mountedRef.current = false;
       startRequestRef.current += 1;
     };
-  }, [destinationSession]);
+  }, [destinationSession, prepared]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
   useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
@@ -632,7 +655,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
       return;
     }
-    if (!destinationSession) return;
+    if (!destinationSession || (!onDevice && !prepared)) return;
     if (rawAudioChoice === null && input.acceptsAudio) {
       setRawAudioChoice(false);
       toastManager.add({
@@ -734,14 +757,17 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         (prepared !== null &&
           (cloudProvider !== undefined ||
             (status?.prepared === prepared && status.value?.supported !== false)));
+  // A new connection is ready only once its own status probe answers.
+  const destinationReconnecting =
+    destination.reconnecting === true ||
+    (prepared !== null && !cloudProvider && status?.prepared !== prepared);
+  const canRecord =
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.mediaDevices?.getUserMedia) &&
+    typeof AudioWorkletNode !== "undefined";
   const { inline: inlineSetup, ...setupState } = setup;
   return {
-    available:
-      (rawAudio || destinationReady) &&
-      !busyElsewhere &&
-      typeof navigator !== "undefined" &&
-      Boolean(navigator.mediaDevices?.getUserMedia) &&
-      typeof AudioWorkletNode !== "undefined",
+    available: (rawAudio || destinationReady) && !busyElsewhere && canRecord,
     status: currentStatus,
     transcriptionEnvironmentId: destination.environmentId,
     transcriptionEnvironmentLabel: destination.label,
@@ -780,6 +806,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     level,
     recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
     draftHadText: owns && snapshot.draftHadText,
+    /** This draft's dictation, or without one its destination, waits for the environment. */
+    reconnecting: voiceInputBlocksSubmission(state)
+      ? snapshot.reconnecting
+      : !rawAudio && canRecord && destinationReconnecting,
     preparing: state.phase === "preparing",
     busyElsewhere,
     blocksSubmission: voiceInputBlocksSubmission(state),

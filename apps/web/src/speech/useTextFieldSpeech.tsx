@@ -83,10 +83,11 @@ export function TextFieldSpeechControls({
 }) {
   return (
     <>
-      {speech.available || speech.state.phase !== "idle" ? (
+      {speech.available || speech.reconnecting || speech.state.phase !== "idle" ? (
         <ComposerSpeechControls
           size="compact"
           state={speech.state}
+          reconnecting={speech.reconnecting}
           shortcutLabel={speech.shortcutLabel}
           disabled={disabled}
           onStart={() => void speech.start()}
