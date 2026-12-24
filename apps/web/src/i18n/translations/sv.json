@@ -5393,6 +5393,8 @@
   "d4e09351930b6f94": ["'", ["name"], "' är tom eller kunde inte läsas."],
   "c6ccb0295c76cfbb": ["Stor inklistring bifogad som ", ["name"]],
   "e21de5544877528d": [["size"], " · Använd ", ["shortcut"], " för att behålla en stor inklistring i texten."],
+  "8ea3045370b2935f": "Only a smaller copy was attached",
+  "4fb3700092f71423": [["names"], " is over 50 MB, so the full-size original was not kept."],
   "019717b4c58809c6": ["”", ["name"], "” är för stor att bifoga, även efter komprimering."],
   "0fcedfe017ea763a": [["names"], " kunde inte återställas: inmatningsfältet har nått gränsen på ", ["limit"], " bilagor."],
   "d9f5bf8eeef91a04": ["Ta bort ", ["name"], " från meddelandet?\nDen refereras i din text; om du tar bort den tas även alla referenser bort."],
