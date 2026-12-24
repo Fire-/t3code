@@ -223,8 +223,6 @@ export class VoiceInputSession {
       ? createBrowserVoiceInputPlatform({
           ...platformInput,
           prepared: key.prepared,
-          cloudProvider: key.cloudProvider,
-          cloudModel: key.cloudModel,
           getConversation: () => {
             const context = this.target?.readContext();
             if (!context || !key.prepared) return undefined;
@@ -232,6 +230,8 @@ export class VoiceInputSession {
               ? context.conversation
               : undefined;
           },
+          cloudProvider: key.cloudProvider,
+          cloudModel: key.cloudModel,
           onText: (preview) => {
             if (!this.disposed) this.publishActivity({ ...this.activity, preview });
           },
