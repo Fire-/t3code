@@ -1,0 +1,126 @@
+import {
+  CommandId,
+  MessageId,
+  type OrchestrationV2AutoRetry,
+  type OrchestrationV2Command,
+  type OrchestrationV2Run,
+  type ThreadId,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+
+export const PROVIDER_AUTO_RETRY_BACKOFF_MS = [60_000, 180_000, 600_000] as const;
+export const PROVIDER_AUTO_RETRY_MAX_ATTEMPTS = PROVIDER_AUTO_RETRY_BACKOFF_MS.length;
+export const PROVIDER_AUTO_RETRY_MAX_HINT_MS = 6 * 60 * 60 * 1000;
+export const PROVIDER_AUTO_RETRY_JITTER = 0.1;
+
+export type ProviderAutoRetryDelaySource = "reset_at" | "provider_hint" | "backoff";
+
+export interface ProviderAutoRetryDelay {
+  readonly retryAtMs: number;
+  readonly source: ProviderAutoRetryDelaySource;
+}
+
+const MAX_FAILURE_MESSAGE_LENGTH = 500;
+
+export function providerAutoRetryFailureMessage(message: string): string {
+  const flattened = message.replace(/\s+/gu, " ").trim();
+  if (flattened.length <= MAX_FAILURE_MESSAGE_LENGTH) return flattened;
+  return `${flattened.slice(0, MAX_FAILURE_MESSAGE_LENGTH - 1)}…`;
+}
+
+export function providerAutoRetryAttemptForRun(
+  run: Pick<OrchestrationV2Run, "autoRetryAttempt">,
+): number | null {
+  const next = (run.autoRetryAttempt ?? 0) + 1;
+  return next <= PROVIDER_AUTO_RETRY_MAX_ATTEMPTS ? next : null;
+}
+
+export function providerAutoRetryJitterRatio(randomValue: number): number {
+  const clamped = Number.isFinite(randomValue) ? Math.min(1, Math.max(0, randomValue)) : 0.5;
+  return (clamped * 2 - 1) * PROVIDER_AUTO_RETRY_JITTER;
+}
+
+export function providerAutoRetryBackoffMs(attempt: number, jitterRatio = 0): number {
+  const index = Math.min(
+    PROVIDER_AUTO_RETRY_MAX_ATTEMPTS - 1,
+    Math.max(0, Math.floor(attempt) - 1),
+  );
+  const base = PROVIDER_AUTO_RETRY_BACKOFF_MS[index]!;
+  const boundedJitter = Math.min(
+    PROVIDER_AUTO_RETRY_JITTER,
+    Math.max(-PROVIDER_AUTO_RETRY_JITTER, jitterRatio),
+  );
+  return Math.round(base * (1 + boundedJitter));
+}
+
+export function selectProviderAutoRetryDelay(input: {
+  readonly nowMs: number;
+  readonly attempt: number;
+  readonly resetAt?: string | null | undefined;
+  readonly providerHintRetryAtMs?: number | undefined;
+  readonly jitterRatio?: number | undefined;
+}): ProviderAutoRetryDelay {
+  const backoffMs = providerAutoRetryBackoffMs(input.attempt, input.jitterRatio ?? 0);
+  const resetAtMs = input.resetAt == null ? Number.NaN : Date.parse(input.resetAt);
+  if (Number.isFinite(resetAtMs)) {
+    return {
+      retryAtMs: Math.min(
+        Math.max(resetAtMs, input.nowMs),
+        input.nowMs + PROVIDER_AUTO_RETRY_MAX_HINT_MS,
+      ),
+      source: "reset_at",
+    };
+  }
+  const hintRetryAtMs = input.providerHintRetryAtMs;
+  if (
+    hintRetryAtMs !== undefined &&
+    Number.isFinite(hintRetryAtMs) &&
+    hintRetryAtMs - input.nowMs > backoffMs
+  ) {
+    return {
+      retryAtMs: Math.min(hintRetryAtMs, input.nowMs + PROVIDER_AUTO_RETRY_MAX_HINT_MS),
+      source: "provider_hint",
+    };
+  }
+  return { retryAtMs: input.nowMs + backoffMs, source: "backoff" };
+}
+
+export function providerAutoRetryContinuationText(failureMessage: string): string {
+  const description = providerAutoRetryFailureMessage(failureMessage) || "Provider turn failed.";
+  return `Your previous turn stopped on a provider error (${description}), not on anything you did. Continue where you left off.`;
+}
+
+export function providerAutoRetryTime(retryAt: string): string {
+  return DateTime.formatLocal(DateTime.makeUnsafe(retryAt), {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+}
+
+export function providerAutoRetryNotice(autoRetry: OrchestrationV2AutoRetry): string {
+  const description =
+    providerAutoRetryFailureMessage(autoRetry.failureMessage) || "Provider turn failed.";
+  return `Provider error: ${description}. Retrying automatically at ${providerAutoRetryTime(autoRetry.retryAt)} (attempt ${autoRetry.attempt} of ${PROVIDER_AUTO_RETRY_MAX_ATTEMPTS}).`;
+}
+
+export function providerAutoRetryContinuationCommand(input: {
+  readonly threadId: ThreadId;
+  readonly autoRetry: OrchestrationV2AutoRetry | null | undefined;
+}): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | null {
+  const autoRetry = input.autoRetry;
+  if (autoRetry == null || autoRetry.attempt > PROVIDER_AUTO_RETRY_MAX_ATTEMPTS) return null;
+  const identity = `${input.threadId}:${autoRetry.sourceRunId}:${autoRetry.attempt}`;
+  return {
+    type: "message.dispatch",
+    commandId: CommandId.make(`auto-retry:${identity}`),
+    messageId: MessageId.make(`auto-retry:${identity}`),
+    threadId: input.threadId,
+    autoRetryContinuationOfRunId: autoRetry.sourceRunId,
+    text: providerAutoRetryContinuationText(autoRetry.failureMessage),
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "agent",
+    creationSource: "server",
+  };
+}

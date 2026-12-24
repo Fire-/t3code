@@ -1503,7 +1503,10 @@ const make = Effect.gen(function* () {
         }
         return last;
       });
-      const progress = delegatedTaskProgress(records);
+      const progress = delegatedTaskProgress({
+        ...records,
+        autoRetry: records.thread.autoRetry ?? null,
+      });
       // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
       if (
         progress.resultRun === undefined &&
@@ -1894,6 +1897,26 @@ const make = Effect.gen(function* () {
         run: { ...result.run, status: result.run.status },
       } as const;
     }
+    const interruptibleRun = latestActiveRun(target);
+    const pendingAutoRetry = target.thread.autoRetry ?? null;
+    if (
+      interruptibleRun === undefined &&
+      pendingAutoRetry !== null &&
+      (input.runId === undefined || pendingAutoRetry.sourceRunId === input.runId)
+    ) {
+      const sourceRun = target.runs.find((run) => run.id === pendingAutoRetry.sourceRunId);
+      if (sourceRun !== undefined) {
+        const dispatch = yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: sourceRun.id,
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+          ...(input.stoppedBy === undefined ? {} : { stoppedBy: input.stoppedBy }),
+        });
+        return { type: "interrupt_requested", run: sourceRun, dispatch } as const;
+      }
+    }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
       return {
         type: "already_terminal",
@@ -1911,7 +1934,6 @@ const make = Effect.gen(function* () {
       });
       return { type: "interrupt_requested", run: explicitRun, dispatch } as const;
     }
-    const interruptibleRun = latestActiveRun(target);
     if (interruptibleRun === undefined) {
       if (input.runId === undefined) {
         return { type: "no_active_run" } as const;
@@ -2323,6 +2345,7 @@ const make = Effect.gen(function* () {
     return (
       hasStoppableRun ||
       hasPendingRecovery ||
+      child.thread.autoRetry != null ||
       child.thread.limitRecovery?.autoResume === true ||
       (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
       derivePendingBackgroundWork({
