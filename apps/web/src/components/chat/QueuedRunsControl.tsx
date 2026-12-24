@@ -8,8 +8,9 @@ import {
   queuedRunMoves,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import {
-  assistantCitationsToPlainText,
+  citationsToPlainText,
   collectAssistantCitations,
+  collectTaskCitations,
 } from "@t3tools/shared/assistantCitations";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
@@ -57,6 +58,7 @@ import { toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { AssistantCitationChip } from "./AssistantCitationChip";
+import { TaskCitationChip } from "./TaskCitationChip";
 import { GuestMessageName } from "./guestMessageStyle";
 import { ModelMentionChip } from "./ModelMentionChip";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
@@ -569,6 +571,9 @@ function QueuedMessageText(props: {
   for (const { citation, start, end } of collectAssistantCitations(text)) {
     chips.push({ start, end, node: <AssistantCitationChip key={start} citation={citation} /> });
   }
+  for (const { citation, start, end } of collectTaskCitations(text)) {
+    chips.push({ start, end, node: <TaskCitationChip key={start} taskCitation={citation} /> });
+  }
   for (const mention of collectComposerModelMentions(text)) {
     chips.push({
       start: mention.start,
@@ -624,7 +629,7 @@ function QueuedMessage(props: {
   const senderTitle = useThreadTitle(senderRef, props.environmentId) || sender?.title?.trim();
   const summaryText =
     attribution === "automation" || attribution === "agent"
-      ? assistantCitationsToPlainText(props.previewText).trim()
+      ? citationsToPlainText(props.previewText).trim()
       : "";
   const fold =
     attribution === "automation"

@@ -97,13 +97,21 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { WorkflowOpeningBlock } from "./WorkflowOpeningBlock";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
-import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
+import {
+  TimelineRowCtx,
+  TimelineRowActivityCtx,
+  TimelineTapCiteCtx,
+  type TimelineRow,
+} from "./timelineRowContext";
 import {
   MESSAGE_HEADING_LEVEL,
   MessageAuthorHeading,
   OwnerMessageAuthorContext,
+  TAP_CITE_AREA_CLASS_NAME,
+  TapCiteToggle,
   TimelineRowTimestamp,
 } from "./TimelineRowParts";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 import { linkPastedSecretReferences } from "@t3tools/client-runtime/secret-request";
 import { SavedSecretChip } from "./SavedSecretChip";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
@@ -661,6 +669,37 @@ export function FoldedMessageHeader(props: {
   );
 }
 
+/** The user's own words as a citation source, citable by selection and, in tap mode, by tap. */
+function UserMessageCitationSource({
+  row,
+  children,
+}: {
+  row: Extract<TimelineRow, { kind: "message" }>;
+  children: ReactNode;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const onTapCite = use(TimelineTapCiteCtx);
+  return (
+    <div
+      onClick={(event) => {
+        if (ctx.tapCiteOn) onTapCite?.(event.target, { x: event.clientX, y: event.clientY });
+      }}
+      {...(ctx.tapCiteOn ? { "data-tap-cite": "true", className: TAP_CITE_AREA_CLASS_NAME } : {})}
+    >
+      <AssistantCitationSource
+        messageId={row.message.id}
+        author="user"
+        {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+        itemKey={row.id}
+        request={ctx.citationRequest}
+        listRef={ctx.listRef}
+      >
+        {children}
+      </AssistantCitationSource>
+    </div>
+  );
+}
+
 function UserTimelineRow({
   row,
   note,
@@ -708,6 +747,7 @@ function UserTimelineRow({
   const author = userMessage.attribution === "t3code" ? "T3 Code" : ownerAuthor;
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
+  const ownWords = userMessage.attribution === null;
   const [expanded, setExpanded] = useState(false);
   const revealFoldRef = findRevealRef(() => setExpanded(true));
   const canOpenThreads = use(SideThreadsOpenContext);
@@ -957,6 +997,16 @@ function UserTimelineRow({
     );
   };
 
+  const collapsibleBody = (
+    <CollapsibleUserMessageBody
+      text={body.text}
+      quotes={body.quotes}
+      renderContextReference={renderContextReference}
+      skills={ctx.skills}
+      markdownCwd={ctx.markdownCwd}
+      collapsible={!folded}
+    />
+  );
   const mediaBlock =
     regularImages.length > 0 || userVideos.length > 0 ? (
       <div
@@ -1128,6 +1178,7 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        {ownWords && !fileCardsOnly && !audioOnly ? <TapCiteToggle text={body.text} /> : null}
       </div>
     </div>
   );
@@ -1358,14 +1409,13 @@ function UserTimelineRow({
               ) : null}
               {fileCardsOnly || audioOnly ? null : (
                 <div onCopyCapture={onBodyCopyCapture}>
-                  <CollapsibleUserMessageBody
-                    text={body.text}
-                    quotes={body.quotes}
-                    renderContextReference={renderContextReference}
-                    skills={ctx.skills}
-                    markdownCwd={ctx.markdownCwd}
-                    collapsible={!folded}
-                  />
+                  {ownWords ? (
+                    <UserMessageCitationSource row={row}>
+                      {collapsibleBody}
+                    </UserMessageCitationSource>
+                  ) : (
+                    collapsibleBody
+                  )}
                 </div>
               )}
             </div>
@@ -1531,7 +1581,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               markdownCwd={props.markdownCwd}
             />
             {props.quotes.map(({ record, start }) => (
-              <div key={start} className="min-w-0">
+              <div key={start} className="min-w-0" data-citation-excluded>
                 {props.renderContextReference(record)}
               </div>
             ))}
