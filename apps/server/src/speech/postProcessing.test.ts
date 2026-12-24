@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import type { EnvironmentSpeechPostProcessingRequest } from "@t3tools/contracts";
+import type { EnvironmentSpeechPostProcessingRequest } from "@t3tools/contracts/speech";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
