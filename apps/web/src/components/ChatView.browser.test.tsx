@@ -1676,7 +1676,7 @@ it("a file opened from inside the file dialog has a way back to the one before i
   await expect.element(backToFile()).not.toBeInTheDocument();
 });
 
-it("the phone's back gesture steps back through the file dialog's files, then closes it", async () => {
+it("the phone's back gesture steps back through the file dialog's files, then closes only the dialog", async () => {
   await page.viewport(414, 896);
   const startHref = window.location.href;
   using _href = {
@@ -1693,4 +1693,6 @@ it("the phone's back gesture steps back through the file dialog's files, then cl
 
   window.history.back();
   await expect.element(fileDialog()).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(window.location.hash).toBe(`#${thread.path}`));
+  await expect.element(page.getByRole("link", { name: "the alpha note" })).toBeVisible();
 });

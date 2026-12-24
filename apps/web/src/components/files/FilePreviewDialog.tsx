@@ -228,11 +228,20 @@ export function FilePreviewDialogHost(props: {
   const ownerWindow = useOwnerWindow();
   const doc = ownerWindow.document;
   const previousFile = file?.previousFiles.at(-1);
-  // Browser back leaves the thread, which closes the dialog. Android's back gesture is the same event.
+  const closeDialog = () => {
+    // A link clicked in the dialog may still be looking up its file; it must not reopen this.
+    useRightPanelStore.getState().markUserAction(threadRef);
+    closeThreadOverlay(filePreviewDialogAtom);
+  };
+  // Browser back, which Android's back gesture also is, would otherwise leave the thread.
   useBlocker({
-    shouldBlockFn: ({ action }) => action === "BACK" && showPreviousDialogFile(threadRef),
+    shouldBlockFn: ({ action }) => {
+      if (action !== "BACK") return false;
+      if (!showPreviousDialogFile(threadRef)) closeDialog();
+      return true;
+    },
     // A pop-out has no history of its own: back there is the main window's.
-    disabled: !open || previousFile === undefined || ownerWindow !== window,
+    disabled: !open || ownerWindow !== window,
     enableBeforeUnload: false,
   });
   const [opener, setOpener] = useState(() => readOpener(doc));
@@ -267,9 +276,7 @@ export function FilePreviewDialogHost(props: {
         const inSearch = isElementOfAnyWindow(source) && source.closest("[data-search-panel]");
         if (eventDetails.reason === "escape-key" && eventDetails.event.defaultPrevented && inSearch)
           return eventDetails.cancel();
-        // A link clicked in the dialog may still be looking up its file; it must not reopen this.
-        useRightPanelStore.getState().markUserAction(threadRef);
-        closeThreadOverlay(filePreviewDialogAtom);
+        closeDialog();
       }}
     >
       <DialogPopup
