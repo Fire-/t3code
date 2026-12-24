@@ -597,13 +597,15 @@ const droidT3McpServers = (session: McpProviderSessionConfig | undefined) =>
         ],
       };
 
-const droidSystemPrompt = (hasT3Mcp: boolean, identity: string) =>
+/** The identity stays last: a rename finds and rewrites only a trailing identity block. */
+const droidSystemPrompt = (hasT3Mcp: boolean, memory: string | undefined, identity: string) =>
   ({
     type: "preset",
     preset: "droid",
     append: appendIdentity(
       buildRuntimeInstructions({ harness: "Droid" }) +
-        (hasT3Mcp ? T3_CODE_ORCHESTRATION_INSTRUCTIONS + DROID_T3_TOOL_INSTRUCTIONS : ""),
+        (hasT3Mcp ? T3_CODE_ORCHESTRATION_INSTRUCTIONS + DROID_T3_TOOL_INSTRUCTIONS : "") +
+        (memory === undefined ? "" : `\n\n${memory}`),
       identity,
     ),
   }) as const;
@@ -2135,6 +2137,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         settings: DroidSessionSettings,
         row: OrchestrationV2ProviderThread | undefined,
         appThreadId: OrchestrationV2ProviderThread["appThreadId"],
+        memory: string | undefined,
       ) {
         const servers = yield* t3McpServers(appThreadId);
         const identity = Option.getOrElse(yield* readIdentity(appThreadId), () => "");
@@ -2146,7 +2149,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             ? { disabledToolIds: [...DROID_SUBAGENT_TOOL_IDS] }
             : {}),
           ...servers,
-          systemPrompt: droidSystemPrompt("mcpServers" in servers, identity),
+          systemPrompt: droidSystemPrompt("mcpServers" in servers, memory, identity),
         });
         const sessionId = field(result, "sessionId");
         if (!Predicate.isString(sessionId) || sessionId.length === 0) {
@@ -2259,6 +2262,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           settings,
           threadInput.existingProviderThread,
           threadInput.threadId,
+          threadInput.runtimePolicy.memory,
         );
         return state.providerThread;
       });
@@ -3149,7 +3153,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           if (rewoundId === null) return threadSnapshot(hosted);
           const settingsNow = () => desiredSettings(asked.runtimePolicy, asked.modelSelection);
           if (rewoundId === undefined) {
-            return threadSnapshot(yield* startSession(settingsNow(), row, appThreadId));
+            return threadSnapshot(
+              yield* startSession(settingsNow(), row, appThreadId, asked.runtimePolicy.memory),
+            );
           }
 
           const rewound = yield* adoptSession(rewoundId, row, appThreadId);

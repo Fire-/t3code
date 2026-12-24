@@ -82,7 +82,14 @@ const effortOf = (options: { readonly effort?: string | undefined }): string | n
 export const policy = (
   runtimeMode: RuntimeMode = "approval-required",
   interactionMode: "default" | "plan" = "default",
-) => ProviderAdapter.ProviderAdapterRuntimePolicy.make({ runtimeMode, interactionMode, cwd: null });
+  memory?: string,
+) =>
+  ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+    runtimeMode,
+    interactionMode,
+    cwd: null,
+    ...(memory === undefined ? {} : { memory }),
+  });
 
 const T3_MCP_ENDPOINT = "http://127.0.0.1:3773/mcp";
 
@@ -329,6 +336,8 @@ export interface TurnOptions {
   readonly effort?: string | undefined;
   readonly text?: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
+  /** The thread's memory block, which the runtime policy carries on every turn. */
+  readonly memory?: string | undefined;
   /** The turn the orchestrator starts for a continuation the adapter offered. */
   readonly continuation?: boolean;
 }
@@ -358,7 +367,7 @@ const turnInputFor = Effect.fnUntraced(function* (
       creationSource: options.continuation === true ? "provider" : "web",
     },
     modelSelection: selection(effortOf(options), options.model ?? MODEL),
-    runtimePolicy: policy(runtimeMode, options.interactionMode),
+    runtimePolicy: policy(runtimeMode, options.interactionMode, options.memory),
   } satisfies ProviderAdapter.ProviderAdapterTurnInput;
 });
 
@@ -502,13 +511,14 @@ export const ensure = Effect.fnUntraced(function* (
     readonly runtimeMode?: RuntimeMode;
     readonly effort?: string | undefined;
     readonly model?: string;
+    readonly memory?: string | undefined;
   } = {},
 ) {
   const existing = yield* makeProviderThread();
   return yield* runtime.ensureThread({
     threadId: THREAD_ID,
     modelSelection: selection(effortOf(options), options.model ?? MODEL),
-    runtimePolicy: policy(options.runtimeMode),
+    runtimePolicy: policy(options.runtimeMode, "default", options.memory),
     existingProviderThread: existing,
   });
 });

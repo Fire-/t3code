@@ -131,14 +131,15 @@ const storedTurns = (
   }));
 
 /** Opens a runtime on `fake` and completes `count` turns in auto runtime mode. */
-const turnsOn = Effect.fnUntraced(function* (fake: FakeDroid, count: number) {
+const turnsOn = Effect.fnUntraced(function* (fake: FakeDroid, count: number, memory?: string) {
   const opened = yield* openRuntime(fake, { runtimeMode: "auto" });
-  const thread = yield* ensure(opened, { runtimeMode: "auto" });
+  const thread = yield* ensure(opened, { runtimeMode: "auto", memory });
   for (let runOrdinal = 1; runOrdinal <= count; runOrdinal += 1) {
     yield* runTurn(opened, fake, thread, {
       runOrdinal,
       runtimeMode: "auto",
       text: `prompt ${runOrdinal}`,
+      memory,
     });
   }
   return { opened, thread, turns: providerTurnsOf(opened.all) };
@@ -518,7 +519,7 @@ describe("DroidAdapterV2 rollback", () => {
               }),
             },
           });
-          const { opened, thread, turns } = yield* turnsOn(fake, 2);
+          const { opened, thread, turns } = yield* turnsOn(fake, 2, "<t3_memory>kept</t3_memory>");
           const originalId = thread.nativeThreadRef?.nativeId;
 
           const snapshot = yield* opened.runtime.rollbackThread(rollbackToStart(thread, turns));
@@ -535,6 +536,7 @@ describe("DroidAdapterV2 rollback", () => {
           assert.deepStrictEqual(messageIdsOf(fake, newId), []);
           assert.strictEqual(snapshot.providerThread.id, PROVIDER_THREAD_ID);
           const first = requestsOf(fake, "droid.initialize_session")[0]?.params;
+          assert.include(JSON.stringify(first), "<t3_memory>kept</t3_memory>");
           assert.deepStrictEqual(requestsOf(fake, "droid.initialize_session")[1]?.params, {
             machineId: "default",
             cwd: first?.["cwd"],

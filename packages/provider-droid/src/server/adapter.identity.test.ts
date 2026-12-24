@@ -107,6 +107,58 @@ it.effect("appends a name and note only to the new session's own system prompt",
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
 
+const memory =
+  "<t3_memory>\nNotes from earlier threads.\n## Facts\n[global]\n- F1: Prefers short replies\n</t3_memory>";
+
+it.effect(
+  "puts memory between T3's instructions and the name, once, when a session is created",
+  () =>
+    Effect.gen(function* () {
+      const { stateDir } = (yield* ProviderHost.ProviderHost).paths;
+      const fake = yield* makeFakeDroid();
+      const opened = yield* openRuntime(fake);
+      yield* ensure(opened);
+      const without = appendOf(requestsOf(fake, "droid.initialize_session")[0]!.params);
+
+      yield* ThreadIdentity.set(stateDir, THREAD_ID, { name: "Lark", note: "Named together." });
+      const thread = yield* ensure(opened, { memory });
+      yield* runTurn(opened, fake, thread, { memory });
+      assert.equal(
+        appendOf(requestsOf(fake, "droid.initialize_session")[1]!.params),
+        `${without}\n\n${memory}\n\n${alpha}`,
+      );
+      const sent = fake.current().requests();
+      assert.lengthOf(
+        sent.filter(({ params }) => JSON.stringify(params).includes("t3_memory")),
+        1,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("keeps memory when a rename rewrites the stored system prompt", () =>
+  Effect.gen(function* () {
+    const { stateDir } = (yield* ProviderHost.ProviderHost).paths;
+    const { homeDirectory, settingsPath } = yield* seedSessionFiles(storedId, {
+      settings: JSON.stringify({
+        systemPrompt: {
+          type: "preset",
+          preset: "droid",
+          append: `original\n\n${memory}\n\n${alpha}`,
+        },
+      }),
+    });
+    const fake = yield* makeFakeDroid({
+      sessions: { [storedId]: { settings: FAKE_DROID_DEFAULT_SETTINGS, messages: [] } },
+    });
+    yield* ThreadIdentity.set(stateDir, THREAD_ID, { name: "Wren" });
+    yield* resume(yield* openRuntime(fake, { homeDirectory }), storedId);
+    assert.equal(
+      appendOf(decodeJson(NodeFS.readFileSync(settingsPath, "utf8"))),
+      `original\n\n${memory}\n\n${beta}`,
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
 it.effect("updates only the system prompt in stored settings before a cold load", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
