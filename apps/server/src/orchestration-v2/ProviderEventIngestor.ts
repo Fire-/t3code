@@ -11,6 +11,7 @@ import {
   type RuntimeRequestId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   isOrchestrationV2WorkActive,
   OrchestrationV2DomainEvent,
@@ -892,6 +893,23 @@ export const layer: Layer.Layer<
             }
             case "background_work.updated":
               return [];
+            case "runtime_mode.raised": {
+              const thread = yield* projections.getThread(input.event.threadId);
+              if (
+                RuntimeMode.literals.indexOf(input.event.runtimeMode) <=
+                RuntimeMode.literals.indexOf(thread.runtimeMode)
+              )
+                return [];
+              const now = yield* DateTime.now;
+              return [
+                yield* makeDomainEvent(input, {
+                  type: "thread.runtime-mode-updated",
+                  threadId: thread.id,
+                  payload: { ...thread, runtimeMode: input.event.runtimeMode, updatedAt: now },
+                  occurredAt: now,
+                }),
+              ];
+            }
             case "background_work.lost":
             case "command_output.delta":
             case "prompt_suggestion.updated":
