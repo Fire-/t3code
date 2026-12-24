@@ -122,7 +122,7 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
       expect(request.headers.get("authorization")).toBe("Bearer audio-grant");
       requests.push(decodeSpeechPcmRequest(new Uint8Array(await request.arrayBuffer())));
       return requests.length === 1
-        ? new Response(null, { status: 503 })
+        ? new Response(null, { status: 500 })
         : Response.json({ text: "bonjour" });
     }
     return fetch(input, init);
@@ -272,6 +272,66 @@ it("keeps recording into the same audio when the live stream is lost", async () 
   const saved = await fetch(platform.recorder.uri!).then((response) => response.arrayBuffer());
   expect([...new Float32Array(saved)]).toEqual([Math.fround(0.1), Math.fround(0.2)]);
   platform.deleteRecording(platform.recorder.uri!);
+});
+
+it("transcribes again after a restart cuts off the upload", async () => {
+  using microphone = capture();
+  const connection = new VoiceConnection(prepared);
+  const cutOff = Promise.withResolvers<void>();
+  const uploads: Array<{ url: string; samples: number[] }> = [];
+  const fetch = globalThis.fetch;
+  using _network = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    if (request.url.endsWith("/api/voice/status"))
+      return Response.json({
+        ...status,
+        supportsStreaming: false,
+        supportsBufferedStreaming: false,
+      });
+    if (!request.url.endsWith("/api/voice/transcribe")) return fetch(input, init);
+    const { pcm } = decodeSpeechPcmRequest(new Uint8Array(await request.arrayBuffer()));
+    uploads.push({ url: request.url, samples: [...new Float32Array(pcm.slice().buffer)] });
+    if (uploads.length === 1) {
+      connection.set(null);
+      cutOff.resolve();
+      throw new TypeError("Failed to fetch");
+    }
+    return Response.json({ text: "recovered" });
+  });
+  const abort = new AbortController();
+  const platform = createBrowserVoiceInputPlatform({
+    connection,
+    hasAudioConsent: () => true,
+    getStreamingEnabled: () => false,
+    getTranscriptionOptions: () => DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+    getMicrophoneId: () => "",
+    onLevel() {},
+    onText() {},
+    onError() {},
+  });
+  using _abort = {
+    [Symbol.dispose]: () => {
+      abort.abort();
+      platform.cancelRecording();
+    },
+  };
+  const transcription = await platform.transcriber.prepare({ signal: abort.signal });
+  await platform.recorder.prepareToRecordAsync(abort.signal);
+  platform.recorder.record();
+  await vi.waitFor(() => expect(transcription.locale).toBe("en"));
+  microphone.feed(new Float32Array([0.5, 0.25]));
+  await platform.recorder.stop();
+  const uri = platform.recorder.uri!;
+  const transcript = transcription.transcribe(uri, { signal: abort.signal });
+  transcript.catch(() => undefined);
+  await cutOff.promise;
+  connection.set({ ...prepared, httpBaseUrl: "https://restarted.example.test" });
+  await expect(transcript).resolves.toBe("recovered");
+  expect(uploads).toEqual([
+    { url: `${prepared.httpBaseUrl}/api/voice/transcribe`, samples: [0.5, 0.25] },
+    { url: "https://restarted.example.test/api/voice/transcribe", samples: [0.5, 0.25] },
+  ]);
+  platform.deleteRecording(uri);
 });
 
 it.each([

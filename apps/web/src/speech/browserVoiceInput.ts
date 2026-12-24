@@ -48,16 +48,13 @@ export function createBrowserVoiceInputPlatform(input: {
   readonly onText: (text: SpeechStreamText) => void;
   readonly onError: (failure: VoiceInputFailure) => void;
 }) {
-  const currentConnection = () => {
-    const prepared = input.connection.current;
-    if (prepared) return prepared;
-    throw new VoiceTranscriptionError({
-      code: "connection-lost",
-      ...translatableMessage(msg("The environment is not connected.")),
-    });
-  };
   return createBrowserPcmCapture(input, async (options, canStream, recording, onStreamLost) => {
-    const prepared = currentConnection();
+    const prepared = input.connection.current;
+    if (!prepared)
+      throw new VoiceTranscriptionError({
+        code: "connection-lost",
+        ...translatableMessage(msg("The environment is not connected.")),
+      });
     const onStatus = input.getStatusListener?.();
     const recordingOptions = input.getTranscriptionOptions();
     const streamingEnabled = input.getStreamingEnabled();
@@ -68,24 +65,25 @@ export function createBrowserVoiceInputPlatform(input: {
       try {
         const response = await fetch(uri, { signal: transcriptionSignal });
         const recording = await response.arrayBuffer();
-        const prepared = currentConnection();
-        // PCM16 halves the upload; older environments only take the recorder's Float32.
-        const pcm = prepared.descriptor?.capabilities.voicePcm16
-          ? { s16le: encodeSpeechPcm16(new Float32Array(recording)) }
-          : new Uint8Array(recording);
-        const result = await runEnvironmentSpeech(
-          input.cloudProvider
-            ? transcribeCloudPcm(
-                prepared,
-                input.cloudProvider,
-                pcm,
-                recordingOptions,
-                input.hasAudioConsent,
-                input.cloudModel,
-              )
-            : transcribeEnvironmentPcm(prepared, pcm, recordingOptions, input.hasAudioConsent),
-          { signal: transcriptionSignal },
-        );
+        const result = await input.connection.run((prepared) => {
+          // PCM16 halves the upload; older environments only take the recorder's Float32.
+          const pcm = prepared.descriptor?.capabilities.voicePcm16
+            ? { s16le: encodeSpeechPcm16(new Float32Array(recording)) }
+            : new Uint8Array(recording);
+          return runEnvironmentSpeech(
+            input.cloudProvider
+              ? transcribeCloudPcm(
+                  prepared,
+                  input.cloudProvider,
+                  pcm,
+                  recordingOptions,
+                  input.hasAudioConsent,
+                  input.cloudModel,
+                )
+              : transcribeEnvironmentPcm(prepared, pcm, recordingOptions, input.hasAudioConsent),
+            { signal: transcriptionSignal },
+          );
+        }, transcriptionSignal);
         throwIfVoiceTranscriptionAborted(transcriptionSignal);
         return result.text;
       } catch (cause) {
