@@ -567,6 +567,32 @@ function ProjectDictionaryRow() {
   );
 }
 
+/** Recordings stay on the environment that transcribed them, so keeping them is its setting. */
+function KeepRecordingsRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { connectedEnvironments } = useSettingsScope();
+  const keep = useScopedSettings((settings) => settings.speechKeepRecordings);
+  const updateScopedSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["speechKeepRecordings"]}
+      {...setting("speech-keep-recordings")}
+      title={gt`Keep recordings`}
+      description={gt`Save each dictation’s audio and transcripts in the environment’s state folder, to test transcription and cleanup changes against. They stay until you delete them.`}
+      control={
+        <Switch
+          aria-label={gt`Keep recordings`}
+          checked={keep}
+          disabled={connectedEnvironments.length === 0}
+          onCheckedChange={(checked) => updateScopedSettings({ speechKeepRecordings: checked })}
+        />
+      }
+    />
+  );
+}
+
 /** Cleanup runs on the draft's environment, so its model is an environment setting there. */
 function CleanupModelRow() {
   const setting = useSearchableSetting();
@@ -1552,6 +1578,7 @@ export function VoiceSettingsPanel() {
     "speech-project-dictionary",
     "speech-post-processing-model",
     "speech-correction-word",
+    "speech-keep-recordings",
   ];
 
   return (
@@ -2099,6 +2126,11 @@ export function VoiceSettingsPanel() {
                   />
                 }
               />
+            </AdvancedGroup>
+          ) : null}
+          {settingsScope !== null ? (
+            <AdvancedGroup title={gt`Recordings`}>
+              <KeepRecordingsRow />
             </AdvancedGroup>
           ) : null}
         </AdvancedSettings>
