@@ -48,8 +48,12 @@ import { mcpToolSession, type McpToolSession } from "../mcp/AcpMcpStdioBridge.ts
 import { isNativeMaintenanceCommand } from "../orchestration-v2/CommandPolicy.ts";
 import { expandHomePath } from "../os-jank.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
+import * as ServerOwnership from "../serverOwnership.ts";
+import {
+  clearPersistedServerRuntimeState,
+  readLiveServerRuntimeState,
+} from "../serverRuntimeState.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 
 /**
@@ -1539,6 +1543,60 @@ const makeSettlementCommand = (action: "settle" | "unsettle") =>
     ),
   );
 
+const threadRecoverRunCommand = Command.make("recover-run", {
+  ...projectLocationFlags,
+  thread: threadArgument,
+  run: Flag.Int("run").pipe(Flag.withDescription("Ordinal of the run to rebuild.")),
+  transcript: Flag.String("transcript").pipe(
+    Flag.withDescription("The Droid session transcript (.jsonl) that holds the run."),
+  ),
+  dryRun: Flag.Boolean("dry-run").pipe(
+    Flag.withDescription("Report what would change without writing it."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Rebuild a Droid run whose live events were lost, from Droid's transcript. Runs only while T3 Code is stopped.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const threadId = yield* decodeThreadId(flags.thread);
+      const logLevel = yield* GlobalFlag.LogLevel;
+      const config = yield* resolveCliAuthConfig(flags, logLevel);
+      // A running server serves its own projections; never write behind it.
+      yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath).pipe(
+        Effect.provide(ProcessRunner.layer),
+      );
+      yield* clearPersistedServerRuntimeState(config.serverRuntimeStatePath);
+      // Loads the database code, which help and a refused recovery never need.
+      const DroidRunRecovery = yield* Effect.promise(
+        () => import("../project/DroidRunRecovery.ts"),
+      );
+      const result = yield* DroidRunRecovery.recoverDroidRun({
+        threadId,
+        runOrdinal: flags.run,
+        transcriptPath: flags.transcript,
+        dryRun: flags.dryRun,
+      }).pipe(
+        Effect.provide(
+          DroidRunRecovery.layerOffline.pipe(
+            Layer.provide(ServerConfig.layer(config)),
+            Layer.provide(Layer.succeed(References.MinimumLogLevel, config.logLevel)),
+          ),
+        ),
+      );
+      yield* Console.log(
+        [
+          `Run ${flags.run} (${result.statusBefore}) ${result.written ? "is now" : "would end"} interrupted.`,
+          `  ${result.items} items: ${result.settled} settled from the transcript, ${result.added} added, ${result.interrupted} interrupted.`,
+          `  Handoff to the next turn: ${result.handoffMessages} messages, ${result.handoffOmittedItems} left out.`,
+          `  ${result.events} events${result.written ? " written" : "; dry run, nothing written"}.`,
+        ].join("\n"),
+      );
+    }).pipe(Effect.scoped, reportThreadErrors),
+  ),
+);
+
 export const threadCommand = Command.make("thread").pipe(
   Command.withDescription("Start, message, and read threads on the running server."),
   Command.withSubcommands([
@@ -1549,5 +1607,6 @@ export const threadCommand = Command.make("thread").pipe(
     threadConfigureCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
+    threadRecoverRunCommand,
   ]),
 );

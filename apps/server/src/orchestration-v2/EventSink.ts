@@ -102,6 +102,20 @@ type EffectCancellation = Omit<
   "threadId"
 >;
 
+export type NativeThreadClaim = Pick<
+  OrchestrationV2ProviderThread,
+  "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
+> & {
+  /**
+   * Native threads that carry this one's history on, such as forks and rewinds. Another thread
+   * owning one of them owns this history too, unless it is one of `ownersToIgnore`.
+   */
+  readonly continuations?: {
+    readonly nativeIds: ReadonlyArray<string>;
+    readonly ownersToIgnore: ReadonlyArray<ThreadId>;
+  };
+};
+
 export interface EventSinkV2Shape {
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
@@ -126,13 +140,15 @@ export interface EventSinkV2Shape {
     /** Every event was just decoded with the domain schema, so the store may skip encoding it again. */
     readonly decoded?: boolean;
     /** Return no events if another thread owns this native session at commit time. */
-    readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
-      "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
-    >;
+    readonly unlessNativeThreadOwned?: NativeThreadClaim;
     /** Return no events unless this holds at commit time. */
     readonly onlyIf?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
+    /**
+     * Places the batch's turn items after the rest of their run's items, in event order, moving
+     * any that already have a position.
+     */
+    readonly repositionTurnItems?: boolean;
     readonly commandId?: CommandId;
     readonly events: ReadonlyArray<OrchestrationV2DomainEvent>;
     readonly moveTurnItemToEnd?: OrchestrationV2TurnItem["id"];
@@ -147,10 +163,7 @@ export interface EventSinkV2Shape {
     readonly updateDelegatedCompletionOnly?: boolean;
     /** Each provider-thread.updated keeps the stored row's contextUsage. */
     readonly keepStoredContextUsage?: boolean;
-    readonly unlessNativeThreadOwned?: Pick<
-      OrchestrationV2ProviderThread,
-      "driver" | "providerInstanceId" | "appThreadId" | "nativeThreadRef"
-    >;
+    readonly unlessNativeThreadOwned?: NativeThreadClaim;
     readonly onlyIf?: Effect.Effect<boolean>;
     readonly guardPendingRequestCancellations?: boolean;
     readonly commandId?: CommandId;
@@ -621,6 +634,7 @@ const layerBase: Layer.Layer<
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
       moveTurnItemToEnd?: OrchestrationV2TurnItem["id"],
       keepStoredContextUsage = false,
+      repositionTurnItems = false,
     ) => {
       const runOrdinals = new Map(
         events.flatMap((event) =>
@@ -629,6 +643,18 @@ const layerBase: Layer.Layer<
             : [],
         ),
       );
+      const runOrdinalOf = (payload: OrchestrationV2TurnItem) =>
+        payload.runId === null ? undefined : runOrdinals.get(payload.runId);
+      // An import or a recovery reprovisions every position in its batch; a live ingest moves only
+      // the one item that arrived out of order.
+      const place = (payload: OrchestrationV2TurnItem) =>
+        repositionTurnItems
+          ? turnItemPositions.reposition(payload, runOrdinalOf(payload))
+          : turnItemPositions.normalize(
+              payload,
+              runOrdinalOf(payload),
+              payload.id === moveTurnItemToEnd,
+            );
       return Effect.forEach(
         events,
         (input) =>
@@ -638,11 +664,7 @@ const layerBase: Layer.Layer<
               keepStoredContextUsage,
             );
             if (event.type !== "turn-item.updated") return event;
-            const payload = yield* turnItemPositions.normalize(
-              event.payload,
-              event.payload.runId === null ? undefined : runOrdinals.get(event.payload.runId),
-              event.payload.id === moveTurnItemToEnd,
-            );
+            const payload = yield* place(event.payload);
             return { ...event, payload };
           }),
         { concurrency: 1 },
@@ -781,7 +803,11 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "replaceProviderSessionSequences"
+          | "moveTurnItemToEnd"
+          | "repositionTurnItems"
+          | "skipUnchangedNode"
+          | "decoded"
+          | "replaceProviderSessionSequences"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -865,6 +891,7 @@ const layerBase: Layer.Layer<
           // Check ownership in the same transaction that claims the native session.
           const imported = input.unlessNativeThreadOwned;
           if (imported?.nativeThreadRef != null) {
+            const continuations = imported.continuations;
             const owners = yield* sql`
               SELECT 1
               FROM orchestration_v2_projection_provider_threads
@@ -872,10 +899,24 @@ const layerBase: Layer.Layer<
                 AND provider_instance_id = ${imported.providerInstanceId}
                 AND thread_id IS NOT ${imported.appThreadId}
                 AND (
-                  CASE
-                    WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
-                  END
-                ) = ${imported.nativeThreadRef.nativeId}
+                  (
+                    CASE
+                      WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
+                    END
+                  ) = ${imported.nativeThreadRef.nativeId}
+                  ${
+                    continuations === undefined || continuations.nativeIds.length === 0
+                      ? sql``
+                      : sql`OR (
+                          (
+                            CASE
+                              WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.nativeThreadRef.nativeId')
+                            END
+                          ) IN ${sql.in(continuations.nativeIds)}
+                          AND ${continuations.ownersToIgnore.length === 0 ? sql`1` : sql`thread_id NOT IN ${sql.in(continuations.ownersToIgnore)}`}
+                        )`
+                  }
+                )
               LIMIT 1
             `;
             if (owners.length > 0) return { committed: [], outcomes: [] };
@@ -891,6 +932,7 @@ const layerBase: Layer.Layer<
               : events,
             input.moveTurnItemToEnd,
             input.keepStoredContextUsage,
+            input.repositionTurnItems,
           );
           const committed = yield* eventStore.append({
             ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
