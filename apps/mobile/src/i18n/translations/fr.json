@@ -1802,6 +1802,8 @@
   "a2311e0445c5d648": "Reporte les fils jusqu’à la réinitialisation de leurs limites d’utilisation. Activez la reprise automatique pour que l’agent continue après la réinitialisation.",
   "c3f360650bc87130": "Clôture automatique",
   "b30df6c651944a20": "Clore automatiquement les fils fusionnés",
+  "cf095d64865e20dd": "Clore les fils lancés par des agents une fois terminés",
+  "bfcfcffc106d3154": "Les fils lancés par vos agents sont clos quand une exécution se termine et que rien ne vous attend. Les exécutions échouées ou arrêtées restent dans la barre latérale, et un nouveau message rouvre le fil.",
   "2cbe9321e5d8acd4": "Clore automatiquement les fils inactifs",
   "0aa9a814847ee5cd": "Inactive days",
   "330452831840724c": "Entre environnements",

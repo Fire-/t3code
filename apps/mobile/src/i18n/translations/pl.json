@@ -1802,6 +1802,8 @@
   "a2311e0445c5d648": "Usypiaj wątki do czasu resetu ich limitów użycia. Włącz automatyczne wznawianie, aby kontynuować agenta po resecie.",
   "c3f360650bc87130": "Automatyczne dokańczanie",
   "b30df6c651944a20": "Automatycznie dokańczaj scalone wątki",
+  "cf095d64865e20dd": "Dokańczaj wątki uruchomione przez agentów po zakończeniu",
+  "bfcfcffc106d3154": "Wątki uruchamiane przez Twoich agentów są dokańczane, gdy przebieg się zakończy i nic na Ciebie nie czeka. Nieudane i zatrzymane przebiegi pozostają na pasku bocznym, a nowa wiadomość przywraca wątek.",
   "2cbe9321e5d8acd4": "Automatycznie dokańczaj nieaktywne wątki",
   "0aa9a814847ee5cd": "Inactive days",
   "330452831840724c": "We wszystkich środowiskach",

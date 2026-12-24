@@ -133,6 +133,7 @@ describe("searchSettings", () => {
       "wsl-backend",
       "auto-settle-inactive-threads",
       "auto-settle-merged-threads",
+      "settle-agent-launched-threads",
       "days-before-auto-settle",
       "linked-environments",
       "agent-feedback",
