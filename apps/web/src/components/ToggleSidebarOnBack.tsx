@@ -1,7 +1,9 @@
-import { useBlocker } from "@tanstack/react-router";
+import { useBlocker, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { dismissContextMenu, isContextMenuOpen } from "../contextMenuFallback";
+import { startBackEntry } from "../lib/backEntry";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { useSidebar } from "./ui/sidebar";
@@ -22,6 +24,21 @@ function isOverlayOpen(): boolean {
 /** On a phone, back closes the open thread list, and on a thread opens it, instead of leaving. */
 export function ToggleSidebarOnBack() {
   const { isMobile, openMobile, setOpenMobile, closeMobileWithoutFocusReturn } = useSidebar();
+  const router = useRouter();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for the first interaction, which browser history needs before it can add an entry
+  useEffect(() => {
+    if (!isMobile) return;
+    return startBackEntry(router, {
+      shouldAdd: () => resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {}) !== null,
+      // Both entries show the same page, so with something open over it back would seem to do nothing.
+      onUnhandledBack: () => {
+        if (!isOverlayOpen()) return;
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      },
+    });
+  }, [isMobile, router]);
   useBlocker({
     shouldBlockFn: ({ action, current }) => {
       if (action !== "BACK" || !isMobile) return false;

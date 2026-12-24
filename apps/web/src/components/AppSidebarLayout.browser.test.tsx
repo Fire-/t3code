@@ -11,7 +11,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { act, render, stubGlobal } from "../../test/render";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
@@ -23,7 +23,7 @@ import {
 } from "../contextMenuFallback";
 import { registerModelPickerContent } from "../modelPickerVisibility";
 
-import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "./ui/dialog";
 
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
@@ -36,7 +36,7 @@ vi.mock(import("../state/server"), async (original) => {
 });
 
 // Android's back gesture pops real browser history, which a memory router never consults.
-async function renderWithBrowserHistory(threadPage: ReactNode) {
+async function renderWithBrowserHistory(threadPage: ReactNode, startText = "Home page") {
   const startHref = window.location.href;
   const root = createRootRoute({
     component: () => (
@@ -60,7 +60,7 @@ async function renderWithBrowserHistory(threadPage: ReactNode) {
     disableGlobalCatchBoundary: true,
   });
   const screen = await render(<RouterProvider router={router} />, { router: false });
-  await expect.element(page.getByText("Home page")).toBeVisible();
+  await expect.element(page.getByText(startText)).toBeVisible();
   return {
     router,
     sidebarState: () =>
@@ -73,6 +73,97 @@ async function renderWithBrowserHistory(threadPage: ReactNode) {
     },
   };
 }
+
+/** Makes the current entry read as the first of its session, whatever earlier tests left behind. */
+function startSessionHere(path: string) {
+  const startHref = window.location.href;
+  window.history.replaceState(null, "", `#${path}`);
+  const { navigation } = window;
+  const currentKey = navigation.currentEntry!.key;
+  const earlier = new Set(navigation.entries().map((entry) => entry.key));
+  const entries = () =>
+    navigation.entries().filter(({ key }) => key === currentKey || !earlier.has(key));
+  const stub = stubGlobal("navigation", { entries });
+  return {
+    entries,
+    [Symbol.dispose]() {
+      stub[Symbol.dispose]();
+      window.history.replaceState(null, "", startHref);
+    },
+  };
+}
+
+describe("back on a phone when the app opened straight into a thread", () => {
+  it("opens the sidebar after one interaction, then behaves as on any thread", async () => {
+    await page.viewport(414, 896);
+    using session = startSessionHere("/env-1/thread-1");
+    let mounts = 0;
+    function ThreadPage() {
+      useState(() => (mounts += 1));
+      return <p>Thread page</p>;
+    }
+    await using app = await renderWithBrowserHistory(<ThreadPage />, "Thread page");
+    const pushState = vi.spyOn(window.history, "pushState");
+    using _pushState = pushState;
+
+    await page.getByText("Thread page").click();
+    await page.getByText("Thread page").click();
+    expect(pushState).toHaveBeenCalledTimes(1);
+    expect(session.entries()).toHaveLength(2);
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("expanded"));
+    expect(session.entries()).toHaveLength(2);
+    expect(window.location.hash).toBe("#/env-1/thread-1");
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("collapsed"));
+    expect(window.location.hash).toBe("#/env-1/thread-1");
+    await page.getByText("Thread page").click();
+    expect(pushState).toHaveBeenCalledTimes(1);
+    expect(mounts).toBe(1);
+  });
+
+  it("closes an open dialog instead of appearing to do nothing", async () => {
+    await page.viewport(414, 896);
+    using _session = startSessionHere("/env-1/thread-1");
+    await using _app = await renderWithBrowserHistory(
+      <Dialog>
+        <DialogTrigger>Rename</DialogTrigger>
+        <DialogPopup>
+          <DialogTitle>Rename thread</DialogTitle>
+        </DialogPopup>
+      </Dialog>,
+      "Rename",
+    );
+    await page.getByRole("button", { name: "Rename" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename thread" });
+    await expect.element(dialog).toBeVisible();
+
+    window.history.back();
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "a session that started on another page", width: 414, start: "/" },
+    { name: "a wide window", width: 1280, start: "/env-1/thread-1" },
+  ])("adds no entry for $name", async ({ width, start }) => {
+    await page.viewport(width, 896);
+    using session = startSessionHere(start);
+    const startText = start === "/" ? "Home page" : "Thread page";
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>, startText);
+    await page.getByText(startText).click();
+    if (start === "/") {
+      expect(session.entries()).toHaveLength(1);
+      await app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "env-1", threadId: "thread-1" },
+      });
+    }
+    await page.getByText("Thread page").click();
+    expect(session.entries()).toHaveLength(start === "/" ? 2 : 1);
+  });
+});
 
 describe("back on a phone", () => {
   it("opens the sidebar from a thread, and the next back closes it", async () => {
