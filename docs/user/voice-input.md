@@ -40,9 +40,10 @@ The **Model** line downloads the selected model. To pick another, open **Advance
 ## Dictate and shortcuts
 
 - You can keep typing, paste text, or mention files in the chat composer while you dictate. Cancelling dictation keeps your edits.
-- Press the microphone button or `mod+shift+d` to start (`Esc` discards; max recording length: **5 minutes**). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
+- Press the microphone button or `mod+shift+d` to start (`Esc` discards). While you record, the microphone becomes **Stop**: press it or the shortcut again to put the transcript in your draft without sending.
 - Configure tap vs. hold behavior in **Settings → Voice → Advanced → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
-- If the environment restarts or drops its connection while you dictate, keep talking or press **Stop**: T3 Code transcribes the recording once the environment is back. Keep the page open until then.
+- T3 Code doesn't limit how long you record, but a cloud provider can reject or time out on a long recording. OpenAI accepts about 13 minutes, and OpenRouter can time out sooner. For long dictations, use a connected environment with **Streaming transcription** on. Without streaming, the browser holds the whole recording in memory (about 230 MB per hour) until you stop.
+- If the environment restarts or drops its connection while you dictate, keep talking or press **Stop**: T3 Code transcribes the recording once the environment is back. Keep the page open until then. With **Streaming transcription** on, this covers dictations up to 30 minutes; a longer one is lost if the connection drops.
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
 
 ## Improve recognition and cleanup
