@@ -386,6 +386,12 @@
   "1b154eba05367b3e": [["count", "plural", { "one": ["Tentou verificar os temas ", ["count"], " vez"], "other": ["Tentou verificar os temas ", ["count"], " vezes"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Definiu o tema ", ["count"], " vez"], "other": ["Definiu o tema ", ["count"], " vezes"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "one": ["Tentou definir o tema ", ["count"], " vez"], "other": ["Tentou definir o tema ", ["count"], " vezes"] }]],
+  "876cdcc98df3370a": [["count", "plural", { "one": ["Pesquisou na memória ", ["count"], " vez"], "other": ["Pesquisou na memória ", ["count"], " vezes"] }]],
+  "580b4ed8d486fd77": [["count", "plural", { "one": ["Tentou pesquisar na memória ", ["count"], " vez"], "other": ["Tentou pesquisar na memória ", ["count"], " vezes"] }]],
+  "01f6d84d02230820": [["count", "plural", { "one": ["Salvou ", ["count"], " fato na memória"], "other": ["Salvou ", ["count"], " fatos na memória"] }]],
+  "908dcdf50baff70c": [["count", "plural", { "one": ["Tentou salvar ", ["count"], " fato na memória"], "other": ["Tentou salvar ", ["count"], " fatos na memória"] }]],
+  "91bc40bdbb2ea4bf": [["count", "plural", { "one": ["Esqueceu ", ["count"], " fato"], "other": ["Esqueceu ", ["count"], " fatos"] }]],
+  "53a17a0a8399e132": [["count", "plural", { "one": ["Tentou esquecer ", ["count"], " fato"], "other": ["Tentou esquecer ", ["count"], " fatos"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Verificou os servidores MCP ", ["count"], " vez"], "other": ["Verificou os servidores MCP ", ["count"], " vezes"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Tentou verificar os servidores MCP ", ["count"], " vez"], "other": ["Tentou verificar os servidores MCP ", ["count"], " vezes"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Configurou ", ["count"], " servidor MCP"], "other": ["Configurou ", ["count"], " servidores MCP"] }]],
@@ -2148,6 +2154,11 @@
   ],
   "35b40dd99a4a2512": [["status", "select", { "completed": "Leu os temas", "declined": "Recusou-se a ler os temas", "failed": "Falha ao ler os temas", "inProgress": "Lendo os temas", "other": "Lendo os temas", "stopped": "Parou de ler os temas" }]],
   "77f5e6e1d0b12cc4": [["status", "select", { "completed": "Definiu o tema", "declined": "Recusou-se a definir o tema", "failed": "Falha ao definir o tema", "inProgress": "Definindo o tema", "other": "Definindo o tema", "stopped": "Parou de definir o tema" }]],
+  "8835ae588ec49ff0": [["status", "select", { "completed": "Pesquisou na memória", "declined": "Recusou-se a pesquisar na memória", "failed": "Falha ao pesquisar na memória", "inProgress": "Pesquisando na memória", "other": "Pesquisando na memória", "stopped": "Parou de pesquisar na memória" }]],
+  "dcd28021b0becb1d": [
+    ["status", "select", { "completed": "Salvou um fato na memória", "declined": "Recusou-se a salvar um fato na memória", "failed": "Falha ao salvar um fato na memória", "inProgress": "Salvando um fato na memória", "other": "Salvando um fato na memória", "stopped": "Parou de salvar um fato na memória" }]
+  ],
+  "747d6b50ff600c89": [["status", "select", { "completed": "Esqueceu um fato", "declined": "Recusou-se a esquecer um fato", "failed": "Falha ao esquecer um fato", "inProgress": "Esquecendo um fato", "other": "Esquecendo um fato", "stopped": "Parou de esquecer um fato" }]],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "Listou os servidores MCP", "declined": "Listagem de servidores MCP recusada", "failed": "Não foi possível listar os servidores MCP", "inProgress": "Listando servidores MCP", "other": "Listando servidores MCP", "stopped": "Listagem de servidores MCP interrompida" }]
   ],
@@ -2421,6 +2432,9 @@
   "4dd1e2dd1d52ded5": "Atualizar as preferências do ambiente",
   "ed540e076c53684e": "Ler os temas",
   "d2adc348f98c2ee6": "Definir o tema",
+  "926cd2a9f18c0e54": "Pesquisar na memória",
+  "fd91c79ebe63e000": "Salvar um fato na memória",
+  "e45694c94d08fd90": "Esquecer um fato",
   "97c5edf5963a188d": "Listar servidores MCP",
   "eb9a5eca00ab1289": "Configurar um servidor MCP",
   "8c543c73a3b7c3f5": "Remover um servidor MCP",

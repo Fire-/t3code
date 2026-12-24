@@ -37,6 +37,8 @@ import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
+import * as MemorySnapshots from "../memory/MemorySnapshots.ts";
+import * as MemoryStore from "../memory/MemoryStore.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
 import {
   CLAUDE_PROVIDER,
@@ -229,6 +231,7 @@ const layerIdentityAndStores = Layer.mergeAll(
 ).pipe(Layer.provideMerge(layerSecrets));
 
 const layerVcs = Layer.mergeAll(
+  MemorySnapshots.layer.pipe(Layer.provideMerge(MemoryStore.layer)),
   ServerBrowser.layer,
   GitVcsDriver.layer,
   VcsDriverRegistry.layer,

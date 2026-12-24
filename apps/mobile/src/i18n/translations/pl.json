@@ -3561,6 +3561,12 @@
   "1b154eba05367b3e": [["count", "plural", { "few": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "many": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "one": ["Próbowano sprawdzić motywy ", ["count"], " raz"], "other": ["Próbowano sprawdzić motywy ", ["count"], " razy"] }]],
   "bc21d23c12125114": [["count", "plural", { "few": ["Ustawiono motyw ", ["count"], " razy"], "many": ["Ustawiono motyw ", ["count"], " razy"], "one": ["Ustawiono motyw ", ["count"], " raz"], "other": ["Ustawiono motyw ", ["count"], " razy"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "few": ["Próbowano ustawić motyw ", ["count"], " razy"], "many": ["Próbowano ustawić motyw ", ["count"], " razy"], "one": ["Próbowano ustawić motyw ", ["count"], " raz"], "other": ["Próbowano ustawić motyw ", ["count"], " razy"] }]],
+  "876cdcc98df3370a": [["count", "plural", { "few": ["Przeszukano pamięć ", ["count"], " razy"], "many": ["Przeszukano pamięć ", ["count"], " razy"], "one": ["Przeszukano pamięć ", ["count"], " raz"], "other": ["Przeszukano pamięć ", ["count"], " razy"] }]],
+  "580b4ed8d486fd77": [["count", "plural", { "few": ["Próbowano przeszukać pamięć ", ["count"], " razy"], "many": ["Próbowano przeszukać pamięć ", ["count"], " razy"], "one": ["Próbowano przeszukać pamięć ", ["count"], " raz"], "other": ["Próbowano przeszukać pamięć ", ["count"], " razy"] }]],
+  "01f6d84d02230820": [["count", "plural", { "few": ["Zapisano w pamięci ", ["count"], " fakty"], "many": ["Zapisano w pamięci ", ["count"], " faktów"], "one": ["Zapisano w pamięci ", ["count"], " fakt"], "other": ["Zapisano w pamięci ", ["count"], " faktu"] }]],
+  "908dcdf50baff70c": [["count", "plural", { "few": ["Próbowano zapisać w pamięci ", ["count"], " fakty"], "many": ["Próbowano zapisać w pamięci ", ["count"], " faktów"], "one": ["Próbowano zapisać w pamięci ", ["count"], " fakt"], "other": ["Próbowano zapisać w pamięci ", ["count"], " faktu"] }]],
+  "91bc40bdbb2ea4bf": [["count", "plural", { "few": ["Zapomniano ", ["count"], " fakty"], "many": ["Zapomniano ", ["count"], " faktów"], "one": ["Zapomniano ", ["count"], " fakt"], "other": ["Zapomniano ", ["count"], " faktu"] }]],
+  "53a17a0a8399e132": [["count", "plural", { "few": ["Próbowano zapomnieć ", ["count"], " fakty"], "many": ["Próbowano zapomnieć ", ["count"], " faktów"], "one": ["Próbowano zapomnieć ", ["count"], " fakt"], "other": ["Próbowano zapomnieć ", ["count"], " faktu"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Sprawdzono serwery MCP ", ["count"], " raz"], "few": ["Sprawdzono serwery MCP ", ["count"], " razy"], "many": ["Sprawdzono serwery MCP ", ["count"], " razy"], "other": ["Sprawdzono serwery MCP ", ["count"], " razy"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"], "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Skonfigurowano ", ["count"], " serwer MCP"], "few": ["Skonfigurowano ", ["count"], " serwery MCP"], "many": ["Skonfigurowano ", ["count"], " serwerów MCP"], "other": ["Skonfigurowano ", ["count"], " serwera MCP"] }]],
@@ -5549,6 +5555,11 @@
   ],
   "35b40dd99a4a2512": [["status", "select", { "completed": "Przeczytano motywy", "declined": "Odmówiono przeczytania motywów", "failed": "Nie udało się przeczytać motywów", "inProgress": "Czytanie motywów", "other": "Czytanie motywów", "stopped": "Zatrzymano czytanie motywów" }]],
   "77f5e6e1d0b12cc4": [["status", "select", { "completed": "Ustawiono motyw", "declined": "Odmówiono ustawienia motywu", "failed": "Nie udało się ustawić motywu", "inProgress": "Ustawianie motywu", "other": "Ustawianie motywu", "stopped": "Zatrzymano ustawianie motywu" }]],
+  "8835ae588ec49ff0": [["status", "select", { "completed": "Przeszukano pamięć", "declined": "Odrzucono przeszukiwanie pamięci", "failed": "Nie udało się przeszukać pamięci", "inProgress": "Przeszukiwanie pamięci", "other": "Przeszukiwanie pamięci", "stopped": "Zatrzymano przeszukiwanie pamięci" }]],
+  "dcd28021b0becb1d": [
+    ["status", "select", { "completed": "Zapisano fakt w pamięci", "declined": "Odrzucono zapisywanie faktu w pamięci", "failed": "Nie udało się zapisać faktu w pamięci", "inProgress": "Zapisywanie faktu w pamięci", "other": "Zapisywanie faktu w pamięci", "stopped": "Zatrzymano zapisywanie faktu w pamięci" }]
+  ],
+  "747d6b50ff600c89": [["status", "select", { "completed": "Zapomniano fakt", "declined": "Odrzucono zapomnienie faktu", "failed": "Nie udało się zapomnieć faktu", "inProgress": "Zapominanie faktu", "other": "Zapominanie faktu", "stopped": "Zatrzymano zapominanie faktu" }]],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "Wyświetlono serwery MCP", "declined": "Odrzucono wyświetlanie serwerów MCP", "failed": "Nie udało się wyświetlić serwerów MCP", "inProgress": "Wyświetlanie serwerów MCP", "other": "Wyświetlanie serwerów MCP", "stopped": "Zatrzymano wyświetlanie serwerów MCP" }]
   ],
@@ -5888,6 +5899,9 @@
   "4dd1e2dd1d52ded5": "Zaktualizuj preferencje środowiska",
   "ed540e076c53684e": "Przeczytaj motywy",
   "d2adc348f98c2ee6": "Ustaw motyw",
+  "926cd2a9f18c0e54": "Przeszukaj pamięć",
+  "fd91c79ebe63e000": "Zapisz fakt w pamięci",
+  "e45694c94d08fd90": "Zapomnij fakt",
   "97c5edf5963a188d": "Wyświetl serwery MCP",
   "eb9a5eca00ab1289": "Skonfiguruj serwer MCP",
   "8c543c73a3b7c3f5": "Usuń serwer MCP",

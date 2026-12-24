@@ -3402,6 +3402,12 @@
   "1b154eba05367b3e": [["count", "plural", { "one": ["Intentó consultar los temas ", ["count"], " vez"], "other": ["Intentó consultar los temas ", ["count"], " veces"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Cambió el tema ", ["count"], " vez"], "other": ["Cambió el tema ", ["count"], " veces"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "one": ["Intentó cambiar el tema ", ["count"], " vez"], "other": ["Intentó cambiar el tema ", ["count"], " veces"] }]],
+  "876cdcc98df3370a": [["count", "plural", { "one": ["Buscó en la memoria ", ["count"], " vez"], "other": ["Buscó en la memoria ", ["count"], " veces"] }]],
+  "580b4ed8d486fd77": [["count", "plural", { "one": ["Intentó buscar en la memoria ", ["count"], " vez"], "other": ["Intentó buscar en la memoria ", ["count"], " veces"] }]],
+  "01f6d84d02230820": [["count", "plural", { "one": ["Guardó ", ["count"], " dato en la memoria"], "other": ["Guardó ", ["count"], " datos en la memoria"] }]],
+  "908dcdf50baff70c": [["count", "plural", { "one": ["Intentó guardar ", ["count"], " dato en la memoria"], "other": ["Intentó guardar ", ["count"], " datos en la memoria"] }]],
+  "91bc40bdbb2ea4bf": [["count", "plural", { "one": ["Olvidó ", ["count"], " dato"], "other": ["Olvidó ", ["count"], " datos"] }]],
+  "53a17a0a8399e132": [["count", "plural", { "one": ["Intentó olvidar ", ["count"], " dato"], "other": ["Intentó olvidar ", ["count"], " datos"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Revisó los servidores MCP ", ["count"], " vez"], "other": ["Revisó los servidores MCP ", ["count"], " veces"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"], "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Configuró ", ["count"], " servidor MCP"], "other": ["Configuró ", ["count"], " servidores MCP"] }]],
@@ -5186,6 +5192,15 @@
   ],
   "35b40dd99a4a2512": [["status", "select", { "completed": "Leyó los temas", "declined": "Se rechazó leer los temas", "failed": "No se pudo leer los temas", "inProgress": "Leyendo los temas", "other": "Leyendo los temas", "stopped": "Se dejó de leer los temas" }]],
   "77f5e6e1d0b12cc4": [["status", "select", { "completed": "Cambió el tema", "declined": "Se rechazó cambiar el tema", "failed": "No se pudo cambiar el tema", "inProgress": "Cambiando el tema", "other": "Cambiando el tema", "stopped": "Se dejó de cambiar el tema" }]],
+  "8835ae588ec49ff0": [["status", "select", { "completed": "Buscó en la memoria", "declined": "Se rechazó buscar en la memoria", "failed": "No se pudo buscar en la memoria", "inProgress": "Buscando en la memoria", "other": "Buscando en la memoria", "stopped": "Se dejó de buscar en la memoria" }]],
+  "dcd28021b0becb1d": [
+    [
+      "status",
+      "select",
+      { "completed": "Guardó un dato en la memoria", "declined": "Se rechazó guardar un dato en la memoria", "failed": "No se pudo guardar un dato en la memoria", "inProgress": "Guardando un dato en la memoria", "other": "Guardando un dato en la memoria", "stopped": "Se dejó de guardar un dato en la memoria" }
+    ]
+  ],
+  "747d6b50ff600c89": [["status", "select", { "completed": "Olvidó un dato", "declined": "Se rechazó olvidar un dato", "failed": "No se pudo olvidar un dato", "inProgress": "Olvidando un dato", "other": "Olvidando un dato", "stopped": "Se dejó de olvidar un dato" }]],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "Listó los servidores MCP", "declined": "Se rechazó listar los servidores MCP", "failed": "No se pudieron listar los servidores MCP", "inProgress": "Listando servidores MCP", "other": "Listando servidores MCP", "stopped": "Se detuvo el listado de servidores MCP" }]
   ],
@@ -5503,6 +5518,9 @@
   "4dd1e2dd1d52ded5": "Actualizar las preferencias del entorno",
   "ed540e076c53684e": "Leer los temas",
   "d2adc348f98c2ee6": "Cambiar el tema",
+  "926cd2a9f18c0e54": "Buscar en la memoria",
+  "fd91c79ebe63e000": "Guardar un dato en la memoria",
+  "e45694c94d08fd90": "Olvidar un dato",
   "97c5edf5963a188d": "Listar servidores MCP",
   "eb9a5eca00ab1289": "Configurar un servidor MCP",
   "8c543c73a3b7c3f5": "Quitar un servidor MCP",

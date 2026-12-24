@@ -3430,6 +3430,12 @@
   "1b154eba05367b3e": [["count", "plural", { "one": ["Versucht, Designs ", ["count"], "-mal zu prüfen"], "other": ["Versucht, Designs ", ["count"], "-mal zu prüfen"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Design ", ["count"], "-mal festgelegt"], "other": ["Design ", ["count"], "-mal festgelegt"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "one": ["Versucht, das Design ", ["count"], "-mal festzulegen"], "other": ["Versucht, das Design ", ["count"], "-mal festzulegen"] }]],
+  "876cdcc98df3370a": [["count", "plural", { "one": ["Gedächtnis ", ["count"], "-mal durchsucht"], "other": ["Gedächtnis ", ["count"], "-mal durchsucht"] }]],
+  "580b4ed8d486fd77": [["count", "plural", { "one": [["count"], "-mal versucht, das Gedächtnis zu durchsuchen"], "other": [["count"], "-mal versucht, das Gedächtnis zu durchsuchen"] }]],
+  "01f6d84d02230820": [["count", "plural", { "one": [["count"], " Fakt im Gedächtnis gespeichert"], "other": [["count"], " Fakten im Gedächtnis gespeichert"] }]],
+  "908dcdf50baff70c": [["count", "plural", { "one": ["Versucht, ", ["count"], " Fakt im Gedächtnis zu speichern"], "other": ["Versucht, ", ["count"], " Fakten im Gedächtnis zu speichern"] }]],
+  "91bc40bdbb2ea4bf": [["count", "plural", { "one": [["count"], " Fakt vergessen"], "other": [["count"], " Fakten vergessen"] }]],
+  "53a17a0a8399e132": [["count", "plural", { "one": ["Versucht, ", ["count"], " Fakt zu vergessen"], "other": ["Versucht, ", ["count"], " Fakten zu vergessen"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["MCP-Server ", ["count"], "-mal geprüft"], "other": ["MCP-Server ", ["count"], "-mal geprüft"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"], "other": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["", ["count"], " MCP-Server eingerichtet"], "other": ["", ["count"], " MCP-Server eingerichtet"] }]],
@@ -5313,6 +5319,17 @@
   ],
   "35b40dd99a4a2512": [["status", "select", { "completed": "Designs gelesen", "declined": "Lesen der Designs abgelehnt", "failed": "Designs konnten nicht gelesen werden", "inProgress": "Designs werden gelesen", "other": "Designs werden gelesen", "stopped": "Lesen der Designs abgebrochen" }]],
   "77f5e6e1d0b12cc4": [["status", "select", { "completed": "Design festgelegt", "declined": "Festlegen des Designs abgelehnt", "failed": "Design konnte nicht festgelegt werden", "inProgress": "Design wird festgelegt", "other": "Design wird festgelegt", "stopped": "Festlegen des Designs abgebrochen" }]],
+  "8835ae588ec49ff0": [
+    ["status", "select", { "completed": "Gedächtnis durchsucht", "declined": "Durchsuchen des Gedächtnisses abgelehnt", "failed": "Gedächtnis konnte nicht durchsucht werden", "inProgress": "Gedächtnis wird durchsucht", "other": "Gedächtnis wird durchsucht", "stopped": "Durchsuchen des Gedächtnisses abgebrochen" }]
+  ],
+  "dcd28021b0becb1d": [
+    [
+      "status",
+      "select",
+      { "completed": "Fakt im Gedächtnis gespeichert", "declined": "Speichern eines Fakts abgelehnt", "failed": "Fakt konnte nicht gespeichert werden", "inProgress": "Fakt wird im Gedächtnis gespeichert", "other": "Fakt wird im Gedächtnis gespeichert", "stopped": "Speichern eines Fakts abgebrochen" }
+    ]
+  ],
+  "747d6b50ff600c89": [["status", "select", { "completed": "Fakt vergessen", "declined": "Vergessen eines Fakts abgelehnt", "failed": "Fakt konnte nicht vergessen werden", "inProgress": "Fakt wird vergessen", "other": "Fakt wird vergessen", "stopped": "Vergessen eines Fakts abgebrochen" }]],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "MCP-Server aufgelistet", "declined": "Auflisten der MCP-Server abgelehnt", "failed": "MCP-Server konnten nicht aufgelistet werden", "inProgress": "MCP-Server werden aufgelistet", "other": "MCP-Server werden aufgelistet", "stopped": "Auflisten der MCP-Server abgebrochen" }]
   ],
@@ -5643,6 +5660,9 @@
   "4dd1e2dd1d52ded5": "Umgebungseinstellungen aktualisieren",
   "ed540e076c53684e": "Designs lesen",
   "d2adc348f98c2ee6": "Design festlegen",
+  "926cd2a9f18c0e54": "Gedächtnis durchsuchen",
+  "fd91c79ebe63e000": "Fakt im Gedächtnis speichern",
+  "e45694c94d08fd90": "Fakt vergessen",
   "97c5edf5963a188d": "MCP-Server auflisten",
   "eb9a5eca00ab1289": "MCP-Server einrichten",
   "8c543c73a3b7c3f5": "MCP-Server entfernen",

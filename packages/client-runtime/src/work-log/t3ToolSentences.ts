@@ -1720,6 +1720,57 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Search\nSearching\nSearched\nmemory",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Searching memory",
+            completed: "Searched memory",
+            failed: "Failed to search memory",
+            declined: "Declined to search memory",
+            stopped: "Stopped searching memory",
+            other: "Searching memory",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Save\nSaving\nSaved\na fact to memory",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Saving a fact to memory",
+            completed: "Saved a fact to memory",
+            failed: "Failed to save a fact to memory",
+            declined: "Declined to save a fact to memory",
+            stopped: "Stopped saving a fact to memory",
+            other: "Saving a fact to memory",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Forget\nForgetting\nForgot\na fact",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Forgetting a fact",
+            completed: "Forgot a fact",
+            failed: "Failed to forget a fact",
+            declined: "Declined to forget a fact",
+            stopped: "Stopped forgetting a fact",
+            other: "Forgetting a fact",
+          },
+        )}`,
+    },
+  ],
+  [
     "List\nListing\nListed\nMCP servers",
     {
       detail: ({ status }: { status: string }) =>
