@@ -1,5 +1,7 @@
 import {
+  createDictationHeartbeat,
   postProcessEnvironmentTranscript,
+  sendDictationHeartbeat,
   VoiceInputController,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
@@ -27,6 +29,7 @@ import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
+import { randomUUID } from "../lib/utils";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
   createAppleSpeechVoiceInputPlatform,
@@ -146,6 +149,11 @@ export class VoiceInputSession {
   private readonly listeners = new Set<() => void>();
   private readonly activityListeners = new Set<() => void>();
   private readonly levelListeners = new Set<() => void>();
+  private readonly heartbeat = createDictationHeartbeat({
+    createId: randomUUID,
+    send: (prepared, payload) =>
+      void runEnvironmentSpeech(sendDictationHeartbeat(prepared, payload)).catch(() => undefined),
+  });
   private disposed = false;
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
 
@@ -205,6 +213,9 @@ export class VoiceInputSession {
         this.levelHistory[VOICE_LEVEL_HISTORY - 1] = level;
         for (const listener of this.levelListeners) listener();
         this.publishActivity({ ...this.activity, level, levels: this.activity.levels + 1 });
+        // A raw recording never reaches the destination, so its restart cannot hurt one.
+        if (this.controller.currentState.phase === "recording" && !this.target?.attachRecording)
+          this.heartbeat.beat(key.prepared);
       },
       onError: (failure: VoiceInputFailure) => {
         if (!this.disposed) void this.controller.interruptRecording(failure);
@@ -303,6 +314,7 @@ export class VoiceInputSession {
         }
       },
       onStateChange: (state) => {
+        if (state.phase !== "recording") this.heartbeat.end();
         if (this.disposed) return;
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());

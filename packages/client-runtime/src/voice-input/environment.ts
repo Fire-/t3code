@@ -20,6 +20,7 @@ import {
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
+  EnvironmentDictationHeartbeat,
   EnvironmentSpeechModelDownload,
   SettingsSecretValue,
   SpeechAcceleration,
@@ -326,6 +327,20 @@ export const cancelEnvironmentSpeechModelDownload = (
     method: "POST",
     path: (urls) => urls.cancelModelDownload(),
     run: ({ client, headers }) => client.cancelModelDownload({ headers, payload: { modelId } }),
+  });
+
+/** Tells the environment a recording is in progress, or has ended, so a restart there can wait. */
+export const sendDictationHeartbeat = (
+  prepared: PreparedConnection,
+  payload: EnvironmentDictationHeartbeat,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    timeoutMs: 10_000,
+    path: (urls) => urls.dictationHeartbeat(),
+    run: ({ client, headers }) => client.dictationHeartbeat({ headers, payload }),
   });
 
 export const transcribeEnvironmentPcm = (

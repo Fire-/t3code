@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   platforms: [] as string[],
   microphoneRequests: [] as string[],
   transcribeCalls: [] as string[],
+  heartbeats: [] as unknown[],
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
@@ -73,7 +74,11 @@ vi.mock("../state/session", () => ({
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
     let prepared = mocks.prepared.get(environmentId);
     if (!prepared) {
-      prepared = { environmentId, label: environmentId };
+      prepared = {
+        environmentId,
+        label: environmentId,
+        descriptor: { capabilities: { dictationHeartbeat: true } },
+      };
       mocks.prepared.set(environmentId, prepared);
     }
     return Option.some(prepared);
@@ -160,6 +165,8 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
         gpuDevices: [],
       };
     }),
+  sendDictationHeartbeat: (prepared: PreparedConnection, payload: unknown) =>
+    Effect.sync(() => void mocks.heartbeats.push([prepared.environmentId, payload])),
   downloadEnvironmentSpeechModel: (_prepared: PreparedConnection, modelId: string) =>
     Effect.promise(async () => {
       const cancelled = await mocks.download(modelId);
@@ -270,6 +277,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.platforms = [];
   mocks.microphoneRequests = [];
   mocks.transcribeCalls = [];
+  mocks.heartbeats = [];
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
@@ -733,6 +741,34 @@ it("keeps a raw recording when the transcription connection changes", async () =
     localStorage.removeItem(key);
   }
 });
+
+it.each(["stop", "cancel"] as const)(
+  "tells the destination about a live dictation until %s, and nothing about a raw recording",
+  async (end) => {
+    setup({ destination: "env-a" });
+    const key = "t3code:voice-raw-audio:v1";
+    const recording = { recordingId: expect.any(String), recording: true };
+    {
+      await using _screen = await render(<Probe />);
+      await act(() => mocks.voice.start());
+      await act(() => mocks.onLevel?.(0.5));
+      expect(mocks.heartbeats).toEqual([["env-a", recording]]);
+      await act(() => mocks.voice[end]());
+      expect(mocks.heartbeats.slice(1)).toEqual([["env-a", { ...recording, recording: false }]]);
+    }
+    mocks.heartbeats = [];
+    localStorage.setItem(key, "true");
+    try {
+      await using _screen = await render(<Probe acceptsAudio />);
+      await act(() => mocks.voice.start());
+      await act(() => mocks.onLevel?.(0.5));
+      expect(mocks.voice.state.phase).toBe("recording");
+      expect(mocks.heartbeats).toEqual([]);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  },
+);
 
 it("does not re-render the recording editor for microphone levels", async () => {
   setup({ destination: THREAD_ENV });
