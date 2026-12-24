@@ -16,6 +16,7 @@ import {
   parseMarkdownSandboxFileLink,
   markdownImageSizeKey,
   safeDecodeURIComponent,
+  viewedImageMarkdownSource,
 } from "@t3tools/shared/markdownLinks";
 import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { isHostPath, isWindowsDrivePath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
@@ -141,12 +142,14 @@ import { useDiffThemeName } from "../lib/diffRendering";
 import { RenderErrorBoundary } from "./RenderErrorBoundary";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
+import { useFileMetadata } from "../hooks/useFileMetadata";
 import { chatMarkdownClipboardPayload } from "@t3tools/shared/markdownClipboard";
 import {
   isLocalEditorFileHref,
   normalizeMarkdownLinkHrefKey,
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
+  resolveWikilinkFileMetas,
   rewriteMarkdownFileUriHref,
   type MarkdownFileLinkMeta,
 } from "../markdown-links";
@@ -1493,6 +1496,72 @@ function MarkdownCode({
   );
 }
 
+/**
+ * The file an Obsidian link names, once the host confirms it: beside the note first, then in the
+ * project root.
+ */
+function useWikilinkFile(href: string) {
+  const { cwd, environmentId, homeDirectory, imageBaseDir } = use(ChatMarkdownRendererContext);
+  const [beside, inRoot] = resolveWikilinkFileMetas(href, cwd, imageBaseDir ?? cwd, homeDirectory);
+  const besideFile = useFileMetadata(environmentId, beside?.filePath ?? "")?.kind === "file";
+  const rootFile = useFileMetadata(environmentId, inRoot?.filePath ?? "")?.kind === "file";
+  if (besideFile) return { meta: beside, beside: true };
+  return { meta: rootFile ? inRoot : undefined, beside: false };
+}
+
+/** A missing target is dimmed. Chat keeps its brackets, as `[[bin]]` there may be TOML. */
+function MissingWikilink({ written, children }: { written: string; children: ReactNode }) {
+  const { imageBaseDir } = use(ChatMarkdownRendererContext);
+  return (
+    <span className="text-muted-foreground" data-markdown-copy={written}>
+      {imageBaseDir === undefined ? written : children}
+    </span>
+  );
+}
+
+function MarkdownWikilink({
+  written,
+  href,
+  children,
+}: {
+  written: string;
+  href: string;
+  children: ReactNode;
+}) {
+  const { fileLinkChip } = use(ChatMarkdownRendererContext);
+  const { meta } = useWikilinkFile(href);
+  if (!meta) return <MissingWikilink written={written}>{children}</MissingWikilink>;
+  const namesFile = isMarkdownFileLinkLabel(nodeToPlainText(children), href);
+  return fileLinkChip(meta, written, namesFile, undefined, namesFile ? undefined : children);
+}
+
+function MarkdownWikilinkImage({
+  written,
+  node,
+  src,
+  ...props
+}: Omit<ComponentProps<"img">, "src"> & {
+  written: string;
+  node: HastElement;
+  src: string;
+}): ReactNode {
+  const { environmentId } = use(ChatMarkdownRendererContext);
+  const canRead = useEnvironmentScope(environmentId, AuthFilesystemReadScope);
+  const { meta, beside } = useWikilinkFile(src);
+  // A viewer who cannot ask about files, such as a guest, still gets the images a reply shows.
+  if (!meta && canRead) return <MissingWikilink written={written}>{props.alt}</MissingWikilink>;
+  // The message's media sizes are keyed by the source as written.
+  const source = meta && !beside ? viewedImageMarkdownSource(meta.filePath) : src;
+  const { dataWikilink: _wikilink, ...properties } = node.properties;
+  return (
+    <CHAT_MARKDOWN_COMPONENTS.img
+      {...props}
+      node={{ ...node, properties: { ...properties, src: source } }}
+      src={source}
+    />
+  );
+}
+
 const CHAT_MARKDOWN_COMPONENTS = {
   h1: markdownHeadingRenderer(1),
   h2: markdownHeadingRenderer(2),
@@ -1641,6 +1710,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const wikilink = node?.properties?.dataWikilink;
+    // A heading in this document scrolls below as any fragment does; blocks have no id to find.
+    if (typeof wikilink === "string" && href && !/^#(?!\^|%5E)/i.test(href)) {
+      return (
+        <MarkdownWikilink written={wikilink} href={href}>
+          {children}
+        </MarkdownWikilink>
+      );
+    }
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
@@ -2034,6 +2112,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
       resolvedTheme,
     } = use(ChatMarkdownRendererContext);
     const insideLink = use(MarkdownLinkContext);
+    const wikilink = node?.properties?.dataWikilink;
+    if (node && typeof wikilink === "string" && typeof src === "string") {
+      return (
+        <MarkdownWikilinkImage {...props} written={wikilink} node={node} src={src} alt={alt} />
+      );
+    }
     const imageExpand = insideLink ? undefined : expandMedia;
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
     if (contextReference) {
