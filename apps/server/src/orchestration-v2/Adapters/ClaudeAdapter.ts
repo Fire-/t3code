@@ -5442,6 +5442,8 @@ const CLAUDE_NO_STANDING_GRANT_OPTIONS = [
 export function claudeApprovalPresentation(input: {
   readonly permissionMode: PermissionMode;
   readonly prompt: string;
+  /** The tool input's own `description`, which Bash calls carry. */
+  readonly toolDescription?: string;
   readonly callbackOptions: Pick<
     Parameters<CanUseTool>[2],
     "decisionReason" | "matchedAskRule" | "suppressAlwaysAllowRule"
@@ -5452,9 +5454,14 @@ export function claudeApprovalPresentation(input: {
   readonly options?: ReadonlyArray<ProviderApprovalOption>;
 } {
   // The reason can carry terminal escapes from the CLI's own prompt renderer.
-  const reason = NodeUtil.stripVTControlCharacters(
+  const decisionReason = NodeUtil.stripVTControlCharacters(
     input.callbackOptions.decisionReason ?? "",
   ).trim();
+  const description = input.toolDescription?.trim() ?? "";
+  const reason = [description, decisionReason]
+    .filter((part) => part !== "" && part !== input.prompt)
+    .map((part, index) => (index === 0 ? part : `(${part})`))
+    .join(" ");
   // Bypass auto-allows everything it can, so any ask that still reaches the
   // callback is one bypass refused. The SDK drops the CLI's decision_reason_type,
   // leaving the matched ask rule as the only way to tell the two causes apart.
@@ -5465,7 +5472,7 @@ export function claudeApprovalPresentation(input: {
         ? "provider_check"
         : "ask_rule";
   return {
-    ...(reason === "" || reason === input.prompt ? {} : { reason }),
+    ...(reason === "" ? {} : { reason }),
     ...(fullAccessOverride === undefined ? {} : { fullAccessOverride }),
     ...(input.callbackOptions.suppressAlwaysAllowRule === true
       ? { options: CLAUDE_NO_STANDING_GRANT_OPTIONS }
@@ -15660,6 +15667,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const requestKind = providerRequestKindFromClaudeTool(toolName);
           // The user approves the command itself; Claude's title and description only summarize it.
           const command = inputRecordValue(nativeToolInput, "command");
+          const toolDescription = inputRecordValue(nativeToolInput, "description");
           const prompt =
             (typeof command === "string" && command.trim() !== "" ? command : undefined) ??
             callbackOptions.title ??
@@ -15677,6 +15685,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             presentation: claudeApprovalPresentation({
               permissionMode: context.queryPolicy.permissionMode,
               prompt,
+              ...(typeof toolDescription === "string" ? { toolDescription } : {}),
               callbackOptions,
             }),
           });
