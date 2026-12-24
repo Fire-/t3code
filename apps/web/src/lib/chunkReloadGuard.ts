@@ -36,7 +36,11 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-export const chunkLoadState = { reloadScheduled: false };
+export const chunkLoadState = {
+  reloadScheduled: false,
+  /** True while the page holds something a reload would lose, such as a dictation. */
+  holdsReload: (): boolean => false,
+};
 
 let pendingOptionalLoads = 0;
 const optionalChunkErrors = new WeakSet<object>();
@@ -78,7 +82,7 @@ export function trackRequiredChunkLoad<T>(load: () => Promise<T>): Promise<T> {
 }
 
 function scheduleChunkReload(): boolean {
-  if (!reloadOnceForChunkLoadError()) return false;
+  if (chunkLoadState.holdsReload() || !reloadOnceForChunkLoadError()) return false;
   chunkLoadState.reloadScheduled = true;
   return true;
 }

@@ -374,7 +374,7 @@ function transcriptionFailure(error: unknown): VoiceInputFailure {
   }
   if (isVoiceTranscriptionError(error)) {
     const failure = messageFromError(error);
-    return error.code === "transcription-failed"
+    return error.code === "transcription-failed" || error.code === "connection-lost"
       ? { ...failure, code: "transcription-failed" }
       : failure;
   }

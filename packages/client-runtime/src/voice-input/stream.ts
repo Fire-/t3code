@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- imperative WebSocket callbacks own and clear their response deadline.
 import { msg } from "gt-i18n";
-import { translatableError } from "../errors/translatable.ts";
+import { translatableError, translatableMessage } from "../errors/translatable.ts";
 import {
   SPEECH_STREAM_MAX_CHUNK_BYTES,
   type SpeechAudioEncoding,
@@ -10,6 +10,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { encodeSpeechPcm16 } from "@t3tools/shared/speech";
+
+import { VoiceTranscriptionError } from "./transcription.ts";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechStreamEvent));
 
@@ -162,12 +164,12 @@ export function openSpeechStream(input: {
       );
     }
   });
+  const lose = (message: string) =>
+    fail(new VoiceTranscriptionError({ code: "connection-lost", ...translatableMessage(message) }));
   socket.addEventListener("close", () =>
-    fail(translatableError(msg("The voice connection closed. Please record again."))),
+    lose(msg("The voice connection closed. Please record again.")),
   );
-  socket.addEventListener("error", () =>
-    fail(translatableError(msg("Could not connect to live transcription."))),
-  );
+  socket.addEventListener("error", () => lose(msg("Could not connect to live transcription.")));
   input.signal.addEventListener("abort", abort, { once: true });
   armTimeout();
   if (input.signal.aborted) abort();

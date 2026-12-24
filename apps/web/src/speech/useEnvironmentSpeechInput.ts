@@ -151,10 +151,9 @@ type HookInput = {
 };
 
 /**
- * Dictation audio leaves this device only for the environment the person chose, and the
- * recording is abandoned the moment that choice changes or its connection drops. Apple Speech
- * ("device") and `localDefaultEnvironmentId`, the environment on this same machine, keep audio
- * on the device; the latter becomes a grant only on a mic press.
+ * Dictation audio leaves this device only for the environment the person chose. Changing that choice
+ * abandons the recording; a dropped connection does not. Apple Speech ("device") and
+ * `localDefaultEnvironmentId` keep audio on this machine; the latter needs a mic press to be granted.
  */
 export function useVoiceTranscriptionDestination() {
   const gt = useGT();
@@ -261,6 +260,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }
 
   const { session, destinationSession } = useRetainedVoiceInputSession({
+    environmentId: destination.environmentId,
     prepared,
     grantId,
     onDevice,
@@ -326,7 +326,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       mountedRef.current = false;
       startRequestRef.current += 1;
     };
-  }, [destinationSession]);
+  }, [destinationSession, prepared]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
   useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
@@ -632,7 +632,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
       return;
     }
-    if (!destinationSession) return;
+    if (!destinationSession || (!onDevice && !prepared)) return;
     if (rawAudioChoice === null && input.acceptsAudio) {
       setRawAudioChoice(false);
       toastManager.add({
@@ -780,6 +780,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     level,
     recordingStartedAt: owns ? snapshot.recordingStartedAt : null,
     draftHadText: owns && snapshot.draftHadText,
+    reconnecting: owns && snapshot.reconnecting,
     preparing: state.phase === "preparing",
     busyElsewhere,
     blocksSubmission: voiceInputBlocksSubmission(state),

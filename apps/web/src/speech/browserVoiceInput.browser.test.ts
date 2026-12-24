@@ -1,5 +1,5 @@
 import { BearerConnectionTarget } from "@t3tools/client-runtime/connection";
-import { VoiceInputController } from "@t3tools/client-runtime/voice-input";
+import { VoiceConnection, VoiceInputController } from "@t3tools/client-runtime/voice-input";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
   EnvironmentId,
@@ -129,7 +129,7 @@ it("retains all PCM until stop, retries batch audio, and captures preferences be
   });
   const onError = vi.fn();
   const platform = createBrowserVoiceInputPlatform({
-    prepared,
+    connection: new VoiceConnection(prepared),
     hasAudioConsent: () => true,
     getStreamingEnabled: () => streaming,
     getTranscriptionOptions: () => options,
@@ -235,8 +235,43 @@ it("streams the opening audio in order when the destination becomes ready during
   microphone.feed(continuing);
   await platform.recorder.stop();
   expect(feed.mock.calls).toEqual([[opening], [continuing]]);
-  expect(platform.recorder.uri).toBeNull();
   await expect(transcription.streaming?.finish({ signal: abort.signal })).resolves.toBe("hello");
+});
+
+it("keeps recording into the same audio when the live stream is lost", async () => {
+  using microphone = capture();
+  const feed = vi.fn();
+  const onError = vi.fn();
+  let loseStream!: (error: Error) => void;
+  const platform = createBrowserPcmCapture(
+    { getMicrophoneId: () => "", onLevel() {}, onError },
+    async (_options, _canStream, _recording, onStreamLost) => {
+      loseStream = onStreamLost;
+      const streaming = { feed, finish: async () => "live" };
+      return { locale: "en", streaming, transcribe: async () => "" };
+    },
+  );
+  const abort = new AbortController();
+  using _abort = {
+    [Symbol.dispose]: () => {
+      abort.abort();
+      platform.cancelRecording();
+    },
+  };
+  const transcription = await platform.transcriber.prepare({ signal: abort.signal });
+  await platform.recorder.prepareToRecordAsync(abort.signal);
+  platform.recorder.record();
+  microphone.feed(new Float32Array([0.1]));
+  await vi.waitFor(() => expect(feed).toHaveBeenCalledOnce());
+  loseStream(new Error("The voice connection closed."));
+  microphone.feed(new Float32Array([0.2]));
+  expect(feed).toHaveBeenCalledOnce();
+  expect(onError).not.toHaveBeenCalled();
+  expect(transcription.streaming).toBeUndefined();
+  await platform.recorder.stop();
+  const saved = await fetch(platform.recorder.uri!).then((response) => response.arrayBuffer());
+  expect([...new Float32Array(saved)]).toEqual([Math.fround(0.1), Math.fround(0.2)]);
+  platform.deleteRecording(platform.recorder.uri!);
 });
 
 it.each([
@@ -276,7 +311,7 @@ it.each([
     });
     const abort = new AbortController();
     const platform = createBrowserVoiceInputPlatform({
-      prepared,
+      connection: new VoiceConnection(prepared),
       hasAudioConsent: () => true,
       getStatusListener: () => onStatus,
       getStreamingEnabled: () => enabled,

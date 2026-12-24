@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   microphoneRequests: [] as string[],
   transcribeCalls: [] as string[],
   heartbeats: [] as unknown[],
+  transcribedOn: [] as unknown[],
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
@@ -207,33 +208,37 @@ vi.mock("./appleSpeech", () => ({
 }));
 vi.mock("./browserVoiceInput", () => ({
   createAppleSpeechVoiceInputPlatform: (
-    input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
+    input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "connection">,
   ) => mockPlatform("apple-speech", input),
   createBrowserVoiceInputPlatform: (input: Parameters<typeof createBrowserVoiceInputPlatform>[0]) =>
-    mockPlatform(input.prepared.environmentId, input),
+    mockPlatform(null, input),
 }));
 
 function mockPlatform(
-  environmentId: string,
-  input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
+  device: string | null,
+  input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "connection"> &
+    Partial<Pick<Parameters<typeof createBrowserVoiceInputPlatform>[0], "connection">>,
 ) {
-  mocks.platforms.push(environmentId);
+  const destination = () => device ?? input.connection?.current?.environmentId ?? "none";
   mocks.onLevel = input.onLevel;
   return {
     recorder: {
-      uri: `blob:${environmentId}`,
+      uri: "blob:recording",
       prepareToRecordAsync: async () => {
-        mocks.microphoneRequests.push(environmentId);
+        mocks.microphoneRequests.push(destination());
       },
       record() {},
       stop: async () => {},
     },
     transcriber: {
       prepare: async () => {
+        mocks.platforms.push(destination());
         mocks.recordingOptions.push(input.getTranscriptionOptions());
         return {
           locale: "en",
           transcribe: async () => {
+            const environmentId = destination();
+            mocks.transcribedOn.push(input.connection?.current);
             mocks.transcribeCalls.push(
               input.cloudProvider
                 ? `${[input.cloudProvider, (input as { cloudModel?: string }).cloudModel].filter(Boolean).join(":")} via ${environmentId}`
@@ -278,6 +283,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.microphoneRequests = [];
   mocks.transcribeCalls = [];
   mocks.heartbeats = [];
+  mocks.transcribedOn = [];
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
@@ -740,6 +746,27 @@ it("keeps a raw recording when the transcription connection changes", async () =
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it("keeps a dictation through a dropped connection and transcribes it on the new one", async () => {
+  setup({ destination: "env-a" });
+  await using screen = await render(<Probe />);
+  await act(() => mocks.voice.start());
+  const before = mocks.prepared.get("env-a");
+  mocks.connected.delete("env-a");
+  await screen.rerender(<Probe />);
+  expect(mocks.voice.state.phase).toBe("recording");
+  expect(mocks.voice.reconnecting).toBe(true);
+  mocks.connected.add("env-a");
+  mocks.prepared.delete("env-a");
+  await screen.rerender(<Probe />);
+  expect(mocks.voice.state.phase).toBe("recording");
+  expect(mocks.voice.reconnecting).toBe(false);
+  await act(() => mocks.voice.stop());
+  expect(mocks.microphoneRequests).toEqual(["env-a"]);
+  expect(mocks.transcribedOn).toEqual([mocks.prepared.get("env-a")]);
+  expect(mocks.transcribedOn).not.toContain(before);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
 });
 
 it.each(["stop", "cancel"] as const)(
