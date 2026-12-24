@@ -16,6 +16,7 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
+import { orchestrationV2UserWaits } from "@t3tools/contracts/orchestrationV2";
 import { readEnvironmentScope } from "./session";
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
@@ -498,6 +499,9 @@ export function useThreadComposerState(input: {
     );
   })();
   const runlessWorkActive = runlessWorkStartedAt !== null;
+  const userWaits = orchestrationV2UserWaits(
+    selectedThreadProjection?.projection.runtimeRequests ?? [],
+  );
 
   const providerSubagentStatus = useThreadStructureValue(
     selectedThreadDetailRef,
@@ -1157,6 +1161,7 @@ export function useThreadComposerState(input: {
     extensionStatuses: deriveProviderExtensionStatuses(
       selectedThreadProjection?.projection ?? null,
     ),
+    userWaits,
     providerSubagentStatus,
     isCompacting,
     compactBeforeSend:

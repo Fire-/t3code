@@ -99,6 +99,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   missingWorkspacePath,
   WORKSPACE_MISSING_ERROR_CODE,
+  orchestrationV2UserWaits,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -4346,6 +4347,8 @@ export default function ChatView(props: ChatViewProps) {
                       ? (providerStartingRun.providerStarting ?? null)
                       : null
                   }
+                  activeTurnPausedAt={activeRuntime?.activityPausedAt ?? null}
+                  userWaits={orchestrationV2UserWaits(serverProjection?.runtimeRequests ?? [])}
                   worktreeSetup={worktreeSetup}
                   onCancelWorktreeSetup={onCancelWorktreeSetupStable}
                   retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}

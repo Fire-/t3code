@@ -51,6 +51,7 @@ import {
   idleCompactionOf,
   isOrchestrationV2WorkActive,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2UserWait,
 } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
@@ -528,6 +529,7 @@ export interface ThreadFeedProps {
   readonly latestRun: ThreadFeedLatestRun | null;
   readonly activeWorkStartedAt: string | null;
   readonly runlessWorkActive?: boolean;
+  readonly userWaits?: ReadonlyArray<OrchestrationV2UserWait> | undefined;
   readonly listRef: RefObject<LegendListRef | null>;
   readonly freeze: SharedValue<boolean>;
   readonly anchorMessageId: MessageId | null;
@@ -3578,6 +3580,7 @@ function useThreadFeedPresentation(
       },
       messages,
       locale,
+      props.userWaits,
     ),
     props.feed,
     props.queuedMessages,
