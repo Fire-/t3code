@@ -248,6 +248,7 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "./issue.ts";
+import { LinkPreview, LinkPreviewError, LinkPreviewInput } from "./linkPreview.ts";
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
@@ -650,6 +651,7 @@ export const WS_METHODS = {
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
+  linkPreviewGet: "linkPreview.get",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
@@ -1008,6 +1010,12 @@ const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
   payload: ServerNpmReleaseInput,
   success: Schema.NullOr(ServerNpmRelease),
   error: Schema.Union([ServerNpmReleaseError, EnvironmentAuthorizationError]),
+});
+
+const WsLinkPreviewGetRpc = Rpc.make(WS_METHODS.linkPreviewGet, {
+  payload: LinkPreviewInput,
+  success: LinkPreview,
+  error: Schema.Union([LinkPreviewError, EnvironmentAuthorizationError]),
 });
 
 const WsServerUpdateServerRpc = Rpc.make(WS_METHODS.serverUpdateServer, {
@@ -2835,6 +2843,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallRemoveRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
+  WsLinkPreviewGetRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,

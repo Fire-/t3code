@@ -261,6 +261,7 @@
     "./pull-request-activity-filter": "./src/pullRequestActivityFilter.ts",
     "./pull-request-reply": "./src/pullRequestReply.ts",
     "./pull-request-list-merge": "./src/pullRequestListMerge.ts",
+    "./incoming-share": "./src/incomingShare.ts",
     "./issue-presentation": "./src/issuePresentation.ts",
     "./issue-list": "./src/issueList.ts",
     "./pull-request-query": "./src/pullRequestQuery.ts",

@@ -193,8 +193,8 @@ export function useDestinationThreadShells(
   return useAtomValue(enabled ? destinationThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
 }
 
-// Only the command palette reads this, and it mounts only while open, so it reseeds from live
-// rows on each open. It ranks Recent Threads by recorded opens, so it follows them.
+// Only the command palette and the share screen read this, and they mount only while open, so it
+// reseeds from live rows on each open. It ranks Recent Threads by recorded opens, so it follows them.
 const paletteThreadShellsAtom = quietThreadShellList(
   environmentThreadShells.visibleThreadShellsAtom,
   { followOpens: true },

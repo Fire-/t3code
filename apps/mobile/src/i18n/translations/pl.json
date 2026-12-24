@@ -3101,6 +3101,7 @@
   "d507ee6caf81d7fd": "Zamknięto",
   "127f416f5b8ac336": "macOS może wliczać pamięć lokalnych agentów i ich narzędzi do pamięci używanej przez T3 Code.",
   "0720c6a62e83b5b4": ["Lokalni agenci i ich narzędzia używają około ", ["usage"], ". macOS może wliczać tę pamięć do zużycia T3 Code."],
+  "1c7b52d29245d958": "Z podlinkowanej strony:",
   "cd1f04ec5213bc69": ["zamknął to jako ", ["reason"]],
   "37e7b53aa3d58048": "zamknął to",
   "1dde5015333c008e": "otworzył to ponownie",
