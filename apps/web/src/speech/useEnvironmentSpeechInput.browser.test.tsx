@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
   settings: {} as Record<string, unknown>,
   connected: new Set<string>(),
+  reconnecting: new Set<string>(),
   voiceCapable: new Set<string>(),
   cloudVoiceCapable: new Set<string>(),
   canDictate: new Set<string>(),
@@ -70,7 +71,8 @@ vi.mock("../components/sidebar/mainAppLocation", () => ({
   useCloseAppModal: () => () => Promise.resolve(),
 }));
 vi.mock("../state/session", () => ({
-  useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
+  useEnvironmentScope: (id: string) => mocks.connected.has(id) && mocks.canDictate.has(id),
+  useEnvironmentScopeDenied: (id: string) => mocks.connected.has(id) && !mocks.canDictate.has(id),
   usePreparedConnection: (environmentId: string | null) => {
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
     let prepared = mocks.prepared.get(environmentId);
@@ -95,9 +97,12 @@ vi.mock("../state/presentation", async () => {
     environmentPresentations: {
       presentationAtom: (environmentId: string) =>
         Atom.make(
-          mocks.connected.has(environmentId)
+          mocks.connected.has(environmentId) || mocks.reconnecting.has(environmentId)
             ? {
                 entry: { target: { label: environmentId } },
+                connection: {
+                  phase: mocks.connected.has(environmentId) ? "connected" : "reconnecting",
+                },
                 serverConfig: {
                   environment: {
                     capabilities: {
@@ -267,6 +272,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.connected = new Set(["primary-env", THREAD_ENV, "env-a", "env-b"]);
   mocks.voiceCapable = new Set(["primary-env", THREAD_ENV, "env-a", "env-b"]);
   mocks.cloudVoiceCapable.clear();
+  mocks.reconnecting.clear();
   mocks.canDictate = new Set(mocks.voiceCapable);
   mocks.prepared.clear();
   mocks.statusRequests = [];
@@ -767,6 +773,22 @@ it("keeps a dictation through a dropped connection and transcribes it on the new
   expect(mocks.transcribedOn).toEqual([mocks.prepared.get("env-a")]);
   expect(mocks.transcribedOn).not.toContain(before);
   expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+});
+
+it("offers an idle mic as reconnecting only while its destination is expected back", async () => {
+  setup({ destination: "env-a" });
+  await using screen = await render(<Probe />);
+  expect(mocks.voice).toMatchObject({ available: true, reconnecting: false });
+  mocks.connected.delete("env-a");
+  mocks.reconnecting.add("env-a");
+  await screen.rerender(<Probe />);
+  expect(mocks.voice).toMatchObject({ available: false, reconnecting: true });
+  await act(() => mocks.voice.start());
+  expect(mocks.microphoneRequests).toEqual([]);
+  mocks.connected.add("env-a");
+  mocks.canDictate.delete("env-a");
+  await screen.rerender(<Probe />);
+  expect(mocks.voice).toMatchObject({ available: false, reconnecting: false });
 });
 
 it.each(["stop", "cancel"] as const)(

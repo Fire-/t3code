@@ -54,6 +54,7 @@ vi.mock(import("../../state/presentation"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const envPresentation = Atom.make({
     entry: { target: { label: environment.environmentId } },
+    connection: { phase: "connected" },
     serverConfig: environment.serverConfig,
   });
   const emptyPresentation = Atom.make(null);
