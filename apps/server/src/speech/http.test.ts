@@ -44,6 +44,7 @@ import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as DictationLease from "./DictationLease.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -165,6 +166,7 @@ const baseDependencies = Layer.mergeAll(
   ProviderRegistry.layerEmpty,
   serverSettingsLayer,
   MathSpeech.layer,
+  DictationLease.layer.pipe(Layer.provide(serverConfigLayer), Layer.provide(nodeLayer)),
   ServerEnvironment.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(serverSettingsLayer),
@@ -278,6 +280,17 @@ effectIt.effect.each([false, true])(
       expect(install.status).toBe(allowed ? 403 : 200);
       expect(local.download).toHaveBeenCalledTimes(allowed ? 0 : 1);
       expect((yield* call(payload.text, "local")).status).toBe(allowed ? 200 : 403);
+      const heartbeat = yield* Effect.promise(() =>
+        handler(
+          new Request("http://localhost/api/voice/dictation/heartbeat", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ recordingId: "recording", recording: true }),
+          }),
+          context,
+        ),
+      );
+      expect(heartbeat.status).toBe(allowed ? 200 : 403);
       expect(start).toHaveBeenCalledTimes(allowed ? 2 : 0);
       if (allowed) {
         expect(yield* Effect.promise(() => response.json())).toEqual({ token: "stream-token" });
