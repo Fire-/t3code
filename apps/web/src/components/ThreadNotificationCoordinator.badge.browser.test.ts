@@ -475,6 +475,51 @@ it("closes a completion notification once the thread is read on another client",
   expect(state.badge).toHaveBeenLastCalledWith(0);
 });
 
+it("alerts a failure only once no automatic retry follows it", async () => {
+  await using app = setup();
+  using _timers = fakeTimers();
+  app.start();
+  const failed = (turnId: string, retrying: boolean) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({
+            ...thread,
+            latestTurn: { turnId, state: "error", completedAt: "2026-09-13T07:00:01.000Z" },
+          }),
+          autoRetry: retrying
+            ? {
+                sourceRunId: turnId,
+                attempt: 1,
+                retryAt: "2026-09-13T07:01:00.000Z",
+                failureMessage: "Provider overloaded.",
+                providerInstanceId: "codex",
+              }
+            : null,
+        },
+      ],
+    }),
+  });
+  const titles = () => TestNotification.sent.map(({ title }) => title);
+  state.shells.set("one", failed("turn", false));
+  state.shells.set("one", failed("turn", true));
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  // Cancelling the retry is the user's own doing.
+  state.shells.set("one", failed("turn", false));
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  state.shells.set(
+    "one",
+    shell({ latestTurn: { turnId: "retry", state: "running", completedAt: null } }),
+  );
+  expect(titles()).toEqual([]);
+
+  state.shells.set("one", failed("retry", false));
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(titles()).toEqual(["Thread failed"]);
+});
+
 it("stays quiet for finished turns but still alerts approvals when only notifying on need", async () => {
   await using app = setup();
   state.mode = "notifications-and-sound";

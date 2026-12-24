@@ -814,6 +814,49 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("sends no failure push while a retry is pending or after someone cancels it", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      const failed = shell({
+        status: "failed",
+        latestRunId: runId,
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+      });
+      const publish = Effect.fnUntraced(function* (next: OrchestrationV2ThreadShell) {
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      });
+      const phases = () => publications.map((publication) => publication.state?.phase ?? null);
+      yield* publish(shell({ latestRunId: runId }));
+      // The failure commits just before its retry is scheduled.
+      yield* publish(failed);
+      yield* publish({
+        ...failed,
+        autoRetry: {
+          sourceRunId: runId,
+          attempt: 1,
+          retryAt: "2026-09-04T12:05:00.000Z",
+          failureMessage: "Provider overloaded.",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null]);
+      yield* publish({ ...failed, autoRetry: null });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null]);
+
+      yield* publish(shell({ latestRunId: RunId.make("run-2") }));
+      yield* publish({ ...failed, latestRunId: RunId.make("run-2"), autoRetry: null });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null, "running", "failed"]);
+    }),
+  );
+
   it.effect("publishes a side chat's result but not its running state", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();
