@@ -118,6 +118,11 @@ function formatValue(
       const mode = IdleCompactionMode.literals.find((candidate) => candidate === value);
       if (mode) return idleCompactionModeLabel(mode, resolve);
     }
+    if (key === "agentMemory") {
+      return value === "off"
+        ? resolve(msg({ context: "setting value" })`Off`)
+        : resolve(msg({ context: "setting value" })`On`);
+    }
     return value === "" ? resolve(msg("Empty")) : value;
   }
   if (Array.isArray(value)) {

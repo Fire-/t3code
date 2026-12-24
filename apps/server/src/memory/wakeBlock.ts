@@ -1,6 +1,8 @@
-import { byteLength, clipBytes, singleLine } from "./memoryText.ts";
+import { MEMORY_BLOCK_MAX_BYTES } from "@t3tools/contracts/memory";
+import { byteLength, singleLine } from "@t3tools/shared/memoryText";
 
-const WAKE_MAX_BYTES = 3_500;
+import { clipBytes } from "./memoryText.ts";
+
 const GLOBAL_MAX_BYTES = 700;
 const PROJECT_MAX_BYTES = 900;
 const TIMELINE_MAX_BYTES = 1_700;
@@ -201,7 +203,7 @@ export function renderWakeBlock(input: WakeInput): string | undefined {
     ...packTimeline(input, projectName),
     "</t3_memory>",
   ].join("\n");
-  return byteLength(block) <= WAKE_MAX_BYTES ? block : undefined;
+  return byteLength(block) <= MEMORY_BLOCK_MAX_BYTES ? block : undefined;
 }
 
 /** Ids of the facts that won a line. Fact text is one escaped line, so it cannot fake one. */

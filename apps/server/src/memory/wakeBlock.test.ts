@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 
-import { byteLength } from "./memoryText.ts";
+import { byteLength } from "@t3tools/shared/memoryText";
 import {
   chooseCover,
   renderWakeBlock,

@@ -32,3 +32,72 @@ export const MemoryFact = Schema.Struct({
   updatedAt: IsoDateTime,
 });
 export type MemoryFact = typeof MemoryFact.Type;
+
+export const MEMORY_FACT_MAX_BYTES = 180;
+export const MEMORY_BLOCK_MAX_BYTES = 3_500;
+
+export const MemoryFactsInput = Schema.Struct({});
+
+export const MemoryFactsSnapshot = Schema.Struct({
+  /** Every fact in every status, pinned first, then newest. */
+  facts: Schema.Array(MemoryFact),
+  /** Projects that no longer exist but still own facts. */
+  removedProjects: Schema.Array(Schema.Struct({ projectId: ProjectId, title: Schema.String })),
+});
+export type MemoryFactsSnapshot = typeof MemoryFactsSnapshot.Type;
+
+export const MemorySaveFactInput = Schema.Struct({
+  /** Absent adds a fact. */
+  id: Schema.optionalKey(MemoryFactRef),
+  /** Null saves a global fact. */
+  projectId: Schema.NullOr(ProjectId),
+  text: Schema.String,
+  pinned: Schema.Boolean,
+  /** The user saw the warning that this looks like a password, token or key. */
+  allowSecret: Schema.optionalKey(Schema.Boolean),
+});
+export type MemorySaveFactInput = typeof MemorySaveFactInput.Type;
+
+export const MemorySetFactArchivedInput = Schema.Struct({
+  id: MemoryFactRef,
+  archived: Schema.Boolean,
+});
+export type MemorySetFactArchivedInput = typeof MemorySetFactArchivedInput.Type;
+
+export const MemoryDeleteFactInput = Schema.Struct({
+  id: MemoryFactRef,
+  /** Also blanks it in the notes threads already hold. Those threads reload once. */
+  removeFromOpenThreads: Schema.Boolean,
+});
+export type MemoryDeleteFactInput = typeof MemoryDeleteFactInput.Type;
+
+export const MemoryPreviewInput = Schema.Struct({
+  /** Null renders the note of a project with no facts of its own. */
+  projectId: Schema.NullOr(ProjectId),
+});
+export type MemoryPreviewInput = typeof MemoryPreviewInput.Type;
+
+export const MemoryPreview = Schema.Struct({
+  /** Null when the note would be too large to send. */
+  block: Schema.NullOr(Schema.String),
+  /** Facts with a line in the block. Active facts missing here are found by search only. */
+  factIds: Schema.Array(MemoryFactRef),
+});
+export type MemoryPreview = typeof MemoryPreview.Type;
+
+/** Carries no fact text or id: errors reach logs and traces. */
+export class MemoryRequestError extends Schema.TaggedError<MemoryRequestError>()(
+  "MemoryRequestError",
+  {
+    reason: Schema.Literals([
+      "unavailable",
+      "not-found",
+      "size",
+      "secret",
+      "duplicate",
+      "inactive",
+      "failed",
+    ]),
+    message: Schema.String,
+  },
+) {}

@@ -1,6 +1,12 @@
 import { type AgentMemoryMode } from "@t3tools/contracts/settings";
-import { type MemoryFact, type MemoryFactRef, MemoryFactStatus } from "@t3tools/contracts/memory";
+import {
+  MEMORY_FACT_MAX_BYTES,
+  type MemoryFact,
+  type MemoryFactRef,
+  MemoryFactStatus,
+} from "@t3tools/contracts/memory";
 import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { byteLength, singleLine } from "@t3tools/shared/memoryText";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
@@ -16,10 +22,9 @@ import * as Stream from "effect/Stream";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { runMemoryMigrations } from "./MemoryMigrations.ts";
-import { byteLength, clipBytes, looksSecret, singleLine } from "./memoryText.ts";
+import { clipBytes, looksSecret } from "./memoryText.ts";
 import { withoutFacts } from "./wakeBlock.ts";
 
-const FACT_MAX_BYTES = 180;
 const REASON_MAX_BYTES = 200;
 const SEARCH_LIMIT = 20;
 /** The search index holds trigrams, so it cannot match a shorter word. */
@@ -62,7 +67,7 @@ export class MemoryFactSizeError extends Schema.TaggedError<MemoryFactSizeError>
   override get message(): string {
     return this.bytes === 0
       ? "The fact is empty."
-      : `A fact holds at most ${FACT_MAX_BYTES} bytes; this one is ${this.bytes}. Shorten it.`;
+      : `A fact holds at most ${MEMORY_FACT_MAX_BYTES} bytes; this one is ${this.bytes}. Shorten it.`;
   }
 }
 
@@ -216,7 +221,8 @@ const toFact = (row: FactRow): MemoryFact => ({
 const checkedText = Effect.fnUntraced(function* (raw: string, allowSecret: boolean) {
   const text = singleLine(raw);
   const bytes = byteLength(text);
-  if (bytes === 0 || bytes > FACT_MAX_BYTES) return yield* new MemoryFactSizeError({ bytes });
+  if (bytes === 0 || bytes > MEMORY_FACT_MAX_BYTES)
+    return yield* new MemoryFactSizeError({ bytes });
   if (!allowSecret && looksSecret(text)) return yield* new MemoryFactSecretError();
   return text;
 });

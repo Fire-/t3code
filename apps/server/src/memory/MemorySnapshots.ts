@@ -47,9 +47,12 @@ export class MemorySnapshots extends Context.Service<
      * lose its prompt cache. Never fails: without memory the turn still starts.
      */
     readonly forThread: (thread: SnapshotThread) => Effect.Effect<string | undefined>;
-    /** The block a new thread in this project would get now. Stores nothing. */
+    /**
+     * The block a new thread in this project would get now. Stores nothing. Null stands for a
+     * project with no facts of its own.
+     */
     readonly preview: (
-      projectId: ProjectId,
+      projectId: ProjectId | null,
     ) => Effect.Effect<
       string | undefined,
       MemoryStore.MemoryStoreError | MemoryStore.MemoryUnavailableError
@@ -81,13 +84,16 @@ const make = Effect.gen(function* () {
 
   const preview: MemorySnapshots["Service"]["preview"] = Effect.fn("MemorySnapshots.preview")(
     function* (projectId) {
-      const project = yield* projects
-        .get(projectId, { includeDeleted: true })
-        .pipe(Effect.mapError(failed("preview")));
+      const project =
+        projectId === null
+          ? Option.none()
+          : yield* projects
+              .get(projectId, { includeDeleted: true })
+              .pipe(Effect.mapError(failed("preview")));
       return renderWakeBlock({
         projectName: Option.match(project, { onNone: () => "", onSome: ({ title }) => title }),
         globalFacts: yield* store.activeFacts(null),
-        projectFacts: yield* store.activeFacts(projectId),
+        projectFacts: projectId === null ? [] : yield* store.activeFacts(projectId),
         leafCount: 0,
         nodes: [],
         otherProjects: [],
