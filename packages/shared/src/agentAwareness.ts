@@ -128,6 +128,7 @@ export interface ProjectThreadAwarenessV2Input {
   readonly thread: Pick<
     OrchestrationV2ThreadShell,
     | "activityRunStatus"
+    | "autoRetry"
     | "delegatedFrom"
     | "id"
     | "lineage"
@@ -239,7 +240,8 @@ function resolveThreadAwarenessPhaseV2(
         ? "running"
         : "completed";
     case "failed":
-      return "failed";
+      // Nothing works until the automatic retry starts, and the run has not failed for good.
+      return thread.autoRetry == null ? "failed" : null;
     case "idle":
     case "queued":
     case "interrupted":

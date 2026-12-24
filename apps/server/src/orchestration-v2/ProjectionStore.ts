@@ -14369,6 +14369,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               settledOverride: state.thread.settledOverride,
               updatedAt: state.updatedAt,
               status: state.latestRunStatus,
+              autoRetry: state.thread.autoRetry ?? null,
               activityRunStatus: state.activityRunStatus,
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,

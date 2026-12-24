@@ -286,11 +286,14 @@ import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import {
   automaticContinuationChain,
+  autoRetryCancellation,
   isContinuedAutomatically,
   runEndedNoticeIds,
   runFailureNoticeText,
+  runSenders,
 } from "./runFailureNotice.ts";
 import {
+  PROVIDER_AUTO_RETRY_NOTICE_TITLE,
   providerAutoRetryArmCommandId,
   providerAutoRetryAttemptForRun,
   providerAutoRetryFailureMessage,
@@ -6988,7 +6991,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // EventSink allocates the real position, after the run's existing items.
           ordinal: 0,
           status: "completed",
-          title: "Retrying after provider error",
+          title: PROVIDER_AUTO_RETRY_NOTICE_TITLE,
           startedAt: now,
           completedAt: now,
           updatedAt: now,
@@ -20024,6 +20027,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
 
+    const cancellation = autoRetryCancellation(command);
+    const pendingAutoRetry =
+      cancellation === undefined
+        ? undefined
+        : (yield* projectionStore
+            .findThread(commandThreadId(command))
+            .pipe(mapDispatchError(command)))?.autoRetry;
+
     const plan = yield* dispatchOnce(command, cascadeIds, pendingRestartStop).pipe(
       Effect.tap((planned) => refuseAboveRuntimeModeCeiling(command, planned.events)),
       Effect.filterOrFail(
@@ -20229,6 +20240,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         receiptThreadId: committed.receipt.threadId,
         commandThreadId: commandThreadId(command),
       });
+    }
+    // No run update follows a cancelled retry. The notice takes the senders' locks, not this one.
+    if (committed.committed && pendingAutoRetry != null) {
+      const threadId = commandThreadId(command);
+      yield* threadReactions.run(
+        threadId,
+        reportFailedRun(threadId, pendingAutoRetry.sourceRunId, cancellation),
+      );
     }
     // No run update follows a Stop that reaches a failed restart continuation before its retry.
     if (command.type === "thread.stop" || command.type === "run.interrupt") {
@@ -20649,50 +20668,88 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
   });
-  // The thread that started a run moved on, so it hears when that run fails and T3 Code will not
-  // retry it. A delegated task's parent already gets the task's result.
-  const notifyFailedRunSender = Effect.fn("Orchestrator.notifyFailedRunSender")(function* (
+  // The threads whose messages started or joined a run moved on, so they hear when it fails and
+  // T3 Code will not retry it. A delegated task's parent already gets the task's result.
+  const notifyFailedRunSenders = Effect.fn("Orchestrator.notifyFailedRunSenders")(function* (
     threadId: ThreadId,
-    run: OrchestrationV2Run,
+    runId: RunId,
+    cancellation?: ReturnType<typeof autoRetryCancellation>,
   ) {
     const { thread, runs, turnItems } = yield* projectionStore.getThreadRecords(
       threadId,
       ["runs", "turnItems"],
-      { turnItemTypes: ["error"], turnItemRunIds: [run.id] },
+      { turnItemTypes: ["error"], turnItemRunIds: [runId] },
     );
-    if (thread.deletedAt !== null || isContinuedAutomatically(run.id, runs)) return;
-    // The receipt outlives the pending retry, so a cancelled one still counts as the user's stop.
-    if (yield* autoRetryWasArmed(threadId, run)) return;
-    const started = automaticContinuationChain(run, runs).at(-1) ?? run;
-    const {
-      messages: [message],
-    } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
-      messageIds: [started.userMessageId],
+    const run = runs.find((candidate) => candidate.id === runId);
+    if (run?.status !== "failed" || thread.deletedAt !== null) return;
+    if (isContinuedAutomatically(runId, runs) || thread.autoRetry?.sourceRunId === runId) return;
+    if (cancellation === undefined) {
+      // The receipt outlives the pending retry; the command that cancels it sends the notice.
+      if (yield* autoRetryWasArmed(threadId, run)) return;
+      if (yield* projectionStore.hasRunInterruptRequest(threadId, runId)) return;
+      if (yield* usageLimitResumes(threadId)) return;
+    }
+    const chain = automaticContinuationChain(run, runs);
+    const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+      messageRoles: ["user"],
+      messageRunIds: chain.map((link) => link.id),
     });
-    const senderThreadId = message?.senderThreadId;
-    if (senderThreadId === undefined || senderThreadId === threadId) return;
-    if ((yield* appOwnedSubagentParentThreadId(threadId)) === senderThreadId) return;
-    if (yield* projectionStore.hasRunInterruptRequest(threadId, run.id)) return;
-    if (yield* usageLimitResumes(threadId)) return;
-    const sender = yield* projectionStore.getThreadShell(senderThreadId);
-    if (sender === null || sender.deletedAt !== null || sender.archivedAt !== null) return;
-    yield* dispatchWithReceipt({
-      type: "message.dispatch",
-      ...runEndedNoticeIds({ threadId, runId: started.id }),
-      threadId: senderThreadId,
-      text: runFailureNoticeText({ thread, run, runs, turnItems }),
-      notification: {
-        source: { kind: "system", launchedThreadId: threadId },
-        outcome: "failed",
-        summary: "Started run failed",
-        threads: [{ threadId }],
-      },
-      attachments: [],
-      dispatchMode: { type: "queue_after_active" },
-      createdBy: "agent",
-      creationSource: "server",
-    });
+    const parentThreadId = yield* appOwnedSubagentParentThreadId(threadId);
+    for (const { threadId: senderThreadId, started } of runSenders(chain, messages)) {
+      if (senderThreadId === parentThreadId || senderThreadId === cancellation?.byThreadId)
+        continue;
+      const sender = yield* projectionStore.getThreadShell(senderThreadId);
+      if (sender === null || sender.deletedAt !== null || sender.archivedAt !== null) continue;
+      yield* dispatchWithReceipt({
+        type: "message.dispatch",
+        ...runEndedNoticeIds({
+          threadId,
+          runId: (chain.at(-1) ?? run).id,
+          joinedBy: started ? undefined : senderThreadId,
+        }),
+        threadId: senderThreadId,
+        text: runFailureNoticeText({
+          thread,
+          run,
+          runs,
+          turnItems,
+          joined: !started,
+          retryCancelled: cancellation?.how,
+        }),
+        notification: {
+          source: { kind: "system", launchedThreadId: threadId },
+          outcome: "failed",
+          summary: started ? "Started run failed" : "Joined run failed",
+          threads: [{ threadId }],
+        },
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to tell a sender its run failed", {
+            threadId,
+            runId,
+            senderThreadId,
+            cause,
+          }),
+        ),
+      );
+    }
   });
+  const reportFailedRun = (
+    ...args: Parameters<typeof notifyFailedRunSenders>
+  ): Effect.Effect<void> =>
+    notifyFailedRunSenders(...args).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to tell a run's senders that it failed", {
+          threadId: args[0],
+          runId: args[1],
+          cause,
+        }),
+      ),
+    );
   const activated = (yield* ServerActivation) ?? Effect.void;
   const planProviderAutoRetry = Effect.fn("Orchestrator.planProviderAutoRetry")(function* (
     threadId: ThreadId,
@@ -20801,6 +20858,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // The keyed semaphores are neither reentrant nor deadlock-aware.
       const terminal = delegatedTaskTerminalStatus(run.status) !== null;
       if (terminal) checkedSteers.delete(threadId);
+      if (run.status === "failed") {
+        // Before the checkpoint wait below, so clients see "failed" only for a moment.
+        yield* activated;
+        yield* threadDispatch.withLock(threadId, armProviderAutoRetry(threadId, run.id)).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to arm provider auto-retry", {
+              threadId,
+              runId: run.id,
+              cause,
+            }),
+          ),
+        );
+      }
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {
@@ -20825,17 +20895,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ));
           // The retry takes over what the run's load kept running.
           if (!retries) yield* endRestartLoad(threadId, run.id);
-        }
-        if (run.status === "failed") {
-          yield* threadDispatch.withLock(threadId, armProviderAutoRetry(threadId, run.id)).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to arm provider auto-retry", {
-                threadId,
-                runId: run.id,
-                cause,
-              }),
-            ),
-          );
         }
         yield* threadDispatch
           .withLock(
@@ -20902,17 +20961,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             Effect.logWarning("Failed to tell a sender its steer was dropped", { threadId, cause }),
           ),
         );
-        if (run.status === "failed" && !retries) {
-          yield* notifyFailedRunSender(threadId, run).pipe(
-            Effect.catchCause((cause) =>
-              Effect.logWarning("Failed to tell a sender its run failed", {
-                threadId,
-                runId: run.id,
-                cause,
-              }),
-            ),
-          );
-        }
+        if (run.status === "failed" && !retries) yield* reportFailedRun(threadId, run.id);
       }
       yield* parentUpdates.run(threadId, updateDelegatedParentTask(threadId, run.id));
     },

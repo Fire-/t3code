@@ -271,6 +271,7 @@ export const makeScriptedProviderAdapter = (options: {
   readonly cwd: string;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly turns: Array<ScriptedStartedTurn>;
+  readonly acceptsSteers?: boolean;
   readonly onInterrupt?: (
     input: ProviderAdapter.ProviderAdapterInterruptInput,
   ) => Effect.Effect<void>;
@@ -332,7 +333,10 @@ export const makeScriptedProviderAdapter = (options: {
               },
             });
           }),
-        steerTurn: () => Effect.die("steerTurn is not exercised by this scripted adapter"),
+        steerTurn: () =>
+          options.acceptsSteers === true
+            ? Effect.void
+            : Effect.die("steerTurn is not exercised by this scripted adapter"),
         interruptTurn: (interrupt) => options.onInterrupt?.(interrupt) ?? Effect.void,
         respondToRuntimeRequest: () =>
           Effect.die("respondToRuntimeRequest is not exercised by this scripted adapter"),

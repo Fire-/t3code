@@ -94,10 +94,13 @@ export function providerAutoRetryTime(retryAt: string): string {
   });
 }
 
+export const PROVIDER_AUTO_RETRY_NOTICE_TITLE = "Retrying after provider error";
+
 export function providerAutoRetryNotice(autoRetry: OrchestrationV2AutoRetry): string {
   const description =
     providerAutoRetryFailureMessage(autoRetry.failureMessage) || "Provider turn failed.";
-  return `Provider error: ${description}. Retrying automatically at ${providerAutoRetryTime(autoRetry.retryAt)} (attempt ${autoRetry.attempt} of ${PROVIDER_AUTO_RETRY_MAX_ATTEMPTS}).`;
+  const sentence = /[.!?…]$/u.test(description) ? description : `${description}.`;
+  return `Provider error: ${sentence} Retrying automatically at ${providerAutoRetryTime(autoRetry.retryAt)} (attempt ${autoRetry.attempt} of ${PROVIDER_AUTO_RETRY_MAX_ATTEMPTS}).`;
 }
 
 export function providerAutoRetryContinuationCommand(input: {

@@ -105,6 +105,10 @@ describe("provider auto retry copy and command", () => {
       providerAutoRetryNotice(autoRetry),
       `Provider error: Provider overloaded right now. Retrying automatically at ${retryTime} (attempt 1 of 3).`,
     );
+    assert.equal(
+      providerAutoRetryNotice({ ...autoRetry, failureMessage: `${message}.` }),
+      providerAutoRetryNotice(autoRetry),
+    );
   });
 
   it("builds a deterministic continuation command and stops after the last attempt", () => {

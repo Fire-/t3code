@@ -559,6 +559,8 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const publishConfirmDeadlines = new Map<ThreadId, number>();
   // Threads whose confirmation holds a completion, so a thread that settles during the hold still alerts.
   const heldCompletions = new Set<ThreadId>();
+  // The failed run whose automatic retry was last seen pending, until the thread runs again.
+  const retryPendingRuns = new Map<ThreadId, AgentAwarenessThread["latestRunId"]>();
   let schedulePublishConfirm: (threadId: ThreadId) => Effect.Effect<void> = () => Effect.void;
   // Bumped when the link is forgotten, so nothing armed or in flight under it reaches the next.
   let linkGeneration = 0;
@@ -744,12 +746,22 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     const project = Option.isSome(thread)
       ? yield* projects.getById(thread.value.projectId)
       : Option.none<Project>();
-    const snapshot = resolveAgentAwarenessRelayPublishSnapshot({
+    const resolved = resolveAgentAwarenessRelayPublishSnapshot({
       environmentId,
       thread,
       project,
       pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
     });
+    if (threadShell?.autoRetry != null) {
+      retryPendingRuns.set(threadId, threadShell.latestRunId);
+    } else if (retryPendingRuns.get(threadId) !== threadShell?.latestRunId) {
+      retryPendingRuns.delete(threadId);
+    }
+    // A retry that ends without a new run was cancelled, and whoever did that needs no push.
+    const snapshot =
+      resolved.state?.phase === "failed" && retryPendingRuns.has(threadId)
+        ? { ...resolved, state: null }
+        : resolved;
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
       snapshot.waitRequestId,
@@ -784,14 +796,13 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     }
 
     // Confirm tombstones over live state to avoid removing active cards.
-    // Confirm completion: a run can end moments before its continuation starts, and the relay
-    // alerts on every move into completed.
-    const isTerminalOrRemoved =
+    // Confirm completion and failure: a run can end moments before its continuation starts or its
+    // automatic retry is scheduled, and the relay alerts on every move into either.
+    const requiresConfirmation =
       snapshot.state === null ||
       snapshot.state.phase === "completed" ||
       snapshot.state.phase === "failed";
-    const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
-    if (isTerminalOrRemoved && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
+    if (requiresConfirmation && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
     if (requiresConfirmation) {
       if (snapshot.state?.phase === "completed") heldCompletions.add(threadId);
       const nowMs = (yield* DateTime.now).epochMilliseconds;

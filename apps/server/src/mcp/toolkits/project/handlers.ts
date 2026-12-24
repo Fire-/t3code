@@ -24,6 +24,7 @@ import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import {
+  autoRetryWasCancelled,
   runEndedNoticeIds,
   runFailureNoticeText,
 } from "../../../orchestration-v2/runFailureNotice.ts";
@@ -301,10 +302,17 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     const failed =
       endedRun?.status === "failed"
         ? yield* threads.getThreadRecords(launched.threadId, ["runs", "turnItems"], {
-            turnItemTypes: ["error"],
+            turnItemTypes: ["error", "system_notice"],
             turnItemRunIds: [endedRun.id],
           })
         : undefined;
+    if (
+      failed !== undefined &&
+      endedRun !== undefined &&
+      failed.thread.deletedAt === null &&
+      autoRetryWasCancelled({ ...failed, run: endedRun })
+    )
+      return;
     const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({
       type: "message.dispatch",

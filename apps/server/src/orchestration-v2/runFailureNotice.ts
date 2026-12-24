@@ -2,13 +2,18 @@ import {
   CommandId,
   type EnvironmentId,
   MessageId,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2TurnItem,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
-import { providerAutoRetryFailureMessage } from "./providerAutoRetry.ts";
+import {
+  PROVIDER_AUTO_RETRY_NOTICE_TITLE,
+  providerAutoRetryFailureMessage,
+} from "./providerAutoRetry.ts";
 
 const continuedRunId = (run: OrchestrationV2Run): RunId | undefined =>
   run.autoRetryContinuationOfRunId ??
@@ -40,25 +45,93 @@ export const isContinuedAutomatically = (runId: RunId, runs: ReadonlyArray<Orche
 /**
  * Ids of the notice that a run another thread started has ended. The failure notice and
  * `notifyOnCompletion` share them, so a run that qualifies for both wakes its starter once.
+ * A thread whose message only joined the run gets ids of its own.
  */
 export function runEndedNoticeIds(input: {
   readonly environmentId?: EnvironmentId | undefined;
   readonly threadId: ThreadId;
   readonly runId: RunId;
+  readonly joinedBy?: ThreadId | undefined;
 }) {
-  const key = `${input.environmentId ?? "here"}:${input.threadId}:${input.runId}`;
+  const joined = input.joinedBy === undefined ? "" : `:${input.joinedBy}`;
+  const key = `${input.environmentId ?? "here"}:${input.threadId}:${input.runId}${joined}`;
   return {
     commandId: CommandId.make(`server:launch-notice:${key}`),
     messageId: MessageId.make(`message:launch-notice:${key}`),
   };
 }
 
-/** What the thread that started `run`, or the run it continues, reads when it fails for good. */
+/** The threads whose messages started or joined any run of `chain`, each once. */
+export function runSenders(
+  chain: ReadonlyArray<OrchestrationV2Run>,
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+): ReadonlyArray<{ readonly threadId: ThreadId; readonly started: boolean }> {
+  const startedBy = chain.at(-1)?.userMessageId;
+  const senders = new Map<ThreadId, boolean>();
+  for (const message of messages) {
+    // A wake names the thread it reports on, which asked nothing of this run.
+    if (message.notification !== undefined || message.delegatedCompletion !== undefined) continue;
+    const { senderThreadId } = message;
+    if (senderThreadId === undefined || senderThreadId === message.threadId) continue;
+    senders.set(senderThreadId, senders.get(senderThreadId) === true || message.id === startedBy);
+  }
+  return [...senders].map(([threadId, started]) => ({ threadId, started }));
+}
+
+/** What ended a pending automatic retry without running it, or undefined if `command` cannot. */
+export function autoRetryCancellation(
+  command: OrchestrationV2ServerCommand,
+): { readonly how: string; readonly byThreadId?: ThreadId } | undefined {
+  switch (command.type) {
+    case "thread.metadata.update":
+      return command.cancelAutoRetryOfRunId === undefined ? undefined : { how: "by the user" };
+    case "thread.stop":
+    case "run.interrupt":
+      return command.stoppedBy === undefined
+        ? { how: "by the user" }
+        : {
+            how: `by the agent in thread ${command.stoppedBy.threadId}`,
+            byThreadId: command.stoppedBy.threadId,
+          };
+    case "thread.archive":
+      return { how: "when the thread was archived" };
+    case "thread.settle":
+      return { how: "when the thread was settled" };
+    case "thread.snooze":
+    case "thread.group.set":
+      return { how: "when the thread was snoozed" };
+    case "thread.model-selection.set":
+    case "provider.switch":
+      return { how: "when the thread's model was changed" };
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Whether `run` failed for good because its scheduled retry was cancelled. The orchestrator sends
+ * that notice, since only the command says who cancelled. A newer run replaced the retry instead.
+ */
+export const autoRetryWasCancelled = (input: {
+  readonly run: OrchestrationV2Run;
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+}) =>
+  input.turnItems.some(
+    (item) =>
+      item.type === "system_notice" &&
+      item.runId === input.run.id &&
+      item.title === PROVIDER_AUTO_RETRY_NOTICE_TITLE,
+  ) && !input.runs.some((run) => run.ordinal > input.run.ordinal);
+
+/** What a thread that sent `run`, or a run it continues, reads when it fails for good. */
 export function runFailureNoticeText(input: {
   readonly thread: { readonly id: ThreadId; readonly title: string };
   readonly run: OrchestrationV2Run;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly turnItems: ReadonlyArray<OrchestrationV2TurnItem>;
+  readonly joined?: boolean;
+  readonly retryCancelled?: string | undefined;
 }): string {
   const { thread, run, runs, turnItems } = input;
   const chain = automaticContinuationChain(run, runs);
@@ -72,5 +145,10 @@ export function runFailureNoticeText(input: {
   const summary =
     providerAutoRetryFailureMessage(failure?.message ?? "").replace(/\.$/u, "") ||
     "the provider gave no details";
-  return `The run you started in thread ${thread.id} (${JSON.stringify(thread.title)}) failed. Run: ${started.id}. Error (${failure?.class ?? "unknown"}): ${summary}. Attempts made: ${attempts}. Read it with t3_thread_read threadId ${thread.id}.`;
+  const relation = input.joined === true ? "your message joined" : "you started";
+  const cancelled =
+    input.retryCancelled === undefined
+      ? ""
+      : ` Its automatic retry was cancelled ${input.retryCancelled}.`;
+  return `The run ${relation} in thread ${thread.id} (${JSON.stringify(thread.title)}) failed. Run: ${started.id}. Error (${failure?.class ?? "unknown"}): ${summary}. Attempts made: ${attempts}.${cancelled} Read it with t3_thread_read threadId ${thread.id}.`;
 }

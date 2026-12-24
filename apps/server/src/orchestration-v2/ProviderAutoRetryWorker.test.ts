@@ -56,6 +56,7 @@ const makeHarness = Effect.fnUntraced(function* (name: string) {
     cwd,
     capabilities: ClaudeProviderCapabilities,
     turns,
+    acceptsSteers: true,
   });
   const base = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: `t3-provider-auto-retry-${name}-`,
@@ -814,7 +815,7 @@ it.effect("tells the sending thread only after the automatic retries run out", (
   }),
 );
 
-it.effect.each(["completed", "interrupted", "retry-cancelled"] as const)(
+it.effect.each(["completed", "interrupted"] as const)(
   "sends the sending thread no failure notice when its run is %s",
   (ending) =>
     Effect.gen(function* () {
@@ -848,30 +849,143 @@ it.effect.each(["completed", "interrupted", "retry-cancelled"] as const)(
             target,
           );
         } else {
-          const runId = yield* failCurrentTurn(
+          yield* failCurrentTurn(
             orchestrator,
             worker,
             eventSink,
             harness.quiescence,
             harness.turns,
             target,
-            ending === "interrupted" ? null : retryableFailure,
-            ending === "interrupted" ? "interrupted" : "failed",
+            null,
+            "interrupted",
           );
-          if (ending === "retry-cancelled") {
-            yield* orchestrator.dispatch({
-              type: "thread.metadata.update",
-              commandId: CommandId.make("notice-cancel-retry"),
-              threadId: target,
-              cancelAutoRetryOfRunId: runId,
-            });
-            yield* settle(worker, eventSink, harness.quiescence);
-            assert.isNull((yield* orchestrator.getThreadProjection(target)).thread.autoRetry);
-          }
         }
         assert.deepEqual(yield* failureNotices(orchestrator, sender), []);
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+it.effect.each(["cancel", "stop"] as const)(
+  "tells the sending thread when the user drops its pending retry with %s",
+  (action) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(startMs);
+      const harness = yield* makeHarness(`notice-dropped-${action}`);
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const sender = ThreadId.make(`thread:notice-dropped-${action}-sender`);
+        const target = ThreadId.make(`thread:notice-dropped-${action}-target`);
+        yield* createThread(orchestrator, sender, harness.cwd, "create");
+        yield* createThread(orchestrator, target, harness.cwd, "create");
+        yield* startTurn(
+          orchestrator,
+          eventSink,
+          worker,
+          harness.quiescence,
+          target,
+          "Build the feature",
+          "sent",
+          sender,
+        );
+        const runId = yield* failCurrentTurn(
+          orchestrator,
+          worker,
+          eventSink,
+          harness.quiescence,
+          harness.turns,
+          target,
+          retryableFailure,
+        );
+        assert.deepEqual(yield* failureNotices(orchestrator, sender), []);
+        yield* orchestrator.dispatch(
+          action === "cancel"
+            ? {
+                type: "thread.metadata.update",
+                commandId: CommandId.make("notice-cancel-retry"),
+                threadId: target,
+                cancelAutoRetryOfRunId: runId,
+              }
+            : {
+                type: "thread.stop",
+                commandId: CommandId.make("notice-stop-retry"),
+                threadId: target,
+              },
+        );
+        yield* settle(worker, eventSink, harness.quiescence);
+        assert.isNull((yield* orchestrator.getThreadProjection(target)).thread.autoRetry);
+        const notices = yield* failureNotices(orchestrator, sender);
+        assert.equal(notices.length, 1);
+        assert.include(notices[0]!.text, runId);
+        assert.include(notices[0]!.text, "Its automatic retry was cancelled by the user.");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
+
+it.effect("tells each thread whose message started or joined a failed run once", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(startMs);
+    const harness = yield* makeHarness("notice-joined");
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const starter = ThreadId.make("thread:notice-joined-starter");
+      const joiner = ThreadId.make("thread:notice-joined-joiner");
+      const target = ThreadId.make("thread:notice-joined-target");
+      for (const threadId of [starter, joiner, target])
+        yield* createThread(orchestrator, threadId, harness.cwd, "create");
+      yield* startTurn(
+        orchestrator,
+        eventSink,
+        worker,
+        harness.quiescence,
+        target,
+        "Build the feature",
+        "sent",
+        starter,
+      );
+      const { run } = yield* currentTurn(orchestrator, harness.turns, target);
+      for (const [suffix, senderThreadId] of [
+        ["joined-1", joiner],
+        ["joined-2", joiner],
+        ["joined-3", starter],
+      ] as const) {
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`message:${suffix}`),
+          threadId: target,
+          messageId: MessageId.make(`message:${suffix}`),
+          text: "Also cover the edge case",
+          attachments: [],
+          dispatchMode: { type: "steer_active", targetRunId: run.id },
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId,
+        });
+        yield* settle(worker, eventSink, harness.quiescence);
+      }
+      yield* failCurrentTurn(
+        orchestrator,
+        worker,
+        eventSink,
+        harness.quiescence,
+        harness.turns,
+        target,
+        { ...retryableFailure, message: "429 Rate limit exceeded", retryable: false },
+      );
+      for (const [sender, relation] of [
+        [starter, "The run you started"],
+        [joiner, "The run your message joined"],
+      ] as const) {
+        const notices = yield* failureNotices(orchestrator, sender);
+        assert.equal(notices.length, 1);
+        assert.include(notices[0]!.text, relation);
+        assert.include(notices[0]!.text, run.id);
+      }
+    }).pipe(Effect.provide(harness.layer));
+  }),
 );
 
 it.effect.each(["cancelled", "done"] as const)(
