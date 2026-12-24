@@ -361,6 +361,14 @@ function backgroundCommands() {
     });
 }
 
+// A recording reaches the server only when it ends, so the daemon reads the server's lease.
+function dictation() {
+  const lease = NodePath.join(RUNTIME, "userdata/speech/dictation-lease.json");
+  const r = exec("bash", [NodePath.join(import.meta.dirname, "t3-busy-dictation.sh"), lease]);
+  if (r.code !== 0) return [`(dictation probe failed: ${r.err.slice(0, 160)})`];
+  return r.out ? [r.out] : [];
+}
+
 // The threads that keep the daemon from restarting T3, by the daemon's own `busy` rules.
 // A thread waiting on a question stays busy until someone answers it, however long that takes.
 function busyThreads() {
@@ -387,7 +395,7 @@ GROUP BY b.thread_id;`;
       : "";
     return `"${shown}" (${t.id}): ${t.reasons}${question}`;
   });
-  return [...threads, ...backgroundCommands()];
+  return [...threads, ...backgroundCommands(), ...dictation()];
 }
 
 // Runs from apps/server, where these imports resolve, with the database path as its argument.

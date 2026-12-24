@@ -411,6 +411,8 @@ if [[ -n "$pid" ]] && lsof -p "$pid" -Fn 2>/dev/null | grep -q '/statev2\\.sqlit
 elif [[ -f "$RUNTIME/userdata/state.sqlite" ]]; then
   echo "busy sessions (v1): $(sqlite3 "$RUNTIME/userdata/state.sqlite" "SELECT COUNT(*) FROM projection_thread_sessions WHERE status IN ('starting','running');" 2>/dev/null || echo '?')"
 fi
+dictation=$(bash "{{config_root}}/scripts/t3-busy-dictation.sh" "$RUNTIME/userdata/speech/dictation-lease.json" 2>&1 || true)
+echo "${dictation:-dictation: none}"
 """
 
 [tasks.daemon-log]

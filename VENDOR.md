@@ -167,9 +167,12 @@ target, never `sed -i` the link.
   `scripts/t3-busy-v2.sql`, reads `statev2.sqlite` read-only and counts
   threads with an active or queued run, a pending approval or question, a
   provider background task, a running provider subagent or tool call, or
-  a running effect. It fails closed: a probe error counts as busy. A v1
-  server (before the cutover, or after a forced swap-back) gets the old
-  v1 probe instead.
+  a running effect. A live dictation counts too: the server keeps
+  `userdata/speech/dictation-lease.json` while a client records, and
+  `scripts/t3-busy-dictation.sh` honors it for at most 10 minutes per
+  recording. Probes fail closed: an error counts as busy. A v1 server
+  (before the cutover, or after a forced swap-back) gets the old v1 probe
+  instead.
 - falls back `current → bak → stable` if a build fails its health check
   (up to `T3_HEALTH_TIMEOUT`, default 300s, while the process stays
   alive), skipping pre-v2 builds once `statev2.sqlite` exists

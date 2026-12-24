@@ -45,6 +45,8 @@ BACKGROUND_WORK_URL="http://127.0.0.1:$PORT/api/daemon/background-work"
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 BUSY_SQL_V2="$(dirname "$SELF")/t3-busy-v2.sql"
 BUSY_BG="$(dirname "$SELF")/t3-busy-bg.sh"
+BUSY_DICTATION="$(dirname "$SELF")/t3-busy-dictation.sh"
+DICTATION_LEASE="$RUNTIME_DIR/userdata/speech/dictation-lease.json"
 
 # Tuning
 CRASH_BACKOFF=3
@@ -162,6 +164,15 @@ server_db() {
 
 is_idle() {
 	local busy
+	# A deploy restart once cut off a long dictation. Fail closed here too.
+	if ! busy=$("$BUSY_DICTATION" "$DICTATION_LEASE" 2>&1); then
+		busy_reason="dictation probe failed: ${busy:0:160}"
+		return 1
+	fi
+	if [[ -n "$busy" ]]; then
+		busy_reason="$busy"
+		return 1
+	fi
 	if [[ "$(server_db)" == "$DB_V2" ]]; then
 		# Fail closed: a broken probe must not restart over live work.
 		if ! busy=$(sqlite3 -readonly -cmd '.timeout 2000' "$DB_V2" <"$BUSY_SQL_V2" 2>&1); then
