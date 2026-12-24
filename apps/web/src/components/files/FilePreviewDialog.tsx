@@ -3,9 +3,11 @@ import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { fileBasename } from "@t3tools/shared/path";
+import { useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { T } from "gt-react";
-import { PanelRightIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { ArrowLeftIcon, PanelRightIcon } from "lucide-react";
 import { type KeyboardEvent as ReactKeyboardEvent, Suspense, useState } from "react";
 
 import type { DraftId } from "../../composerDraftStore";
@@ -34,11 +36,18 @@ import {
 
 const FilePreviewPanel = lazyPanel(() => import("./FilePreviewPanel"));
 
-const filePreviewDialogAtom = makeThreadOverlayAtom<{
+interface DialogFile {
   readonly relativePath: string;
   readonly line: number | undefined;
-  readonly revealRequestId: number;
-}>("file-preview-dialog");
+}
+
+const filePreviewDialogAtom = makeThreadOverlayAtom<
+  DialogFile & {
+    readonly revealRequestId: number;
+    /** The files that led to this one from inside the dialog, oldest first. */
+    readonly previousFiles: ReadonlyArray<DialogFile>;
+  }
+>("file-preview-dialog");
 let lastRevealRequestId = 0;
 
 interface Opener {
@@ -89,10 +98,10 @@ function passFindToCode(
 }
 
 /** Opens a file link where the user chose: in a dialog over the chat, or in the side panel. */
-export function openFileLinkFromChat(
+function openFileLink(
   threadRef: ScopedThreadRef,
-  relativePath: string,
-  line: number | undefined,
+  { relativePath, line }: DialogFile,
+  previousFiles: ReadonlyArray<DialogFile>,
 ): void {
   const panels = useRightPanelStore.getState();
   if (
@@ -109,8 +118,55 @@ export function openFileLinkFromChat(
   panels.markUserAction(hostRef);
   appAtomRegistry.set(filePreviewDialogAtom, {
     threadKey: scopedThreadKey(hostRef),
-    value: { relativePath, line, revealRequestId: ++lastRevealRequestId },
+    value: { relativePath, line, revealRequestId: ++lastRevealRequestId, previousFiles },
   });
+}
+
+export function openFileLinkFromChat(
+  threadRef: ScopedThreadRef,
+  relativePath: string,
+  line: number | undefined,
+): void {
+  openFileLink(threadRef, { relativePath, line }, []);
+}
+
+function readDialogFile(threadRef: ScopedThreadRef) {
+  const entry = appAtomRegistry.get(filePreviewDialogAtom);
+  return entry?.threadKey === scopedThreadKey(threadRef) ? entry.value : null;
+}
+
+/** Opens a link in the file the dialog shows, and keeps that file to go back to. */
+function openFileLinkFromDialog(
+  threadRef: ScopedThreadRef,
+  relativePath: string,
+  line: number | undefined,
+): void {
+  const shown = readDialogFile(threadRef);
+  const previousFiles =
+    shown === null
+      ? []
+      : shown.relativePath === relativePath && shown.line === line
+        ? shown.previousFiles
+        : [...shown.previousFiles, { relativePath: shown.relativePath, line: shown.line }];
+  openFileLink(threadRef, { relativePath, line }, previousFiles);
+}
+
+/** Returns the dialog to the file its current one was opened from, or false without one. */
+function showPreviousDialogFile(threadRef: ScopedThreadRef): boolean {
+  const previousFiles = readDialogFile(threadRef)?.previousFiles ?? [];
+  const previous = previousFiles.at(-1);
+  if (previous === undefined) return false;
+  // A link clicked in the file being left may still be looking up its own.
+  useRightPanelStore.getState().markUserAction(threadRef);
+  appAtomRegistry.set(filePreviewDialogAtom, {
+    threadKey: scopedThreadKey(threadRef),
+    value: {
+      ...previous,
+      revealRequestId: ++lastRevealRequestId,
+      previousFiles: previousFiles.slice(0, -1),
+    },
+  });
+  return true;
 }
 
 function settleDialogFileReveal(
@@ -168,7 +224,17 @@ export function FilePreviewDialogHost(props: {
   const threadKey = scopedThreadKey(threadRef);
   const file = useThreadOverlay(filePreviewDialogAtom, threadKey);
   const open = file !== null && workspaceRoot !== undefined && projectName !== null;
-  const doc = useOwnerWindow().document;
+  const gt = useGT();
+  const ownerWindow = useOwnerWindow();
+  const doc = ownerWindow.document;
+  const previousFile = file?.previousFiles.at(-1);
+  // Browser back leaves the thread, which closes the dialog. Android's back gesture is the same event.
+  useBlocker({
+    shouldBlockFn: ({ action }) => action === "BACK" && showPreviousDialogFile(threadRef),
+    // A pop-out has no history of its own: back there is the main window's.
+    disabled: !open || previousFile === undefined || ownerWindow !== window,
+    enableBeforeUnload: false,
+  });
   const [opener, setOpener] = useState(() => readOpener(doc));
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -218,7 +284,19 @@ export function FilePreviewDialogHost(props: {
             <DialogTitle className="sr-only" dir="ltr">
               {file.relativePath}
             </DialogTitle>
-            <div className="flex shrink-0 justify-end py-2 pe-10">
+            <div className="flex shrink-0 justify-between py-2 ps-2 pe-10">
+              <div>
+                {previousFile ? (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={gt`Back to ${{ fileName: fileBasename(previousFile.relativePath) }}`}
+                    onClick={() => showPreviousDialogFile(threadRef)}
+                  >
+                    <ArrowLeftIcon />
+                  </Button>
+                ) : null}
+              </div>
               <Button
                 variant="ghost"
                 size="xs"
@@ -228,7 +306,7 @@ export function FilePreviewDialogHost(props: {
                 <T>Open in panel</T>
               </Button>
             </div>
-            <FileLinkOpenerContext value={openFileLinkFromChat}>
+            <FileLinkOpenerContext value={openFileLinkFromDialog}>
               <Suspense fallback={null}>
                 <FilePreviewPanel
                   dialog
@@ -247,7 +325,7 @@ export function FilePreviewDialogHost(props: {
                   onSettleReveal={(relativePath, revealRequestId) =>
                     settleDialogFileReveal(threadKey, relativePath, revealRequestId)
                   }
-                  onOpenFile={(path) => openFileLinkFromChat(threadRef, path, undefined)}
+                  onOpenFile={(path) => openFileLinkFromDialog(threadRef, path, undefined)}
                   onNavigateFolder={(path) => openPanelFile(path || ".")}
                   folderTrail={undefined}
                   onPendingChange={props.onPendingChange}

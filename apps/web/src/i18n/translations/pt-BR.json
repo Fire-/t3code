@@ -6291,6 +6291,7 @@
   "6e121d73fc197357": "Redimensionar o explorador de arquivos",
   "d4f11bddd5433567": "Senha do arquivo",
   "51cbb1c3dc221ce0": "Desbloquear",
+  "34a23ce68485f336": ["Voltar para ", ["fileName"]],
   "8251def45cd3f5ad": "Abrir no painel",
   "d3712f31ab236465": "Este arquivo não está disponível.",
   "7cf00bd57f039338": "Arquivo",
