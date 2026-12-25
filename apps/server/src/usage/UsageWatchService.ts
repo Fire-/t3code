@@ -1,12 +1,18 @@
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
-import type { ThreadUsageWatch, UsageWatchSettings } from "@t3tools/contracts/threadUsageWatch";
+import type {
+  ThreadUsageWatch,
+  UsageWatchScope,
+  UsageWatchSettings,
+} from "@t3tools/contracts/threadUsageWatch";
 import {
   collectAgentUsageLimits,
   collectModelHeadroom,
   type AgentLimitAccount,
   type ModelHeadroom,
+  type WatchedLimitSources,
+  watchedLimitSources,
 } from "@t3tools/shared/agentUsageLimits";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -15,11 +21,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { visibleModels } from "../mcp/OrchestratorMcpService.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import { evaluateUsageWatch, usageNoticeLines } from "../orchestration-v2/usageWatch.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { visibleModels } from "../provider/visibleModels.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
 
@@ -45,6 +51,10 @@ export class UsageWatchService extends Context.Service<
     /** The limits T3 Code last read, from memory. Never asks a provider or hub. */
     readonly accounts: (thread: WatchedThread) => Effect.Effect<ReadonlyArray<AgentLimitAccount>>;
     readonly headroom: (thread: WatchedThread) => Effect.Effect<ReadonlyArray<ModelHeadroom>>;
+    readonly sources: (
+      thread: WatchedThread,
+      scope: UsageWatchScope,
+    ) => Effect.Effect<WatchedLimitSources>;
     readonly read: (
       threadId: ThreadId,
     ) => Effect.Effect<
@@ -129,6 +139,9 @@ const make = Effect.gen(function* () {
   return UsageWatchService.of({
     accounts,
     headroom,
+    sources: Effect.fn("UsageWatchService.sources")(function* (thread, scope) {
+      return watchedLimitSources({ ...(yield* readings), ...thread.modelSelection, scope });
+    }),
     read: Effect.fn("UsageWatchService.read")(function* (threadId) {
       const thread = yield* loadThread(threadId);
       return {

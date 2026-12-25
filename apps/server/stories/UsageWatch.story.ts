@@ -192,6 +192,7 @@ describe("Spec: usage limit notices", () => {
       codexAt(85),
       Story.reconcile("startup"),
       codexAt(86, { checkedAt: at(1) }),
+      Story.watchedUsage(["codex"]),
       Story.projection(watcher, (p) => assert.lengthOf(pendingOf(p), 1)),
       codexAt(96, { checkedAt: at(2) }),
       Story.projection(watcher, (p) => {
@@ -210,6 +211,7 @@ describe("Spec: usage limit notices", () => {
       Story.runningTurn(watcher, "work"),
       Story.watchUsage(watcher, defaults),
       Story.emit(Provider.turnCompleted(watcher)),
+      Story.watchedUsage(["codex"]),
       readings(41, 86),
       Story.projection(watcher, (p) => assert.lengthOf(pendingOf(p), 0)),
       Story.when(
@@ -219,9 +221,11 @@ describe("Spec: usage limit notices", () => {
         }),
       ),
       Story.projection(watcher, (p) => assert.match(pendingOf(p).join(), /^Usage: Claude/)),
+      Story.watchedUsage(["claudeAgent"]),
       Story.when(Thread.archive(watcher)),
       Story.call(Provider.unloadThread, { threadId: watcher }),
       Story.succeed(Provider.unloadThread),
+      Story.watchedUsage([]),
       Story.when(Thread.unarchive(watcher)),
       readings(99, 99),
       Story.projection(watcher, (p) => assert.isNull(p.thread.usageWatch)),

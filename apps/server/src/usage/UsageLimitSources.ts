@@ -38,6 +38,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import * as UsageWatchDemand from "./UsageWatchDemand.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
 const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
@@ -182,6 +183,7 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const watchedDue = yield* UsageWatchDemand.makeDue;
   const readManagementKey = Effect.fn("UsageLimitSources.readManagementKey")(function* (
     config: UsageLimitSourceConfig,
   ) {
@@ -278,8 +280,9 @@ export const make = Effect.gen(function* () {
 
   // Serialize refreshes so slow old-settings reads cannot resurrect removed sources after newer refreshes.
   const refreshLock = yield* Semaphore.make(1);
+  const triedAt = new Map<string, number>();
   const refreshSources = Effect.fn("UsageLimitSources.refresh")(
-    function* (automatic: boolean) {
+    function* (automatic: boolean, watched?: ReadonlySet<string>) {
       const settings = yield* settingsService.getSettings.pipe(
         Effect.orElseSucceed((): ServerSettings | null => null),
       );
@@ -291,13 +294,23 @@ export const make = Effect.gen(function* () {
       const snapshots = yield* Effect.forEach(
         entries,
         ([id, config]) => {
-          const last =
-            automatic && config.kind === "cliproxy"
-              ? previous.find((source) => source.id === id)
-              : undefined;
-          return last && now - Date.parse(last.checkedAt) < HUB_AUTOMATIC_READ_INTERVAL_MS
-            ? Effect.succeed(last)
-            : readSource(id as UsageLimitSourceId, config);
+          const last = automatic ? previous.find((source) => source.id === id) : undefined;
+          if (
+            last &&
+            ((watched && !watched.has(id)) ||
+              (config.kind === "cliproxy" &&
+                now - Math.max(Date.parse(last.checkedAt), triedAt.get(id) ?? 0) <
+                  HUB_AUTOMATIC_READ_INTERVAL_MS))
+          ) {
+            return Effect.succeed(last);
+          }
+          triedAt.set(id, now);
+          return readSource(id as UsageLimitSourceId, config).pipe(
+            // With no client open, a locked keychain or a hub that is away is no new reading.
+            Effect.map((next) =>
+              watched && last && last.error === undefined && "error" in next ? last : next,
+            ),
+          );
         },
         { concurrency: "unbounded" },
       );
@@ -307,7 +320,13 @@ export const make = Effect.gen(function* () {
     Effect.ignoreCause({ log: true }),
   );
   const refresh = refreshSources(false);
-  const automaticRefresh = refreshSources(true);
+  const automaticRefresh = Effect.gen(function* () {
+    if (yield* backgroundPolicy.shouldRunScopeWork({ type: "provider-status" })) {
+      return yield* refreshSources(true);
+    }
+    const { sourceIds } = yield* watchedDue;
+    if (sourceIds.size > 0) yield* refreshSources(true, sourceIds);
+  });
 
   // Shares the refresh lock so a stale in-flight read cannot overwrite a redemption.
   const consumeResetCredit = Effect.fn("UsageLimitSources.consumeResetCredit")(function* (
@@ -391,12 +410,7 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.flatMap((elapsed) => (elapsed ? interval : Effect.succeed(Duration.zero))),
-      Effect.flatMap((current) =>
-        Duration.isPositive(current)
-          ? backgroundPolicy.shouldRunScopeWork({ type: "provider-status" })
-          : Effect.succeed(false),
-      ),
-      Effect.flatMap((shouldRun) => (shouldRun ? automaticRefresh : Effect.void)),
+      Effect.flatMap((current) => (Duration.isPositive(current) ? automaticRefresh : Effect.void)),
       Effect.ignoreCause({ log: true }),
     ),
   ).pipe(Effect.forkScoped);

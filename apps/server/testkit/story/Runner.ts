@@ -35,6 +35,7 @@ import * as UsageWatchReactor from "../../src/orchestration-v2/UsageWatchReactor
 import * as ProviderRegistry from "../../src/provider/ProviderRegistry.ts";
 import * as ServerSettings from "../../src/serverSettings.ts";
 import * as UsageLimitSources from "../../src/usage/UsageLimitSources.ts";
+import * as UsageWatchDemand from "../../src/usage/UsageWatchDemand.ts";
 import * as UsageWatchService from "../../src/usage/UsageWatchService.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
 import * as Calls from "./Calls.ts";
@@ -232,7 +233,7 @@ const run = Effect.fn("Story.run")(function* (
   let usageReadings: ReadonlyArray<ServerProvider> = [];
   const usageChanges = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
   const layerUsageWatch = UsageWatchReactor.layer.pipe(
-    Layer.provideMerge(UsageWatchService.layer),
+    Layer.provideMerge(Layer.merge(UsageWatchService.layer, UsageWatchDemand.layer)),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeedContext(runtime),
@@ -256,6 +257,7 @@ const run = Effect.fn("Story.run")(function* (
   let usage:
     | {
         readonly service: UsageWatchService.UsageWatchService["Service"];
+        readonly demand: UsageWatchDemand.UsageWatchDemand["Service"];
         readonly scope: Scope.Closeable;
       }
     | undefined;
@@ -267,7 +269,11 @@ const run = Effect.fn("Story.run")(function* (
     yield* Context.get(context, UsageWatchReactor.UsageWatchReactor)
       .start()
       .pipe(Scope.provide(scope));
-    usage = { service: Context.get(context, UsageWatchService.UsageWatchService), scope };
+    usage = {
+      service: Context.get(context, UsageWatchService.UsageWatchService),
+      demand: Context.get(context, UsageWatchDemand.UsageWatchDemand),
+      scope,
+    };
     yield* settle;
   });
   if (usageWatch === true) yield* startUsageWatch().pipe(Effect.orDie);
@@ -495,6 +501,14 @@ const run = Effect.fn("Story.run")(function* (
         usageReadings = step.providers;
         yield* PubSub.publish(usageChanges, step.providers);
         return yield* settle;
+      }
+      case "WatchedUsage": {
+        const watched = [
+          ...((yield* usage?.demand.current ?? Effect.undefined)?.instanceIds ?? []),
+        ];
+        return watched.toSorted().join() === step.instances.join()
+          ? undefined
+          : yield* new StepFailed({ message: `watches keep ${watched.join() || "nothing"} read` });
       }
       case "WatchUsage": {
         if (usage === undefined) {

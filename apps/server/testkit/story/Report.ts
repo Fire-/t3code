@@ -67,6 +67,8 @@ export const describeStep = (step: Step): string => {
             `${instanceId} ${(usageLimits?.windows ?? []).map((window) => `${window.id}=${window.usedPercent}%`).join(" ")}`,
         )
         .join(", ");
+    case "WatchedUsage":
+      return `watches keep ${step.instances.join() || "nothing"} read`;
     case "WatchUsage":
       return `${step.threadId} watches usage`;
     case "Reconcile":

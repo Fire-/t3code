@@ -80,7 +80,8 @@ export type Step =
       readonly _tag: "WatchUsage";
       readonly threadId: ThreadId;
       readonly settings: UsageWatchSettings;
-    };
+    }
+  | { readonly _tag: "WatchedUsage"; readonly instances: ReadonlyArray<string> };
 
 /** Story steps may be grouped; the runner flattens groups so reports point at the inner step. */
 export type Steps = Step | ReadonlyArray<Step>;
@@ -177,6 +178,12 @@ export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
 export const usageReadings = (providers: ReadonlyArray<ServerProvider>): Step => ({
   _tag: "UsageReadings",
   providers,
+});
+
+/** The provider instances whose limits active watches keep read, sorted. */
+export const watchedUsage = (instances: ReadonlyArray<string>): Step => ({
+  _tag: "WatchedUsage",
+  instances,
 });
 
 export const watchUsage = (threadId: ThreadId, settings: UsageWatchSettings): Step => ({

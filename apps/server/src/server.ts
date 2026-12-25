@@ -9,6 +9,7 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
 import * as UsageWatchReactor from "./orchestration-v2/UsageWatchReactor.ts";
+import * as UsageWatchDemand from "./usage/UsageWatchDemand.ts";
 import * as UsageWatchService from "./usage/UsageWatchService.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
@@ -360,6 +361,8 @@ const layerDesktopAppUpdate = DesktopAppUpdate.layer.pipe(
 
 const layerBackground = BackgroundPolicy.layer.pipe(
   Layer.provide(layerHostPowerMonitor),
+  // Beside the policy, so every provider and hub check that asks it also sees the watches.
+  Layer.provideMerge(UsageWatchDemand.layer),
   Layer.provideMerge(layerServerSettings),
 );
 

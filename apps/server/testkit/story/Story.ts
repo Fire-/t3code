@@ -31,6 +31,7 @@ export const Story = {
   turnInterrupts: Step.turnInterrupts,
   usageReadings: Step.usageReadings,
   watchUsage: Step.watchUsage,
+  watchedUsage: Step.watchedUsage,
 };
 
 /** The provider boundary: operation tokens matching any instance, error builders, and events. */

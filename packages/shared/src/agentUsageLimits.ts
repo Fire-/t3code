@@ -4,6 +4,8 @@ import type {
   UsageLimitsReport,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
+import type { UsageWatchScope } from "@t3tools/contracts/threadUsageWatch";
+import type { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { type ServerProvider, isProviderAvailable } from "@t3tools/contracts/server";
 
@@ -262,4 +264,65 @@ export function collectModelHeadroom(
   return [...entries.values()].sort(
     (left, right) => left.window.usedPercent - right.window.usedPercent,
   );
+}
+
+/** The providers and hubs a watch needs read. */
+export interface WatchedLimitSources {
+  readonly instanceIds: ReadonlySet<ProviderInstanceId>;
+  readonly sourceIds: ReadonlySet<UsageLimitSourceId>;
+}
+
+export function mergeWatchedLimitSources(
+  needed: Iterable<WatchedLimitSources>,
+): WatchedLimitSources {
+  const all = [...needed];
+  return {
+    instanceIds: new Set(all.flatMap((sources) => [...sources.instanceIds])),
+    sourceIds: new Set(all.flatMap((sources) => [...sources.sourceIds])),
+  };
+}
+
+/** The readings behind the windows a watch can report on: those its meter shows, or all of them. */
+export function watchedLimitSources(
+  input: LimitReadings & {
+    readonly scope: UsageWatchScope;
+    readonly instanceId: ProviderInstanceId;
+    readonly model: string;
+  },
+): WatchedLimitSources {
+  const { providers, now, instanceId, model } = input;
+  // The meter never shows HTTP quota sources.
+  const hubs = input.sources.filter((source) => source.kind === "cliproxy");
+  if (input.scope === "all") {
+    return {
+      instanceIds: new Set(
+        providers.filter((provider) => provider.enabled).map((provider) => provider.instanceId),
+      ),
+      sourceIds: new Set(hubs.map((source) => source.id)),
+    };
+  }
+  const shown = collectProviderUsageLimits(instanceId, providers, input.sources, now, model);
+  const accounts = shown?.accounts ?? [];
+  // Nothing to show can mean a failed read, and a hub that failed lists no accounts to match.
+  if (accounts.length === 0) {
+    return {
+      instanceIds: new Set([instanceId]),
+      sourceIds: new Set(
+        hubs.filter((source) => source.error !== undefined).map((source) => source.id),
+      ),
+    };
+  }
+  const ids = new Set(accounts.map((account) => account.id));
+  return {
+    instanceIds: new Set(
+      accounts.flatMap((account) => (account.instanceId === undefined ? [] : [account.instanceId])),
+    ),
+    sourceIds: new Set(
+      hubs
+        .filter((source) =>
+          source.accounts.some((account) => ids.has(`${source.id}:${account.id}`)),
+        )
+        .map((source) => source.id),
+    ),
+  };
 }

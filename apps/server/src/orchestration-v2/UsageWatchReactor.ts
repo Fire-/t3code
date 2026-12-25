@@ -3,6 +3,7 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts/orchestrationV2";
+import type { WatchedLimitSources } from "@t3tools/shared/agentUsageLimits";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -17,6 +18,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
+import * as UsageWatchDemand from "../usage/UsageWatchDemand.ts";
 import * as UsageWatchService from "../usage/UsageWatchService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -60,9 +62,11 @@ const make = Effect.gen(function* () {
   const registry = yield* ProviderRegistry.ProviderRegistry;
   const sources = yield* UsageLimitSources.UsageLimitSources;
   const usage = yield* UsageWatchService.UsageWatchService;
+  const demand = yield* UsageWatchDemand.UsageWatchDemand;
   const random = yield* SecureRandom.SecureRandom;
   const quiescence = yield* Quiescence;
   const watching = new Map<ThreadId, string>();
+  const needed = new Map<ThreadId, WatchedLimitSources>();
   // A pass reads a watch and records what it told, so passes must not overlap.
   const passes = Semaphore.makeUnsafe(1);
 
@@ -73,10 +77,16 @@ const make = Effect.gen(function* () {
     const watch = thread.usageWatch;
     if (watch == null || thread.archivedAt !== null || thread.deletedAt !== null) {
       watching.delete(threadId);
+      needed.delete(threadId);
       return;
     }
+    if (thread.handoff?.state === "departed") {
+      needed.delete(threadId);
+      return;
+    }
+    needed.set(threadId, yield* usage.sources(thread, watch.scope));
     // The move must not lose a notice; whoever holds the thread afterwards sends it.
-    if (thread.handoff?.state === "departing" || thread.handoff?.state === "departed") return;
+    if (thread.handoff?.state === "departing") return;
     const report = evaluateUsageWatch(watch, yield* usage.accounts(thread));
     if (report.changes.length === 0 && report.windows.length === watch.windows.length) return;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
@@ -113,7 +123,7 @@ const make = Effect.gen(function* () {
               Effect.catchCause(logFailure("usage watch check failed", { threadId })),
             ),
           { discard: true },
-        ),
+        ).pipe(Effect.ensuring(Effect.suspend(() => demand.set(needed.values())))),
       ),
     );
 
@@ -122,6 +132,13 @@ const make = Effect.gen(function* () {
     if (thread === undefined) return;
     if (thread.usageWatch == null || thread.archivedAt !== null || thread.deletedAt !== null) {
       watching.delete(thread.id);
+      // Behind any pass that read the watch before it ended.
+      yield* passes.withPermit(
+        Effect.suspend(() => {
+          needed.delete(thread.id);
+          return demand.set(needed.values());
+        }),
+      );
       return;
     }
     const as = watchedAs(thread);

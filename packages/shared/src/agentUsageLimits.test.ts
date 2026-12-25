@@ -1,10 +1,17 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  ServerProviderUsageWindow,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { collectAgentUsageLimits, collectModelHeadroom } from "./agentUsageLimits.ts";
+import {
+  collectAgentUsageLimits,
+  collectModelHeadroom,
+  watchedLimitSources,
+} from "./agentUsageLimits.ts";
 import { collectProviderUsageLimits } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -162,5 +169,43 @@ describe("collectModelHeadroom", () => {
       exclude: { instanceId: cursor.instanceId, model: "auto" },
     });
     expect(headroom.map((entry) => entry.window.id)).toEqual(["apiPercentUsed"]);
+  });
+});
+
+describe("watchedLimitSources", () => {
+  const native = provider(codex);
+  const read = (
+    sources: UsageLimitSourceSnapshots,
+    scope: "thread-model" | "all",
+    entry = hubbed,
+  ) => {
+    const needed = watchedLimitSources({
+      providers: [hubbed, native],
+      sources,
+      now,
+      scope,
+      instanceId: entry.instanceId,
+      model: "claude-opus-5-5",
+    });
+    return [[...needed.instanceIds], [...needed.sourceIds]];
+  };
+
+  it("covers the thread's own hub or provider, or everything the meter reads", () => {
+    const other = {
+      ...hub,
+      id: UsageLimitSourceId.make("other"),
+      origin: "http://other",
+      accounts: [],
+    };
+    const quota = { ...other, id: UsageLimitSourceId.make("quota"), kind: "http" as const };
+    expect(read([hub, other], "thread-model")).toEqual([[], ["hub"]]);
+    expect(read([other], "thread-model", native)).toEqual([["codex"], []]);
+    expect(read([hub, other, quota], "all")).toEqual([
+      ["claudeAgent", "codex"],
+      ["hub", "other"],
+    ]);
+    // A hub that failed lists no accounts, and must still be tried again.
+    const failed = { ...hub, accounts: [], error: "Could not read the hub." };
+    expect(read([failed, other], "thread-model")).toEqual([["claudeAgent"], ["hub"]]);
   });
 });
