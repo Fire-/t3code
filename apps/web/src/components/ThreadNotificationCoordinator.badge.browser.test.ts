@@ -652,7 +652,7 @@ it("notifies when a side chat finishes", async () => {
   });
 });
 
-it("alerts only for followed threads, and for none when the scope is off", async () => {
+it("alerts only for followed threads when the scope says so", async () => {
   await using app = setup();
   state.mode = "notifications-and-sound";
   state.scope = "followed";
@@ -665,14 +665,6 @@ it("alerts only for followed threads, and for none when the scope is off", async
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Input needed");
   expect(state.sound).toHaveBeenCalledTimes(1);
-
-  state.scope = "off";
-  app.changeSettings();
-  state.shells.set("two", shell({ hasPendingUserInput: true, pendingRequestId: "request-2" }));
-  state.scope = "all";
-  app.changeSettings();
-  state.shells.set("two", shell({ hasPendingUserInput: true, pendingRequestId: "request-3" }));
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
 });
 
 it("leaves alerts to push while the page is hidden, and still counts them", async () => {

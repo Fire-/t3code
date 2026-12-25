@@ -67,6 +67,8 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  /** The service worker shows this alert, with its own sound, from the server's push. */
+  readonly pushed?: boolean;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -259,21 +261,16 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
-    const settings = getClientSettings();
     if (
-      !threadAlertsClient(settings, environmentId, thread.source) ||
+      !threadAlertsClient(getClientSettings(), environmentId, thread.source) ||
       !inProjectScope(environmentId, thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } = settings;
-    // The service worker shows the same alert, with its own sound, while no window is visible.
-    const pushed =
-      document.visibilityState === "hidden" &&
-      isWebPushActive(environmentId) &&
-      (kind === "completion" || PUSHED_STATUSES.has(status));
+    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
+      getClientSettings();
     // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
     const mode =
       kind === "completion" &&
@@ -292,7 +289,7 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode) && !pushed) {
+    if (hasNotificationSound(mode) && state.pushed !== true) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
@@ -352,7 +349,7 @@ export function startThreadNotifications(
       Notification.permission !== "granted"
     )
       return;
-    if (pushed) {
+    if (state.pushed === true) {
       // The tab still counts it until the thread is read.
       trackNotification(environmentId, thread, { close: () => undefined });
       return;
@@ -488,7 +485,12 @@ export function startThreadNotifications(
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
           if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
+            // Only these alerts have a server counterpart, and it shows while no window is visible.
+            const pushed =
+              document.visibilityState === "hidden" &&
+              isWebPushActive(environmentId) &&
+              (kind === "completion" || PUSHED_STATUSES.has(state.status));
+            present(environmentId, { ...state, pushed }, kind, m);
           }
         });
       }),
@@ -537,9 +539,8 @@ export function startThreadNotifications(
   };
 
   const syncEnvironments = () => {
-    const { notificationMode, notificationScope, inAppNotificationsEnabled } = getClientSettings();
-    const enabled =
-      notificationScope !== "off" && (notificationMode !== "off" || inAppNotificationsEnabled);
+    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
+    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
     if (!enabled) closeToasts(() => true);
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);

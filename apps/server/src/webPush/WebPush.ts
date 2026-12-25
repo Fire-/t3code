@@ -404,6 +404,11 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
         confirming.delete(threadId);
         return;
       }
+      // A shell carries this while a failed run waits for its automatic retry. If that retry is
+      // cancelled the same run reads as failed again, and whoever cancelled it needs no push.
+      if ("autoRetry" in thread && thread.autoRetry != null) {
+        announced.set(threadId, `failed:${thread.latestRunId}`);
+      }
       const alert = yield* alertFor(thread);
       if (alert === null) {
         confirming.delete(threadId);
@@ -444,7 +449,7 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
   // Most servers have no subscribed browser, and then no event costs a thread read.
   const hasListener = () => {
     for (const client of clients.values()) {
-      if (client.subscription !== null && client.scope !== "off") return true;
+      if (client.subscription !== null) return true;
     }
     return false;
   };

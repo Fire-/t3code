@@ -303,9 +303,13 @@ describe("WebPush", () => {
         yield* update(waiting(THREAD_A, "request-1"));
         assert.deepStrictEqual(devices(), ["phone"]);
 
-        // Every thread alerts a client in mode All, whatever it follows. Off silences it.
+        // Every thread alerts a client in mode All, whatever it follows. Turning push off silences it.
         yield* sync("tablet", { scope: "all", followedThreadIds: [THREAD_B] });
-        yield* sync("phone", { scope: "off", followedThreadIds: [THREAD_A] });
+        yield* sync("phone", {
+          scope: "followed",
+          followedThreadIds: [THREAD_A],
+          subscription: null,
+        });
         yield* update(waiting(THREAD_A, "request-2"));
         assert.deepStrictEqual(devices(), ["tablet"]);
       }),
@@ -392,6 +396,28 @@ describe("WebPush", () => {
         assert.deepStrictEqual(devices().sort(), ["phone", "quiet"]);
       }),
     ),
+  );
+
+  it.effect(
+    "stays silent about a failure an automatic retry follows, or whose retry is cancelled",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const { origin, push, update, client, devices, session } = yield* setup();
+          yield* push.syncClient(
+            client("phone", { subscription: makeBrowser(origin, "phone").subscription }),
+            session,
+          );
+          const now = Effect.map(DateTime.now, (time) => time.epochMilliseconds);
+          yield* TestClock.adjust("1 second");
+          const failed = ended("failed", "run-1", yield* now);
+          yield* update({ ...failed, autoRetry: {} } as OrchestrationV2ThreadShell);
+          yield* update({ ...failed, autoRetry: null } as OrchestrationV2ThreadShell);
+          assert.deepStrictEqual(devices(), []);
+          yield* update(ended("failed", "run-2", yield* now));
+          assert.deepStrictEqual(devices(), ["phone"]);
+        }),
+      ),
   );
 
   it.effect("refuses a subscription that names a private address or a bad key", () =>
