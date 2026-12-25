@@ -7,6 +7,8 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as Duration from "effect/Duration";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { UsageWatchSettings } from "@t3tools/contracts/threadUsageWatch";
 import type * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -72,6 +74,12 @@ export type Step =
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
       readonly abortInFlightCalls: boolean;
+    }
+  | { readonly _tag: "UsageReadings"; readonly providers: ReadonlyArray<ServerProvider> }
+  | {
+      readonly _tag: "WatchUsage";
+      readonly threadId: ThreadId;
+      readonly settings: UsageWatchSettings;
     };
 
 /** Story steps may be grouped; the runner flattens groups so reports point at the inner step. */
@@ -164,6 +172,18 @@ export const browserFocus = (threadId: ThreadId, expected: boolean): Step => ({
 export const resumeQueuedRuns = (): Step => ({ _tag: "ResumeQueuedRuns" });
 
 export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
+
+/** The providers report these limits. Needs the story's `usageWatch` option. */
+export const usageReadings = (providers: ReadonlyArray<ServerProvider>): Step => ({
+  _tag: "UsageReadings",
+  providers,
+});
+
+export const watchUsage = (threadId: ThreadId, settings: UsageWatchSettings): Step => ({
+  _tag: "WatchUsage",
+  threadId,
+  settings,
+});
 
 /** `abortInFlightCalls` models a process death: in-flight provider calls never return. */
 export const reconcile = (

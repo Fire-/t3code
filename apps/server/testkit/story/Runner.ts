@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { CommandId, MessageId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
@@ -5,6 +6,7 @@ import type {
   OrchestrationV2StoredEvent,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -15,7 +17,9 @@ import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -27,6 +31,11 @@ import * as EventSink from "../../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRuntimeRecoveryService from "../../src/orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as UsageWatchReactor from "../../src/orchestration-v2/UsageWatchReactor.ts";
+import * as ProviderRegistry from "../../src/provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../src/serverSettings.ts";
+import * as UsageLimitSources from "../../src/usage/UsageLimitSources.ts";
+import * as UsageWatchService from "../../src/usage/UsageWatchService.ts";
 import * as ProviderReplayHarness from "../ProviderReplayHarness.ts";
 import * as Calls from "./Calls.ts";
 import { isRecord } from "./Match.ts";
@@ -54,6 +63,8 @@ export interface StoryOptions extends Pick<
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
   readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
+  /** Runs the usage watch reactor over the limits `Story.usageReadings` reports. */
+  readonly usageWatch?: true;
 }
 
 export interface StoryRunner<Key extends string> {
@@ -77,6 +88,7 @@ const run = Effect.fn("Story.run")(function* (
     defaultModel,
     providers,
     settings,
+    usageWatch,
     ...harnessOptions
   }: StoryOptions & {
     readonly providers: ReadonlyArray<readonly [string, StubAdapter.StoryProviderConfig]>;
@@ -216,6 +228,49 @@ const run = Effect.fn("Story.run")(function* (
       if (workerFailure === undefined && (yield* quiet)) return;
     }
   });
+
+  let usageReadings: ReadonlyArray<ServerProvider> = [];
+  const usageChanges = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
+  const layerUsageWatch = UsageWatchReactor.layer.pipe(
+    Layer.provideMerge(UsageWatchService.layer),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeedContext(runtime),
+        Layer.effect(
+          ProviderRegistry.ProviderRegistry,
+          Effect.map(ProviderRegistry.ProviderRegistry, (empty) =>
+            ProviderRegistry.ProviderRegistry.of({
+              ...empty,
+              getProviders: Effect.sync(() => usageReadings),
+              streamChanges: Stream.fromPubSub(usageChanges),
+            }),
+          ),
+        ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+        UsageLimitSources.layerEmpty,
+        ServerSettings.layerTest(),
+        NodeCrypto.layer,
+        Layer.succeed(Quiescence.Quiescence, quiescence.tracker),
+      ),
+    ),
+  );
+  let usage:
+    | {
+        readonly service: UsageWatchService.UsageWatchService["Service"];
+        readonly scope: Scope.Closeable;
+      }
+    | undefined;
+  /** A second start models a new process: only what the database holds carries over. */
+  const startUsageWatch = Effect.fn("Story.startUsageWatch")(function* () {
+    if (usage !== undefined) yield* Scope.close(usage.scope, Exit.void);
+    const scope = yield* Scope.fork(yield* Effect.scope);
+    const context = yield* Layer.buildWithScope(layerUsageWatch, scope).pipe(Effect.orDie);
+    yield* Context.get(context, UsageWatchReactor.UsageWatchReactor)
+      .start()
+      .pipe(Scope.provide(scope));
+    usage = { service: Context.get(context, UsageWatchService.UsageWatchService), scope };
+    yield* settle;
+  });
+  if (usageWatch === true) yield* startUsageWatch().pipe(Effect.orDie);
 
   let lastOutcome: StepOutcome | undefined;
   let unasserted: { readonly step: number; readonly error: string } | undefined;
@@ -430,7 +485,24 @@ const run = Effect.fn("Story.run")(function* (
         yield* recovery
           .reconcile(step.trigger)
           .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
-        if (step.trigger === "startup") yield* orchestrator.recoverDelegatedTasks;
+        if (step.trigger === "startup") {
+          yield* orchestrator.recoverDelegatedTasks;
+          if (usage !== undefined) yield* startUsageWatch();
+        }
+        return yield* settle;
+      }
+      case "UsageReadings": {
+        usageReadings = step.providers;
+        yield* PubSub.publish(usageChanges, step.providers);
+        return yield* settle;
+      }
+      case "WatchUsage": {
+        if (usage === undefined) {
+          return yield* new StepFailed({ message: "the story does not run the usage watch" });
+        }
+        yield* usage.service
+          .watch(resolve(step.threadId), step.settings)
+          .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
         return yield* settle;
       }
     }

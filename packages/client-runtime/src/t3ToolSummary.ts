@@ -1574,6 +1574,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "usage-limits": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked usage limits ${{ count }} time`,
+                other: part`Checked usage limits ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check usage limits ${{ count }} time`,
+                other: part`Tried to check usage limits ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "theme-read": {
       const count = selected.length;
       label = done

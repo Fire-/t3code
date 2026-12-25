@@ -381,6 +381,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "other": ["環境の設定を ", ["count"], " 回確認しようとしました"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "other": ["環境の設定を ", ["count"], " 回更新しました"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "other": ["環境の設定を ", ["count"], " 回更新しようとしました"] }]],
+  "311843e9a825e524": [["count", "plural", { "other": ["使用量の上限を ", ["count"], " 回確認しました"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "other": ["使用量の上限を ", ["count"], " 回確認しようとしました"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "other": ["テーマを ", ["count"], " 回確認しました"] }]],
   "1b154eba05367b3e": [["count", "plural", { "other": ["テーマを ", ["count"], " 回確認しようとしました"] }]],
   "bc21d23c12125114": [["count", "plural", { "other": ["テーマを ", ["count"], " 回設定しました"] }]],

@@ -337,6 +337,34 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
   };
 }
 
+/**
+ * Names each account of `collectProviderUsageLimits` by the first login or hub entry that reports
+ * it, because the entry it is listed under changes with whichever was read last.
+ */
+export function limitAccountKeys(
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+): (accountId: string) => string {
+  const enabled = providers.filter((provider) => provider.enabled);
+  const resolveKey = accountKeyResolver([
+    ...enabled.map(nativeReport),
+    ...sources.flatMap((source) => source.accounts),
+  ]);
+  const firstIds = new Map<string, string>();
+  const keys = new Map<string, string>();
+  const add = (id: string, account: AccountReport) => {
+    const resolved = resolveKey(account);
+    const first = resolved === null ? id : (firstIds.get(resolved) ?? id);
+    if (resolved !== null) firstIds.set(resolved, first);
+    keys.set(id, first);
+  };
+  for (const provider of enabled) add(provider.instanceId, nativeReport(provider));
+  for (const source of sources) {
+    for (const account of source.accounts) add(`${source.id}:${account.id}`, account);
+  }
+  return (accountId) => keys.get(accountId) ?? accountId;
+}
+
 const hubAccountName = (account: { readonly id: string }) => account.id.replace(/\.json$/i, "");
 
 function limitAccountKeyResolver(presentations: LimitPresentations) {

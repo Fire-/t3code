@@ -3392,6 +3392,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "one": ["Försökte kontrollera miljöinställningar ", ["count"], " gång"], "other": ["Försökte kontrollera miljöinställningar ", ["count"], " gånger"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "one": ["Uppdaterade miljöinställningar ", ["count"], " gång"], "other": ["Uppdaterade miljöinställningar ", ["count"], " gånger"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "one": ["Försökte uppdatera miljöinställningar ", ["count"], " gång"], "other": ["Försökte uppdatera miljöinställningar ", ["count"], " gånger"] }]],
+  "311843e9a825e524": [["count", "plural", { "one": ["Kontrollerade användningsgränser ", ["count"], " gång"], "other": ["Kontrollerade användningsgränser ", ["count"], " gånger"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "one": ["Försökte kontrollera användningsgränser ", ["count"], " gång"], "other": ["Försökte kontrollera användningsgränser ", ["count"], " gånger"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "one": ["Kontrollerade teman ", ["count"], " gång"], "other": ["Kontrollerade teman ", ["count"], " gånger"] }]],
   "1b154eba05367b3e": [["count", "plural", { "one": ["Försökte kontrollera teman ", ["count"], " gång"], "other": ["Försökte kontrollera teman ", ["count"], " gånger"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Valde tema ", ["count"], " gång"], "other": ["Valde tema ", ["count"], " gånger"] }]],

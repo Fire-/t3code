@@ -425,6 +425,18 @@ export const layer = Layer.effect(UsageLimitSources, make).pipe(
   Layer.provide(SecretResolverLayer.layer),
 );
 
+/** No hubs configured. */
+export const layerEmpty: Layer.Layer<UsageLimitSources> = Layer.succeed(UsageLimitSources, {
+  current: Effect.succeed([]),
+  streamChanges: Stream.empty,
+  refresh: Effect.void,
+  consumeResetCredit: Effect.fn("UsageLimitSources.consumeResetCredit")(() =>
+    Effect.fail(
+      new UsageLimitSourceError({ detail: "The usage limit source is missing or disabled." }),
+    ),
+  ),
+});
+
 /** A hub returns a usage limit only when every account it routes the model to is spent. */
 export function hubPoolResetAt(
   sources: ReadonlyArray<UsageLimitSourceSnapshot>,

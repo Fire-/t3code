@@ -3392,6 +3392,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "one": ["Tried to check environment preferences ", ["count"], " time"], "other": ["Tried to check environment preferences ", ["count"], " times"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "one": ["Updated environment preferences ", ["count"], " time"], "other": ["Updated environment preferences ", ["count"], " times"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "one": ["Tried to update environment preferences ", ["count"], " time"], "other": ["Tried to update environment preferences ", ["count"], " times"] }]],
+  "311843e9a825e524": [["count", "plural", { "one": ["Checked usage limits ", ["count"], " time"], "other": ["Checked usage limits ", ["count"], " times"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "one": ["Tried to check usage limits ", ["count"], " time"], "other": ["Tried to check usage limits ", ["count"], " times"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "one": ["Checked themes ", ["count"], " time"], "other": ["Checked themes ", ["count"], " times"] }]],
   "1b154eba05367b3e": [["count", "plural", { "one": ["Tried to check themes ", ["count"], " time"], "other": ["Tried to check themes ", ["count"], " times"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Set the theme ", ["count"], " time"], "other": ["Set the theme ", ["count"], " times"] }]],

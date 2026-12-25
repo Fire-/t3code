@@ -535,6 +535,8 @@
       }
     ]
   ],
+  "311843e9a825e524": [["count", "plural", { "few": ["Sprawdzono limity użycia ", ["count"], " razy"], "many": ["Sprawdzono limity użycia ", ["count"], " razy"], "one": ["Sprawdzono limity użycia ", ["count"], " raz"], "other": ["Sprawdzono limity użycia ", ["count"], " razy"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "few": ["Próbowano sprawdzić limity użycia ", ["count"], " razy"], "many": ["Próbowano sprawdzić limity użycia ", ["count"], " razy"], "one": ["Próbowano sprawdzić limity użycia ", ["count"], " raz"], "other": ["Próbowano sprawdzić limity użycia ", ["count"], " razy"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "few": ["Sprawdzono motywy ", ["count"], " razy"], "many": ["Sprawdzono motywy ", ["count"], " razy"], "one": ["Sprawdzono motywy ", ["count"], " raz"], "other": ["Sprawdzono motywy ", ["count"], " razy"] }]],
   "1b154eba05367b3e": [["count", "plural", { "few": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "many": ["Próbowano sprawdzić motywy ", ["count"], " razy"], "one": ["Próbowano sprawdzić motywy ", ["count"], " raz"], "other": ["Próbowano sprawdzić motywy ", ["count"], " razy"] }]],
   "bc21d23c12125114": [["count", "plural", { "few": ["Ustawiono motyw ", ["count"], " razy"], "many": ["Ustawiono motyw ", ["count"], " razy"], "one": ["Ustawiono motyw ", ["count"], " raz"], "other": ["Ustawiono motyw ", ["count"], " razy"] }]],

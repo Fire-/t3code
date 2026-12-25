@@ -1,0 +1,101 @@
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { AgentLimitAccount } from "@t3tools/shared/agentUsageLimits";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  evaluateUsageWatch,
+  headroomText,
+  usageNoticeDelivery,
+  usageNoticeLines,
+  usageNoticeText,
+} from "./usageWatch.ts";
+
+const RESETS_AT = "2026-12-25T18:00:00.000Z";
+const weekly = {
+  id: "seven_day",
+  kind: "weekly",
+  label: "weekly",
+  usedPercent: 95,
+  resetsAt: RESETS_AT,
+} as const;
+
+const account = (
+  window: Partial<AgentLimitAccount["windows"][number]["window"]> = {},
+  limitsThread = true,
+): AgentLimitAccount => ({
+  key: "hub:claude",
+  driver: ProviderDriverKind.make("claudeAgent"),
+  label: "Claude via hub",
+  plan: "Max",
+  checkedAt: "2026-12-24T12:00:00.000Z",
+  windows: [{ window: { ...weekly, ...window }, limitsThread }],
+  resetCredits: undefined,
+  models: undefined,
+  current: limitsThread,
+  notice: null,
+});
+
+const watch = {
+  thresholds: [80, 95],
+  scope: "thread-model",
+  notifyOnReset: true,
+  windows: [],
+} as const;
+
+describe("usage notices", () => {
+  it("writes the window, its reset time and models to switch to", () => {
+    const { changes } = evaluateUsageWatch(watch, [account()]);
+    const lines = usageNoticeLines(
+      changes,
+      Date.parse("2026-12-24T12:00:00.000Z"),
+      "America/Los_Angeles",
+    );
+    const headroom = headroomText(
+      [
+        {
+          instanceId: ProviderInstanceId.make("codex"),
+          models: ["gpt-6.1-sol"],
+          account: "Codex",
+          window: { id: "primary", kind: "session", label: "Session", usedPercent: 30 },
+        },
+      ],
+      80,
+    );
+    expect(usageNoticeText(lines, headroom)).toBe(
+      "Usage: Claude via hub (Max), weekly window 95% used, resets Fri 10:00 PST.\n" +
+        "Headroom: gpt-6.1-sol on codex (Session 30%). Switch this thread's model with t3_thread_configure.",
+    );
+  });
+
+  it("jumping both thresholds at once is one notice, and a jittered reset time is no reset", () => {
+    const first = evaluateUsageWatch(watch, [account()]);
+    expect(first.changes).toHaveLength(1);
+    const again = evaluateUsageWatch({ ...watch, windows: first.windows }, [
+      account({ resetsAt: "2026-12-25T18:00:07.000Z" }),
+    ]);
+    expect(again.changes).toEqual([]);
+  });
+
+  it("watches accounts of other models only with scope all, and tells their resets either way", () => {
+    expect(evaluateUsageWatch(watch, [account({}, false)]).changes).toEqual([]);
+    const all = evaluateUsageWatch({ ...watch, scope: "all" }, [account({}, false)]);
+    expect(all.changes).toMatchObject([{ kind: "crossed", threshold: 95 }]);
+    const reset = [account({ usedPercent: 2 }, false)];
+    expect(evaluateUsageWatch({ ...watch, windows: all.windows }, reset)).toMatchObject({
+      changes: [{ kind: "reset" }],
+      windows: [],
+    });
+    expect(
+      evaluateUsageWatch({ ...watch, notifyOnReset: false, windows: all.windows }, reset).changes,
+    ).toEqual([]);
+  });
+
+  it("only an agent that asked is woken, and never in a thread the user put away", () => {
+    const deliver = (steerable: boolean, wakeIdle: boolean, dormant: boolean) =>
+      usageNoticeDelivery({ steerable, wakeIdle, dormant });
+    expect(deliver(true, false, false)).toBe("steer");
+    expect(deliver(false, false, false)).toBe("next-turn");
+    expect(deliver(false, true, false)).toBe("turn");
+    expect(deliver(false, true, true)).toBe("next-turn");
+  });
+});

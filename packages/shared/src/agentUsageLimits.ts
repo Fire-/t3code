@@ -1,0 +1,265 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ServerProviderUsageWindow,
+  UsageLimitsReport,
+  UsageLimitSourceSnapshots,
+} from "@t3tools/contracts/providerUsageLimits";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { type ServerProvider, isProviderAvailable } from "@t3tools/contracts/server";
+
+import {
+  collectProviderUsageLimits,
+  exhaustedUsageWindow,
+  limitAccountKeys,
+  limitsNotice,
+} from "./usageLimits.ts";
+
+type ReportAccount = UsageLimitsReport["accounts"][number];
+
+export interface AgentLimitAccount {
+  /** Stays the same whichever login of an account was read last. Holds no e-mail. */
+  readonly key: string;
+  readonly driver: ServerProvider["driver"];
+  readonly label: string;
+  readonly plan: string | undefined;
+  readonly checkedAt: string;
+  readonly windows: ReadonlyArray<{
+    readonly window: ServerProviderUsageWindow;
+    /** Spending it can stop the thread's model. */
+    readonly limitsThread: boolean;
+  }>;
+  readonly resetCredits: number | undefined;
+  /** The models a hub routes to this account. */
+  readonly models: ReadonlyArray<string> | undefined;
+  /** Among the accounts the composer's usage meter shows for the thread's model. */
+  readonly current: boolean;
+  /** Why there are no windows. */
+  readonly notice: string | null;
+}
+
+export interface ModelHeadroom {
+  readonly instanceId: ProviderInstanceId;
+  readonly models: ReadonlyArray<string>;
+  readonly account: string;
+  readonly window: ServerProviderUsageWindow;
+}
+
+interface LimitReadings {
+  readonly providers: readonly ServerProvider[];
+  readonly sources: UsageLimitSourceSnapshots;
+  readonly now: number;
+}
+
+/** Whether a model stops once these windows are spent, by the rules that call it exhausted. */
+const stopsModel =
+  (provider: ServerProvider, windows: readonly ServerProviderUsageWindow[], model: string) =>
+  (spent: readonly ServerProviderUsageWindow[]) =>
+    exhaustedUsageWindow(
+      {
+        ...provider,
+        usageLimits: {
+          checkedAt: "",
+          windows: windows.map((window) => {
+            const { resetsAt: _resetsAt, ...rest } = window;
+            return { ...rest, usedPercent: spent.includes(window) ? 100 : 0 };
+          }),
+        },
+      },
+      0,
+      model,
+    ) !== undefined;
+
+/**
+ * The windows that can stop a model. Some models stop only once two pools are spent, so a window
+ * also counts when it does so together with one other.
+ */
+function windowsLimitingModel(
+  provider: ServerProvider,
+  windows: readonly ServerProviderUsageWindow[],
+  model: string,
+): readonly ServerProviderUsageWindow[] {
+  const stops = stopsModel(provider, windows, model);
+  const alone = new Set(windows.filter((window) => stops([window])));
+  return windows.filter(
+    (window) =>
+      alone.has(window) ||
+      windows.some((other) => other !== window && !alone.has(other) && stops([window, other])),
+  );
+}
+
+/** The window that stops a model first if all fill evenly. With a second pool left, one in that pool. */
+function bindingWindow(
+  provider: ServerProvider,
+  windows: readonly ServerProviderUsageWindow[],
+  model: string,
+): ServerProviderUsageWindow | undefined {
+  const stops = stopsModel(provider, windows, model);
+  const fullestFirst = [...windows].sort((left, right) => right.usedPercent - left.usedPercent);
+  return fullestFirst.find((_, index) => stops(fullestFirst.slice(0, index + 1)));
+}
+
+const withoutEmails = (text: string) =>
+  text
+    .replace(/[^\s[\]()<>·]+@[^\s[\]()<>·]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function accountLabel(
+  account: Pick<ReportAccount, "driver" | "instanceId" | "displayName">,
+  sourceLabel: string | undefined,
+): string {
+  const driver = PROVIDER_DISPLAY_NAMES[account.driver] ?? String(account.driver);
+  if (account.instanceId === undefined) {
+    const source = withoutEmails(sourceLabel ?? "");
+    return source === "" ? driver : `${driver} via ${source}`;
+  }
+  const name = withoutEmails(account.displayName ?? "") || driver;
+  return String(account.instanceId) === String(account.driver)
+    ? name
+    : `${name} [${account.instanceId}]`;
+}
+
+/** Every readable account once. Those the thread's model spends come first, as the meter shows them. */
+export function collectAgentUsageLimits(
+  input: LimitReadings & { readonly instanceId: ProviderInstanceId; readonly model: string },
+): readonly AgentLimitAccount[] {
+  const { providers, sources, now } = input;
+  const reportOf = (instanceId: ProviderInstanceId, model: string | null) =>
+    collectProviderUsageLimits(instanceId, providers, sources, now, model)?.accounts ?? [];
+  const keyOf = limitAccountKeys(providers, sources);
+  const hubAccounts = sources.flatMap((source) =>
+    source.accounts.map((account) => ({
+      id: `${source.id}:${account.id}`,
+      driver: account.driver,
+      plan: account.plan,
+      limits: account.usageLimits,
+      models: account.models,
+      sourceLabel: source.label,
+    })),
+  );
+  const hubById = new Map(hubAccounts.map((account) => [account.id, account]));
+  const current = reportOf(input.instanceId, input.model);
+  const candidates: ReadonlyArray<
+    Pick<ReportAccount, "id" | "driver" | "limits" | "instanceId" | "displayName"> & {
+      readonly plan?: string | undefined;
+    }
+  > = [
+    ...current,
+    ...providers
+      .filter((provider) => provider.enabled)
+      .flatMap((provider) => reportOf(provider.instanceId, null)),
+    ...hubAccounts,
+  ];
+  const currentKeys = new Set(current.map((account) => keyOf(account.id)));
+  const selected = providers.find((provider) => provider.instanceId === input.instanceId);
+  const accounts = new Map<string, AgentLimitAccount>();
+  const labels = new Map<string, number>();
+  for (const account of candidates) {
+    const key = keyOf(account.id);
+    if (accounts.has(key)) continue;
+    const isCurrent = currentKeys.has(key);
+    const notice = limitsNotice(account.limits);
+    if (notice !== null && !isCurrent) continue;
+    // A hub account runs the thread's model under its own provider's rules.
+    const owner =
+      providers.find((provider) => provider.instanceId === account.instanceId) ??
+      (selected && { ...selected, driver: account.driver });
+    const limiting = new Set(
+      isCurrent && owner !== undefined
+        ? windowsLimitingModel(owner, account.limits.windows, input.model)
+        : [],
+    );
+    const label = accountLabel(account, hubById.get(account.id)?.sourceLabel);
+    const seen = (labels.get(label) ?? 0) + 1;
+    labels.set(label, seen);
+    accounts.set(key, {
+      key,
+      driver: account.driver,
+      label: seen === 1 ? label : `${label} #${seen}`,
+      plan: account.plan === undefined ? undefined : withoutEmails(account.plan) || undefined,
+      checkedAt: account.limits.checkedAt,
+      windows:
+        notice === null
+          ? account.limits.windows.map((window) => ({ window, limitsThread: limiting.has(window) }))
+          : [],
+      resetCredits: account.limits.resetCredits?.availableCount,
+      models: hubAccounts.find((hub) => keyOf(hub.id) === key && hub.models !== undefined)?.models,
+      current: isCurrent,
+      notice: notice === null ? null : withoutEmails(notice),
+    });
+  }
+  return [...accounts.values()];
+}
+
+/**
+ * Models to switch to, each with the window that stops it first, least used first. A pool of
+ * accounts counts as its freest one. Models that share that window share an entry.
+ */
+export function collectModelHeadroom(
+  input: LimitReadings & {
+    /** The models the user lets agents pick on an instance. */
+    readonly modelsOf: (provider: ServerProvider) => ReadonlyArray<string>;
+    readonly exclude: { readonly instanceId: ProviderInstanceId; readonly model: string };
+  },
+): readonly ModelHeadroom[] {
+  const { providers, sources, now, exclude } = input;
+  const keyOf = limitAccountKeys(providers, sources);
+  const sourceLabels = new Map<string, string>(
+    sources.flatMap((source) =>
+      source.accounts.map((account) => [`${source.id}:${account.id}`, source.label] as const),
+    ),
+  );
+  const entries = new Map<string, ModelHeadroom & { readonly models: string[] }>();
+  for (const provider of providers) {
+    if (!provider.enabled || !provider.installed || !isProviderAvailable(provider)) continue;
+    if (provider.auth.status === "unauthenticated") continue;
+    for (const model of input.modelsOf(provider)) {
+      if (provider.instanceId === exclude.instanceId && model === exclude.model) continue;
+      const report = collectProviderUsageLimits(
+        provider.instanceId,
+        providers,
+        sources,
+        now,
+        model,
+      );
+      let freest:
+        | { readonly account: ReportAccount; readonly window: ServerProviderUsageWindow }
+        | undefined;
+      for (const account of report?.accounts ?? []) {
+        if (limitsNotice(account.limits) !== null) continue;
+        // Another login of the same provider does not serve this instance.
+        if (
+          account.instanceId !== undefined &&
+          account.instanceId !== provider.instanceId &&
+          report?.accounts.some((other) => other.instanceId === provider.instanceId)
+        ) {
+          continue;
+        }
+        const owner = providers.find((entry) => entry.instanceId === account.instanceId) ?? {
+          ...provider,
+          driver: account.driver,
+        };
+        const window = bindingWindow(owner, account.limits.windows, model);
+        if (window === undefined || window.usedPercent >= 100) continue;
+        if (freest === undefined || window.usedPercent < freest.window.usedPercent) {
+          freest = { account, window };
+        }
+      }
+      if (freest === undefined) continue;
+      const key = `${provider.instanceId} ${keyOf(freest.account.id)} ${freest.window.id}`;
+      const entry = entries.get(key);
+      if (entry) entry.models.push(model);
+      else {
+        entries.set(key, {
+          instanceId: provider.instanceId,
+          models: [model],
+          account: accountLabel(freest.account, sourceLabels.get(freest.account.id)),
+          window: freest.window,
+        });
+      }
+    }
+  }
+  return [...entries.values()].sort(
+    (left, right) => left.window.usedPercent - right.window.usedPercent,
+  );
+}
