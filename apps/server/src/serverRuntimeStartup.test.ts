@@ -5,6 +5,7 @@ import {
   CommandId,
   EnvironmentId,
   ProjectId,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
 import { GitCommandError } from "@t3tools/contracts/git";
@@ -49,11 +50,13 @@ import * as Keybindings from "./keybindings.ts";
 import * as McpSessionRegistryTestkit from "./mcp/McpSessionRegistry.testkit.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as EffectOutbox from "./orchestration-v2/EffectOutbox.ts";
+import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as RuntimePolicy from "./orchestration-v2/RuntimePolicy.ts";
+import * as StartupWakes from "./orchestration-v2/StartupWakes.ts";
 import * as ThreadCommandExecutor from "./orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
@@ -197,6 +200,9 @@ const layerStartupDependencies = (options: {
   ) => Effect.Effect<ProjectService.ProjectService["Service"]>;
   readonly launchThread?: ThreadLaunch.ThreadLaunchService["Service"]["launch"];
   readonly launcherClient?: ServiceLauncherClient.ServiceLauncherClient["Service"];
+  readonly wrapOrchestrator?: (
+    real: Orchestrator.OrchestratorV2["Service"],
+  ) => Orchestrator.OrchestratorV2["Service"];
 }) => {
   const layerDatabase = Sqlite.layerMemory;
   const layerConfig = Layer.effect(
@@ -363,6 +369,10 @@ const layerStartupDependencies = (options: {
 
   return Layer.mergeAll(
     layerCoreBase,
+    Layer.effect(
+      Orchestrator.OrchestratorV2,
+      Effect.map(Orchestrator.OrchestratorV2, options.wrapOrchestrator ?? ((real) => real)),
+    ).pipe(Layer.provide(layerCoreBase)),
     layerProjectService,
     ManagedProjectFolders.layer.pipe(
       Layer.provide(Layer.mergeAll(layerProjectService, layerWorkflow, layerGit)),
@@ -622,6 +632,133 @@ it.effect("parks automatic pull until activation without delaying command readin
       Effect.provideService(ServerActivation, Deferred.await(activation)),
     );
     assert.isTrue(yield* Deferred.isDone(statusInterrupted));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+const wakeAskedThreads = (asked: Array<ThreadId>, onAsk: Effect.Effect<unknown> = Effect.void) => ({
+  wrapOrchestrator: (
+    real: Orchestrator.OrchestratorV2["Service"],
+  ): Orchestrator.OrchestratorV2["Service"] => ({
+    ...real,
+    getThreadRecords: (threadId, fields, filter) =>
+      Effect.suspend(() => {
+        asked.push(threadId);
+        return onAsk;
+      }).pipe(Effect.andThen(real.getThreadRecords(threadId, fields, filter))),
+  }),
+});
+
+it.effect("sends only wakes armed before this start, and only after activation", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-startup-wakes-" });
+    const armedBefore = ThreadId.make("armed-before");
+    const armedDuring = ThreadId.make("armed-during");
+    const activation = yield* Deferred.make<void>();
+    const prepared = yield* Deferred.make<void>();
+    const commitTrial = yield* Deferred.make<void>();
+    const delivering = yield* Deferred.make<void>();
+    const asked: Array<ThreadId> = [];
+    yield* StartupWakes.arm(stateDir, armedBefore, undefined);
+
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      yield* startup.markHttpListening;
+      yield* Deferred.await(prepared);
+      assert.deepEqual(asked, []);
+      yield* StartupWakes.arm(stateDir, armedDuring, undefined);
+
+      yield* Deferred.succeed(commitTrial, undefined);
+      yield* startup.awaitCommandReady;
+      yield* Deferred.await(delivering);
+      assert.deepEqual(asked, [armedBefore]);
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions({
+          activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid),
+        }).pipe(
+          Layer.provide(
+            layerStartupDependencies({
+              cwd: stateDir,
+              config: { mode: "desktop", stateDir },
+              launcherClient: ServiceLauncherClient.ServiceLauncherClient.of({
+                managed: true,
+                protocol: SERVICE_LAUNCHER_PROTOCOL,
+                requestUpdate: () => Effect.succeed("unused"),
+                prepareTrial: () =>
+                  Deferred.succeed(prepared, undefined).pipe(
+                    Effect.andThen(Deferred.await(commitTrial)),
+                    Effect.as(undefined),
+                  ),
+              }),
+              ...wakeAskedThreads(asked, Deferred.succeed(delivering, undefined)),
+            }),
+          ),
+        ),
+      ),
+      Effect.provideService(ServerActivation, Deferred.await(activation)),
+    );
+    assert.equal((yield* StartupWakes.status(stateDir, armedDuring))?.attempt, 0);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("leaves wakes armed when startup fails before activation", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-startup-wakes-" });
+    const threadId = ThreadId.make("armed-before-failure");
+    const asked: Array<ThreadId> = [];
+    yield* StartupWakes.arm(stateDir, threadId, undefined);
+
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      yield* startup.markHttpListening;
+      assert.isTrue(Exit.isFailure(yield* Effect.exit(startup.awaitCommandReady)));
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions().pipe(
+          Layer.provide(
+            layerStartupDependencies({
+              cwd: stateDir,
+              config: { mode: "desktop", stateDir },
+              launcherClient: ServiceLauncherClient.ServiceLauncherClient.of({
+                managed: true,
+                protocol: SERVICE_LAUNCHER_PROTOCOL,
+                requestUpdate: () => Effect.succeed("unused"),
+                prepareTrial: () => Effect.die("trial refused"),
+              }),
+              ...wakeAskedThreads(asked),
+            }),
+          ),
+        ),
+      ),
+      Effect.provideService(ServerActivation, Effect.never),
+    );
+    assert.deepEqual(asked, []);
+    assert.equal((yield* StartupWakes.status(stateDir, threadId))?.attempt, 0);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts when the startup wakes file cannot be read", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-startup-wakes-" });
+    yield* fs.makeDirectory(path.join(stateDir, "startup-wakes.json"));
+
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      yield* startup.markHttpListening;
+      yield* startup.awaitCommandReady;
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions().pipe(
+          Layer.provide(
+            layerStartupDependencies({ cwd: stateDir, config: { mode: "desktop", stateDir } }),
+          ),
+        ),
+      ),
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
