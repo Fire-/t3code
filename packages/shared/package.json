@@ -175,6 +175,7 @@
     "./markdownHast": "./src/markdownHast.ts",
     "./markdownFrontmatter": "./src/markdownFrontmatter.ts",
     "./markdownTaskList": "./src/markdownTaskList.ts",
+    "./markdownSourceBlocks": "./src/markdownSourceBlocks.ts",
     "./markdownListIndentation": "./src/markdownListIndentation.ts",
     "./proposedPlanText": "./src/proposedPlanText.ts",
     "./markdownWindowsPaths": "./src/markdownWindowsPaths.ts",

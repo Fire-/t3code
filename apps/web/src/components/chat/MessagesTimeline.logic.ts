@@ -3019,7 +3019,7 @@ export function deriveMessagesTimelineRows(
   });
 }
 
-function timelineRowIsOwnUserMessage(
+export function timelineRowIsOwnUserMessage(
   row: MessagesTimelineRow | undefined,
 ): row is Extract<MessagesTimelineRow, { kind: "message" }> {
   return (
@@ -3522,7 +3522,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
-        a.continuesSteer === bm.continuesSteer
+        a.continuesSteer === bm.continuesSteer &&
+        a.assistantMetaBelow === bm.assistantMetaBelow
       );
     }
   }

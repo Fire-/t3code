@@ -1,9 +1,12 @@
 import { use, useState } from "react";
+import type { Root } from "hast";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import { MarkdownFindContext } from "~/components/chat/markdownFindContext";
+import { addMarkdownSourceOffsets } from "~/components/chat/markdownSourceOffsets";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { markdownSourceBlocks } from "@t3tools/shared/markdownSourceBlocks";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import type { MarkdownPiece } from "./markdownPieces";
 
@@ -18,6 +21,13 @@ export function fileMarkdownBaseDir(cwd: string, relativePath: string): string {
     : cwd;
 }
 
+/** A copy of `tree` whose blocks carry their file offsets, so a selection can cite the file's lines. */
+function withSourceOffsets(tree: Root, source: string, start: number): Root {
+  const stamped = structuredClone(tree);
+  addMarkdownSourceOffsets(stamped, source, markdownSourceBlocks(source), start);
+  return stamped;
+}
+
 /** One piece of a Markdown file; task offsets are file offsets. */
 export function FileMarkdownPreview(props: {
   readonly cwd: string;
@@ -30,9 +40,10 @@ export function FileMarkdownPreview(props: {
     | undefined;
 }) {
   const { piece, onTaskListChange } = props;
+  const found = use(MarkdownFindContext) ? piece.findTree : piece.tree;
+  const next = withSourceOffsets(found, piece.source, piece.start);
   // Every edit makes the pieces again. Keeping a tree that came out the same leaves the
   // piece's DOM alone, and with it the reader's selection.
-  const next = use(MarkdownFindContext) ? piece.findTree : piece.tree;
   const [tree, setTree] = useState(next);
   if (tree !== next && JSON.stringify(tree) !== JSON.stringify(next)) setTree(next);
 

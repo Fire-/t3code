@@ -18,6 +18,7 @@ import { ComposerContextId, type ResponseContextRecord } from "@t3tools/contract
 import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { holdCitationCommentOpen } from "./citationCommentPresence";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
@@ -62,7 +63,10 @@ import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -279,6 +283,15 @@ function renderTimeline(entries: ReadonlyArray<Entry>, props: Partial<TimelinePr
 
 async function click(element: HTMLElement) {
   await act(async () => element.click());
+}
+
+/** A click at a viewport point, for code that reads where the tap landed. */
+async function tapAt(element: HTMLElement, clientX: number, clientY: number) {
+  await act(async () => {
+    element.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, clientX, clientY }),
+    );
+  });
 }
 
 function openThreadsAtLastUserMessage(): Disposable {
@@ -1626,11 +1639,7 @@ describe("MessagesTimeline citations", () => {
           onViewportAttach={follow.attachTimelineViewport}
         />
         {follow.showScrollToBottom ? (
-          <ScrollToEndButton
-            summary={null}
-            bottom={4}
-            onScrollToEnd={() => follow.scrollToEnd(true)}
-          />
+          <ScrollToEndButton summary={null} onScrollToEnd={() => follow.scrollToEnd(true)} />
         ) : null}
       </div>
     );
@@ -2242,6 +2251,102 @@ describe("MessagesTimeline attachments", () => {
     await vi.waitFor(() =>
       expect(dialog.element().textContent).toContain("-const retries = 1;\n+const retries = 3;"),
     );
+  });
+  it("opens a sent file excerpt's file at its first line from the excerpt's details", async () => {
+    const excerpt = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_excerpt"),
+      label: "src/config.ts L2 to L4",
+      sectionId: "file:src/config.ts",
+      sectionTitle: "File excerpt",
+      filePath: "src/config.ts",
+      startIndex: 1,
+      endIndex: 3,
+      rangeLabel: "L2 to L4",
+      text: "",
+      diff: "export default defineConfig({\n  base: '/',\n});",
+      fenceLanguage: "ts",
+    };
+    const props = baseProps();
+    const threadRef = parseScopedThreadKey(props.routeThreadKey)!;
+    await using screen = await renderTimeline(
+      [
+        message(`See ${formatComposerContextReference(excerpt)}`, {
+          context: { version: 1, records: [excerpt] },
+        }),
+      ],
+      props,
+    );
+    await click(screen.button(/^File excerpt,.*Show details$/));
+    const open = page.getByRole("dialog").getByRole("button", { name: "Open file" });
+    await expect.element(open).toBeVisible();
+    await open.click();
+
+    const panel = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, threadRef);
+    expect(panel.isOpen).toBe(true);
+    expect(panel.activeSurfaceId).toBe("file:src/config.ts");
+    expect(panel.surfaces).toContainEqual(
+      expect.objectContaining({ id: "file:src/config.ts", revealLine: 2 }),
+    );
+    await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("offers no Open file for a cite of a published HTML render, which is no workspace file", async () => {
+    const cite = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_render_cite"),
+      label: "Report.html L4",
+      sectionId: "file:Report.html",
+      sectionTitle: "HTML render",
+      filePath: "Report.html",
+      startIndex: 3,
+      endIndex: 3,
+      rangeLabel: "L4",
+      text: "Too dark",
+      diff: "<p><b>Scarlet</b> Witch</p>",
+      fenceLanguage: "html",
+      quote: { exact: "Scarlet", prefix: "", suffix: " Witch" },
+    };
+    await using screen = await renderTimeline([
+      message(`See ${formatComposerContextReference(cite)}`, {
+        context: { version: 1, records: [cite] },
+      }),
+    ]);
+    await click(screen.button(/^File comment, Report\.html L4: Scarlet\. Show details$/));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByText("Too dark")).toBeVisible();
+    expect(dialog.getByRole("button", { name: "Open file" }).query()).toBeNull();
+  });
+
+  it("keeps a sent file cite with a quote as a chip labeled by the quote, not an excerpt card", async () => {
+    const cite = {
+      version: 1 as const,
+      kind: "review-comment" as const,
+      contextId: ComposerContextId.make("review-comment_quoted_cite"),
+      label: "notes.md L1",
+      sectionId: "file:notes.md",
+      sectionTitle: "File comment",
+      filePath: "notes.md",
+      startIndex: 0,
+      endIndex: 0,
+      rangeLabel: "L1",
+      text: "",
+      diff: "Alpha line",
+      fenceLanguage: "markdown",
+      quote: { exact: "Alpha", prefix: "", suffix: " line" },
+    };
+    await using screen = await renderTimeline([
+      message(`Please check ${formatComposerContextReference(cite)}`, {
+        context: { version: 1, records: [cite] },
+      }),
+    ]);
+    expect(screen.container.textContent).toContain("Please check");
+    expect(
+      document.querySelector('[aria-label^="File comment, notes.md L1: Alpha"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[aria-label^="File excerpt"]')).toBeNull();
   });
 });
 
@@ -3277,4 +3382,546 @@ it("fills a secret request field that holds only whitespace from a composer past
   );
   expect(filled).toBe(true);
   expect(input.value).toBe("sk-test-dummy-value");
+});
+
+describe("MessagesTimeline on touch", () => {
+  function useTouch() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+  }
+
+  async function renderAtEnd({ working = false }: { working?: boolean } = {}) {
+    await using stack = new AsyncDisposableStack();
+    const props = baseProps();
+    const container = document.createElement("div");
+    container.style.cssText = "height: 600px; width: 400px; display: flex; flex-direction: column;";
+    const screen = stack.use(
+      await render(
+        <MessagesTimeline
+          {...props}
+          isWorking={working}
+          timelineEntries={Array.from({ length: 16 }, (_, index) =>
+            message(
+              `Paragraph ${index} `.repeat(12),
+              { role: index % 2 ? "assistant" : "user" },
+              `m-${index}`,
+            ),
+          )}
+        />,
+        { container },
+      ),
+    );
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const distanceFromEnd = () =>
+      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    const lastMessage = page.getByText(/Paragraph 15/);
+    await expect.element(lastMessage).toHaveStyle({ pointerEvents: "auto" });
+    await vi.waitFor(() => {
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      expect(distanceFromEnd()).toBeLessThan(2);
+      expect(lastMessage.element().checkVisibility({ opacityProperty: true })).toBe(true);
+      expect(props.listRef.current!.getState().scrollLength).toBe(600);
+    });
+    // Stand-in for the soft keyboard, which resizes the layout viewport under the list.
+    const resize = async (height: number) => {
+      container.style.height = `${height}px`;
+      await vi.waitFor(() => {
+        expect(viewport.clientHeight).toBe(height);
+        expect(props.listRef.current!.getState().scrollLength).toBe(height);
+      });
+    };
+    const cleanup = stack.move();
+    return Object.assign(screen, {
+      list: props.listRef.current!,
+      viewport,
+      distanceFromEnd,
+      resize,
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+  }
+
+  it("re-pins the end through a resize when no comment box is open", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd();
+    const before = screen.viewport.scrollTop;
+
+    await screen.resize(300);
+
+    await vi.waitFor(() => expect(screen.viewport.scrollTop).toBeCloseTo(before + 300, -1));
+  });
+
+  it("keeps the text under the reader while the keyboard opens and closes for a comment", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd();
+    let release!: () => void;
+    await act(async () => {
+      release = holdCitationCommentOpen();
+    });
+    using _comment = { [Symbol.dispose]: release };
+    await vi.waitFor(() => expect(screen.list.getState().isFollowingEnd).toBe(true));
+    const before = screen.viewport.scrollTop;
+
+    await screen.resize(300);
+    expect(screen.viewport.scrollTop).toBe(before);
+    await screen.resize(600);
+
+    expect(screen.viewport.scrollTop).toBe(before);
+    expect(screen.distanceFromEnd()).toBeLessThan(2);
+  });
+
+  it("does not re-pin through a soft-keyboard resize while a turn is working", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd({ working: true });
+    let release!: () => void;
+    await act(async () => {
+      release = holdCitationCommentOpen();
+    });
+    using _comment = { [Symbol.dispose]: release };
+    const scrollToEnd = vi.spyOn(screen.list, "scrollToEnd");
+
+    await screen.resize(300);
+    await screen.resize(600);
+
+    expect(scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it("re-pins through a resize while a turn is working and no comment box is open", async () => {
+    using _touch = useTouch();
+    await using screen = await renderAtEnd({ working: true });
+    const scrollToEnd = vi.spyOn(screen.list, "scrollToEnd");
+
+    await screen.resize(300);
+
+    await vi.waitFor(() => expect(scrollToEnd).toHaveBeenCalled());
+  });
+});
+
+describe("MessagesTimeline tap to cite", () => {
+  const markdown = [
+    "Questions:",
+    "",
+    "1. Merge the branch into main?",
+    "2. Keep the `model` copy?",
+    "   - Nested detail",
+    "",
+    "Closing paragraph with [a link](https://example.com/).",
+  ].join("\n");
+
+  async function renderResponse({
+    question = "Ask me things",
+    coarsePointer = true,
+    onCiteAssistantText = vi.fn<
+      NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>
+    >(() => true),
+  }: {
+    question?: string;
+    coarsePointer?: boolean;
+    onCiteAssistantText?: ReturnType<
+      typeof vi.fn<NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>>
+    >;
+  } = {}) {
+    await using stack = new AsyncDisposableStack();
+    if (coarsePointer) {
+      const realMatchMedia = window.matchMedia.bind(window);
+      const touch = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementation((query) =>
+          realMatchMedia(query === "(pointer: coarse)" ? "all" : query),
+        );
+      stack.adopt(touch, (spy) => spy.mockRestore());
+    }
+    const props = {
+      ...baseProps(),
+      routeThreadKey: `${ENVIRONMENT_ID}:thread-tap-${Math.random().toString(36).slice(2)}`,
+      onCiteAssistantText,
+    };
+    const entries = [
+      message(question, {}, "question"),
+      message(markdown, { role: "assistant" }, "answer"),
+    ];
+    const screen = stack.use(
+      await renderElement(<MessagesTimeline {...props} timelineEntries={entries} />),
+    );
+    const item = (text: string) =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          "[data-assistant-citation-source] li, [data-assistant-citation-source] p",
+        ),
+      ].find((element) => element.textContent?.startsWith(text))!;
+    await expect.element(page.getByText(/Closing paragraph/)).toHaveStyle({
+      pointerEvents: "auto",
+    });
+    const cleanup = stack.move();
+    return Object.assign(screen, {
+      props,
+      entries,
+      item,
+      onCiteAssistantText,
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+  }
+
+  it("cites a whole list item or paragraph per tap while it is on", async () => {
+    await using screen = await renderResponse();
+    const toggle = page.getByRole("button", { name: "Cite items" }).last();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+    await click(screen.item("Merge the branch"));
+    await click(screen.item("Keep the"));
+    await click(screen.item("Closing paragraph"));
+
+    const cited = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation.text);
+    expect(cited).toEqual([
+      "Merge the branch into main?",
+      "Keep the model copy?",
+      "Closing paragraph with a link.",
+    ]);
+    const [citation, anchor] = screen.onCiteAssistantText.mock.calls[0]!;
+    expect(citation.messageId).toBe("answer");
+    expect(citation).not.toHaveProperty("author");
+    expect(anchor?.range.toString()).toBe("Merge the branch into main?");
+  });
+
+  it("switches every message at once from any message's toggle, the user's own included", async () => {
+    await using screen = await renderResponse();
+    const pressed = () =>
+      screen.buttons("Cite items").map((button) => button.getAttribute("aria-pressed"));
+    expect(pressed()).toEqual(["false", "false"]);
+
+    await click(screen.button("Cite items"));
+    await vi.waitFor(() => expect(pressed()).toEqual(["true", "true"]));
+    await click(screen.item("Merge the branch"));
+    await click(screen.item("Ask me things"));
+
+    const [reply, own] = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation);
+    expect(reply).toMatchObject({ messageId: "answer", text: "Merge the branch into main?" });
+    expect(reply).not.toHaveProperty("author");
+    expect(own).toMatchObject({ messageId: "question", text: "Ask me things", author: "user" });
+
+    await click(screen.buttons("Cite items")[1]!);
+    await vi.waitFor(() => expect(pressed()).toEqual(["false", "false"]));
+    await click(screen.item("Ask me things"));
+    expect(screen.onCiteAssistantText).toHaveBeenCalledTimes(2);
+  });
+
+  it("cites only the visible words of a user message that quotes an earlier one", async () => {
+    const quote = serializeAssistantCitation({
+      version: 1,
+      environmentId: ENVIRONMENT_ID,
+      threadId: ThreadId.make("thread-1"),
+      messageId: MessageId.make("earlier-question"),
+      text: "Merge the branch into main?",
+      start: 0,
+      end: 27,
+      prefix: "",
+      suffix: "",
+      author: "user",
+    });
+    await using screen = await renderResponse({
+      question: `About this:\n\n${quote}\n\nWhy merge now?`,
+    });
+    await click(screen.button("Cite items"));
+    const own = screen.container.querySelector<HTMLElement>(
+      '[data-assistant-citation-author="user"]',
+    )!;
+    const card = own.querySelector<HTMLElement>("[data-citation-excluded]")!;
+    expect(card.textContent).toMatch(/^You/);
+    expect(card.getAttribute("aria-label")).toBe(
+      "Go to your quoted message: Merge the branch into main?",
+    );
+    card.addEventListener("click", (event) => event.preventDefault());
+
+    await click(card);
+    await click(screen.item("Why merge"));
+
+    expect(screen.onCiteAssistantText.mock.calls.map(([citation]) => citation)).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Why merge now?", author: "user" }),
+    ]);
+    expect(own.textContent).not.toContain("t3-citation");
+  });
+
+  it("cites only the tapped comment of a user message that comments on several quotes", async () => {
+    const comments = [
+      "Yes, merge it.",
+      "Keep it as is.",
+      "Drop the nested detail.",
+      "Fine as written.",
+    ];
+    const quotes = comments.map((comment) =>
+      serializeAssistantCitation({
+        version: 1,
+        environmentId: ENVIRONMENT_ID,
+        threadId: ThreadId.make("thread-1"),
+        messageId: MessageId.make("answer"),
+        text: "Merge the branch into main?",
+        start: 0,
+        end: 27,
+        prefix: "",
+        suffix: "",
+        comment,
+      }),
+    );
+    await using screen = await renderResponse({ question: quotes.join(" ") });
+    await click(screen.button("Cite items"));
+    const own = screen.container.querySelector<HTMLElement>(
+      '[data-assistant-citation-author="user"]',
+    )!;
+    const shown = [...own.querySelectorAll<HTMLElement>("[data-citation-comment]")];
+    expect(shown.map((element) => element.textContent)).toEqual(comments);
+
+    await click(shown[1]!);
+    shown[2]!.scrollIntoView({ block: "center", inline: "end" });
+    const third = shown[2]!.getBoundingClientRect();
+    await tapAt(shown[2]!, third.left + 4, third.top + third.height / 2);
+
+    const cited = screen.onCiteAssistantText.mock.calls.map(([citation]) => citation);
+    expect(cited).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Keep it as is.", author: "user" }),
+      expect.objectContaining({ text: "Drop the nested detail.", author: "user" }),
+    ]);
+    expect(cited[0]!.prefix).toMatch(/Yes, merge it\.\s*$/);
+    expect(cited[0]!.suffix).toMatch(/^\s*Drop the nested detail\./);
+  });
+
+  it("cites the tapped line of a user message, and a whole paragraph of a response", async () => {
+    await using screen = await renderResponse({
+      question: "First line\nSecond line, tapped\nThird line",
+    });
+    await click(screen.button("Cite items"));
+    const paragraph = screen.item("First line");
+    expect(paragraph.querySelectorAll("br")).toHaveLength(2);
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    let second = walker.nextNode();
+    while (second && !second.textContent?.includes("Second")) second = walker.nextNode();
+    paragraph.scrollIntoView({ block: "center", inline: "end" });
+    const range = document.createRange();
+    range.selectNodeContents(second!);
+    const line = range.getBoundingClientRect();
+    await tapAt(paragraph, line.left + line.width / 2, line.top + line.height / 2);
+    const response = screen.item("Closing paragraph").getBoundingClientRect();
+    await tapAt(screen.item("Closing paragraph"), response.left + 4, response.top + 4);
+
+    expect(screen.onCiteAssistantText.mock.calls.map(([citation]) => citation)).toEqual([
+      expect.objectContaining({ messageId: "question", text: "Second line, tapped" }),
+      expect.objectContaining({ messageId: "answer", text: "Closing paragraph with a link." }),
+    ]);
+  });
+
+  it("leaves taps on links and code to them", async () => {
+    await using screen = await renderResponse();
+    await page.getByRole("button", { name: "Cite items" }).last().click();
+    const code = screen.item("Keep the").querySelector("code")!;
+    const link = screen.item("Closing paragraph").querySelector("a")!;
+    link.addEventListener("click", (event) => event.preventDefault());
+
+    await click(code);
+    await click(link);
+
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("turns off from its toggle and once a message is sent", async () => {
+    await using screen = await renderResponse();
+    const toggle = page.getByRole("button", { name: "Cite items" }).last();
+    await toggle.click();
+    await toggle.click();
+    await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+
+    await toggle.click();
+    await screen.rerender(
+      <MessagesTimeline
+        {...screen.props}
+        timelineEntries={[
+          ...screen.entries,
+          message("Answers", { createdAt: "2099-01-01T00:00:00.000Z" }, "sent"),
+        ]}
+      />,
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        screen.buttons("Cite items").map((button) => button.getAttribute("aria-pressed")),
+      ).toEqual(["false", "false", "false"]),
+    );
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("hides tap-to-cite on a fine pointer", async () => {
+    await using screen = await renderResponse({ coarsePointer: false });
+    await expect.element(page.getByRole("button", { name: "Cite items" })).not.toBeInTheDocument();
+    await click(screen.item("Merge the branch"));
+    expect(screen.onCiteAssistantText).not.toHaveBeenCalled();
+  });
+
+  it("gives an earlier reply in a run its own bar without fork", async () => {
+    await using stack = new AsyncDisposableStack();
+    const realMatchMedia = window.matchMedia.bind(window);
+    const touch = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+    stack.adopt(touch, (spy) => spy.mockRestore());
+    const onCiteAssistantText = vi.fn<
+      NonNullable<ComponentProps<typeof MessagesTimeline>["onCiteAssistantText"]>
+    >(() => true);
+    const onReplyToResponse = vi.fn<
+      NonNullable<ComponentProps<typeof MessagesTimeline>["onReplyToResponse"]>
+    >(() => true);
+    const props = {
+      ...baseProps(),
+      routeThreadKey: `${ENVIRONMENT_ID}:thread-tap-${Math.random().toString(36).slice(2)}`,
+      onCiteAssistantText,
+      onReplyToResponse,
+    };
+    const runId = RunId.make("run-1");
+    const earlierReply = [
+      "Here is what I found in the repository.",
+      "",
+      "- The parser skips unescaped anchors.",
+      "- The resolver caches results per thread.",
+      "",
+      "A closing paragraph with more detail about the tradeoff and why it matters for playback quality.",
+    ].join("\n");
+    const entries = [
+      message("Please investigate the parser.", {}, "question"),
+      {
+        ...message(earlierReply, { role: "assistant", runId }, "earlier"),
+        projectedItem: v2Item("assistant_message", { id: "earlier", runId }),
+      },
+      message("Let me check the tests.", { role: "assistant", runId }, "narration"),
+      work("work-step", { runId, label: "Ran tests", tone: "tool" }),
+      {
+        ...message("All checks pass now.", { role: "assistant", runId }, "final"),
+        projectedItem: v2Item("assistant_message", { id: "final", runId }),
+      },
+    ];
+    const screen = stack.use(
+      await renderElement(<MessagesTimeline {...props} timelineEntries={entries} />),
+    );
+    const cleanup = stack.move();
+    await using handle = Object.assign(screen, {
+      onCiteAssistantText,
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+
+    const rowOf = (id: string) =>
+      handle.container.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+    const buttonsIn = (row: HTMLElement, name: string) =>
+      [...row.querySelectorAll("button")].filter(
+        (button) => (button.getAttribute("aria-label") ?? button.textContent ?? "") === name,
+      );
+    // The earlier reply may sit in the run's "Worked for" fold; open it when it does.
+    const foldHeading = [...handle.container.querySelectorAll("button")].find((button) =>
+      /^Worked for/.test(button.getAttribute("aria-label") ?? button.textContent ?? ""),
+    );
+    if (foldHeading) await click(foldHeading);
+    const earlier = await vi.waitFor(() => {
+      const row = rowOf("earlier");
+      expect(row).not.toBeNull();
+      return row!;
+    });
+
+    expect(buttonsIn(earlier, "Copy message")).toHaveLength(1);
+    expect(buttonsIn(earlier, "Reply to this response")).toHaveLength(1);
+    expect(buttonsIn(earlier, "Cite items")).toHaveLength(1);
+    expect(buttonsIn(earlier, "Fork from this response")).toHaveLength(0);
+
+    const narration = rowOf("narration");
+    // Upstream folds may hide short narration entirely; either way it shows no bar.
+    expect(narration === null || buttonsIn(narration, "Cite items").length === 0).toBe(true);
+
+    const final = rowOf("final")!;
+    expect(buttonsIn(final, "Fork from this response")).toHaveLength(1);
+
+    await click(buttonsIn(earlier, "Cite items")[0]!);
+    expect(earlier.querySelector('[data-tap-cite="true"]')).not.toBeNull();
+    expect(final.querySelector('[data-tap-cite="true"]')).not.toBeNull();
+
+    const paragraph = [
+      ...earlier.querySelectorAll<HTMLElement>(
+        "[data-assistant-citation-source] li, [data-assistant-citation-source] p",
+      ),
+    ].find((element) => element.textContent?.startsWith("The parser skips"))!;
+    await click(paragraph);
+    expect(handle.onCiteAssistantText.mock.calls[0]![0].messageId).toBe("earlier");
+  });
+
+  it("keeps a single bar when trailing tools follow the final reply", async () => {
+    await using stack = new AsyncDisposableStack();
+    const realMatchMedia = window.matchMedia.bind(window);
+    const touch = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+    stack.adopt(touch, (spy) => spy.mockRestore());
+    const props = {
+      ...baseProps(),
+      routeThreadKey: `${ENVIRONMENT_ID}:thread-tap-${Math.random().toString(36).slice(2)}`,
+    };
+    const runId = RunId.make("run-1");
+    const finalReply = [
+      "Here is the full picture after checking the workspace.",
+      "",
+      "- The parser skips unescaped anchors, so the fallback path runs.",
+      "- The resolver caches results per thread, which keeps replay cheap.",
+      "",
+      "The remaining risk is a stale cache after a branch switch, so the next step clears it before the suite runs again.",
+    ].join("\n");
+    const entries = [
+      message("Please investigate the parser.", {}, "question"),
+      {
+        ...message(finalReply, { role: "assistant", runId }, "final"),
+        projectedItem: v2Item("assistant_message", { id: "final", runId }),
+      },
+      work("work-step", { runId, label: "Ran tests", tone: "tool" }),
+    ];
+    const screen = stack.use(
+      await renderElement(<MessagesTimeline {...props} timelineEntries={entries} />),
+    );
+    const cleanup = stack.move();
+    await using handle = Object.assign(screen, {
+      [Symbol.asyncDispose]: () => cleanup.disposeAsync(),
+    });
+
+    // The run's trailing tool row may sit in a "Worked for" fold; open it when it does.
+    const foldHeading = [...handle.container.querySelectorAll("button")].find((button) =>
+      /^Worked for/.test(button.getAttribute("aria-label") ?? button.textContent ?? ""),
+    );
+    if (foldHeading) await click(foldHeading);
+    const messageRow = await vi.waitFor(() => {
+      const row = handle.container.querySelector<HTMLElement>(
+        '[data-timeline-row-kind="message"][data-message-id="final"]',
+      );
+      expect(row).not.toBeNull();
+      return row!;
+    });
+    const namedButtonsIn = (scope: HTMLElement, name: string) =>
+      [...scope.querySelectorAll("button")].filter(
+        (button) => (button.getAttribute("aria-label") ?? button.textContent ?? "") === name,
+      );
+    // The bar moves below the trailing tool row, so the final message row holds
+    // no bar buttons and the moved bar below the tool row carries them instead.
+    expect(namedButtonsIn(messageRow, "Copy message")).toHaveLength(0);
+    expect(namedButtonsIn(messageRow, "Fork from this response")).toHaveLength(0);
+    const metaRow = handle.container.querySelector<HTMLElement>(
+      '[data-timeline-row-kind="assistant-meta"][data-message-id="final"]',
+    );
+    expect(metaRow).not.toBeNull();
+    expect(namedButtonsIn(metaRow!, "Copy message")).toHaveLength(1);
+    expect(namedButtonsIn(metaRow!, "Fork from this response")).toHaveLength(1);
+    // Beyond the question row's own copy button, the timeline holds one bar.
+    const barButtonsOutsideQuestion = (name: string) =>
+      namedButtonsIn(handle.container, name).filter(
+        (button) => button.closest('[data-message-id="question"]') === null,
+      );
+    expect(barButtonsOutsideQuestion("Copy message")).toHaveLength(1);
+    expect(barButtonsOutsideQuestion("Fork from this response")).toHaveLength(1);
+  });
 });

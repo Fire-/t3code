@@ -1,4 +1,7 @@
-import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import {
+  parseAssistantCitationHref,
+  parseTaskCitationHref,
+} from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import {
   isWindowsDrivePathHref,
@@ -28,6 +31,7 @@ function safeUrl(value: string): string {
 /** The URL ChatMarkdown may load or open for `href`, empty for an unsafe protocol. */
 export function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
+  if (parseTaskCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
