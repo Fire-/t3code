@@ -1182,6 +1182,7 @@ export default function ChatView(props: ChatViewProps) {
           delegatedFrom,
           workflowRun: activeThread.workflowRun,
           launchedFrom: serverProjection?.thread.launchedFrom ?? null,
+          supervisorThreadId: serverProjection?.thread.supervisorThreadId ?? null,
         },
         environmentId,
       )
@@ -3032,7 +3033,9 @@ export default function ChatView(props: ChatViewProps) {
           ? gt`Forked from ${{ title }}`
           : origin.kind === "launched"
             ? gt`Started by ${{ title }}`
-            : gt`Open parent thread: ${{ title }}`,
+            : origin.kind === "supervised"
+              ? gt`Reports to ${{ title }}`
+              : gt`Open parent thread: ${{ title }}`,
       ...(originEnvironmentId !== null
         ? { environmentLabel: originEnvironmentLabel ?? activeThread?.linkOrigin?.label ?? "" }
         : {}),
@@ -3044,9 +3047,13 @@ export default function ChatView(props: ChatViewProps) {
     };
   })();
   const openOriginStable = useStableCallback(() => originLink?.open?.());
-  // A fork names its source where it branched off, and a launch in its first message.
+  // A fork names its source where it branched off, and a launch in its first message. A supervisor
+  // can change at any time, so the start of the timeline does not name it.
   const timelineOriginLink =
-    originLink === null || originLink.kind === "fork" || originLink.kind === "launched"
+    originLink === null ||
+    originLink.kind === "fork" ||
+    originLink.kind === "launched" ||
+    originLink.kind === "supervised"
       ? null
       : {
           title: originLink.title,

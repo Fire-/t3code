@@ -3093,6 +3093,7 @@
   "8199deb7ae65312b": "Übergeordneter Thread",
   "da7eaac788ee189c": ["Geforkt von ", ["title"]],
   "9387a8ef7971f6fa": ["Gestartet von ", ["title"]],
+  "42bb78fb919668df": ["Berichtet an ", ["title"]],
   "0e6e50ef4a7327bf": "Schritt der Workflow-Ausführung",
   "dbd3febb5f3e109a": "Ausführung öffnen",
   "687716a9a272fdbc": [["name"], " konnte nicht heruntergeladen werden"],

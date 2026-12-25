@@ -3434,6 +3434,7 @@
   "8199deb7ae65312b": "Wątek nadrzędny",
   "da7eaac788ee189c": ["Sforkowane z: ", ["title"]],
   "9387a8ef7971f6fa": ["Uruchomione przez: ", ["title"]],
+  "42bb78fb919668df": ["Raportuje do: ", ["title"]],
   "0e6e50ef4a7327bf": "Krok uruchomienia przepływu pracy",
   "dbd3febb5f3e109a": "Otwórz uruchomienie",
   "687716a9a272fdbc": ["Nie udało się pobrać ", ["name"]],

@@ -1,28 +1,37 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { part, plural, useGT } from "gt-react";
-import {
-  CircleDashedIcon,
-  CircleDotDashedIcon,
-  MessageCircleQuestionIcon,
-  ShieldQuestionIcon,
-} from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { memo, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
+import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarThreadSummary } from "../../types";
+import { useUiStateStore } from "../../uiStateStore";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   resolveSidebarRowAccessibility,
-  resolveSidebarThreadStatus,
+  resolveThreadLastVisitedAt,
   resolveWorkingStartedAt,
 } from "../Sidebar.logic";
-import { WorkingDuration, type SidebarProviderEntry } from "./SidebarThreadRow";
+import {
+  RelativeTimeLabel,
+  resolveSidebarThreadStatus,
+  TopStatusIcon,
+  WorkingDuration,
+  type SidebarProviderEntry,
+} from "./SidebarThreadRow";
 
 const childRowInsetClassName = (inFolder: boolean) => (inFolder ? "ps-12" : "ps-7");
 
-/** A running subagent, side chat or delegated task, one line under its parent's row. */
+/**
+ * One line under a parent's row: a running subagent, side chat or delegated task, or a thread the
+ * parent supervises.
+ */
 export const SidebarChildThreadRow = memo(function SidebarChildThreadRow(props: {
   thread: SidebarThreadSummary;
   parentRowKey: string;
@@ -31,40 +40,29 @@ export const SidebarChildThreadRow = memo(function SidebarChildThreadRow(props: 
   hidden: boolean;
   providerEntry: SidebarProviderEntry | null;
   onActivate: (threadRef: ScopedThreadRef) => void;
+  /** Set for a supervised thread, which is managed like any other in the list. */
+  onContextMenu?:
+    | ((
+        threadRef: ScopedThreadRef,
+        position: { x: number; y: number },
+        source: ContextMenuSource,
+      ) => void)
+    | undefined;
 }) {
-  const { thread, onActivate } = props;
+  const { thread, onActivate, onContextMenu } = props;
   const gt = useGT();
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
-  const status = resolveSidebarThreadStatus(thread);
-  const indicator =
-    status === "approval"
-      ? {
-          icon: ShieldQuestionIcon,
-          label: gt({ context: "thread status: needs approval" })`Approval`,
-          className: "text-warning-foreground",
-        }
-      : status === "input"
-        ? {
-            icon: MessageCircleQuestionIcon,
-            label: gt({ context: "thread status: needs user input" })`Input`,
-            className: "text-indigo-600 dark:text-indigo-300",
-          }
-        : status === "waiting"
-          ? {
-              icon: CircleDotDashedIcon,
-              label: gt({ context: "thread status" })`Waiting`,
-              className: "text-muted-foreground",
-            }
-          : {
-              icon: CircleDashedIcon,
-              label:
-                status === "preparing" ? gt`Setting up` : gt({ context: "thread status" })`Working`,
-              className: "text-info-foreground",
-            };
-  const StatusIcon = indicator.icon;
+  const threadKey = scopedThreadKey(threadRef);
+  const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
+  const { topStatus } = resolveSidebarThreadStatus(
+    thread,
+    resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt),
+    null,
+    gt,
+  );
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: indicator.label,
+    statusLabel: topStatus?.label ?? null,
     projectDisplayName: null,
     isActive: props.isActive,
   });
@@ -78,7 +76,7 @@ export const SidebarChildThreadRow = memo(function SidebarChildThreadRow(props: 
       <div
         role="button"
         tabIndex={0}
-        data-sidebar-row={scopedThreadKey(threadRef)}
+        data-sidebar-row={threadKey}
         data-sidebar-parent={props.parentRowKey}
         data-testid="sidebar-child-row"
         aria-label={accessibility.label}
@@ -92,6 +90,18 @@ export const SidebarChildThreadRow = memo(function SidebarChildThreadRow(props: 
         )}
         onClick={() => onActivate(threadRef)}
         onKeyDown={handleKeyDown}
+        onContextMenu={
+          onContextMenu === undefined
+            ? undefined
+            : (event) => {
+                event.preventDefault();
+                onContextMenu(
+                  threadRef,
+                  { x: event.clientX, y: event.clientY },
+                  contextMenuSourceOf(event),
+                );
+              }
+        }
       >
         {props.providerEntry ? (
           <span className="inline-flex shrink-0 items-center" aria-hidden>
@@ -113,14 +123,24 @@ export const SidebarChildThreadRow = memo(function SidebarChildThreadRow(props: 
           aria-hidden
           className={cn(
             "ml-auto inline-flex shrink-0 items-center gap-1 tabular-nums",
-            indicator.className,
+            topStatus?.className,
           )}
         >
-          <StatusIcon className="size-3 shrink-0" />
-          <WorkingDuration
-            environmentId={thread.environmentId}
-            startedAt={resolveWorkingStartedAt(thread)}
-          />
+          {topStatus === null ? (
+            <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+          ) : (
+            <>
+              <TopStatusIcon icon={topStatus.icon} className="size-3" />
+              {threadRuntimeIsActive(thread.runtime) ? (
+                <WorkingDuration
+                  environmentId={thread.environmentId}
+                  startedAt={resolveWorkingStartedAt(thread)}
+                />
+              ) : (
+                topStatus.label
+              )}
+            </>
+          )}
         </span>
       </div>
     </li>
@@ -150,6 +170,49 @@ export function SidebarChildThreadOverflow(props: {
           other: part`+${{ count: props.count }} more running`,
         },
       )}`}
+    </li>
+  );
+}
+
+/** Lists or folds away the children past the ones a parent's row shows. */
+export function SidebarChildThreadToggle(props: {
+  parentRowKey: string;
+  /** How many more it lists, or null once they are listed. */
+  moreCount: number | null;
+  inFolder: boolean;
+  hidden: boolean;
+  onToggle: (parentRowKey: string) => void;
+}) {
+  const gt = useGT();
+  const { moreCount, parentRowKey } = props;
+  return (
+    <li className={cn("list-none", props.hidden && "invisible")}>
+      <button
+        type="button"
+        aria-expanded={moreCount === null}
+        data-sidebar-row={`${parentRowKey}:children`}
+        data-sidebar-parent={parentRowKey}
+        data-testid="sidebar-child-toggle"
+        onClick={() => props.onToggle(parentRowKey)}
+        className={cn(
+          "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-md pe-2.5 text-left text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          childRowInsetClassName(props.inFolder),
+        )}
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3 shrink-0", moreCount === null && "rotate-180")}
+        />
+        {moreCount === null
+          ? gt`Show less`
+          : gt`${plural(
+              { count: moreCount },
+              {
+                one: part`Show ${{ count: moreCount }} more`,
+                other: part`Show ${{ count: moreCount }} more`,
+              },
+            )}`}
+      </button>
     </li>
   );
 }

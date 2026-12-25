@@ -2943,6 +2943,7 @@
   "8199deb7ae65312b": "Thread principal",
   "da7eaac788ee189c": ["Fork de ", ["title"]],
   "9387a8ef7971f6fa": ["Iniciada por ", ["title"]],
+  "42bb78fb919668df": ["Reporta-se a ", ["title"]],
   "0e6e50ef4a7327bf": "Etapa da execução do workflow",
   "dbd3febb5f3e109a": "Abrir execução",
   "687716a9a272fdbc": ["Não foi possível baixar ", ["name"]],

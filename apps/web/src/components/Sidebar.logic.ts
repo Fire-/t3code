@@ -844,14 +844,19 @@ const SIDEBAR_CHILD_THREAD_LIMIT = 3;
 
 interface SidebarChildThreadGroup<T> {
   readonly threads: readonly T[];
-  /** Running children past the limit, which the parent row only counts. */
+  /** Children past the limit. Without `toggle` they are all running, and the row only counts them. */
   readonly overflowCount: number;
+  /** Set when supervised threads are among those past the limit, which must stay reachable. */
+  readonly toggle: "more" | "less" | null;
+  /** Every supervised thread of the group, listed or not. */
+  readonly supervised: readonly T[];
 }
 
 /**
- * Running children by their parent's scoped thread key, newest first: subagents and side
- * chats by lineage, and tasks `delegatedUnderParent` places under a thread in a linked
- * environment. Threads with a row of their own stay out, and so do a child's own children.
+ * Children by the scoped key of the row they show under, newest first: running subagents and side
+ * chats by lineage, running tasks `delegatedUnderParent` places under a thread in a linked
+ * environment, and every thread in `supervisorRowByKey`, running or not. Threads with a row of
+ * their own stay out, and so do a child's own children.
  */
 export function groupSidebarChildThreads<
   T extends Pick<
@@ -861,14 +866,30 @@ export function groupSidebarChildThreads<
 >(
   threads: readonly T[],
   delegatedUnderParent: ReadonlySet<string>,
-  limit = SIDEBAR_CHILD_THREAD_LIMIT,
+  supervisorRowByKey: ReadonlyMap<string, string> = new Map(),
+  expandedParentKeys: ReadonlySet<string> = new Set(),
+  staysListed: (thread: T) => boolean = () => false,
 ): ReadonlyMap<string, SidebarChildThreadGroup<T>> {
   const childKeys = new Set<string>();
-  const runningByParent = new Map<string, T[]>();
+  const childrenByParent = new Map<string, T[]>();
+  const addChild = (parentKey: string, thread: T) => {
+    const siblings = childrenByParent.get(parentKey);
+    if (siblings) siblings.push(thread);
+    else childrenByParent.set(parentKey, [thread]);
+  };
+  const isSupervised = (thread: T) =>
+    supervisorRowByKey.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)));
   for (const thread of threads) {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
+    const key = scopedThreadKey(ref);
+    const supervisorRowKey = supervisorRowByKey.get(key);
+    if (supervisorRowKey !== undefined) {
+      childKeys.add(key);
+      addChild(supervisorRowKey, thread);
+      continue;
+    }
     if (!isShownUnderParent(ref, thread.lineage, delegatedUnderParent)) continue;
-    childKeys.add(scopedThreadKey(ref));
+    childKeys.add(key);
     if (thread.archivedAt !== null || !threadRuntimeIsActive(thread.runtime)) continue;
     const parent = !isListedThreadLineage(thread.lineage)
       ? thread.lineage.parentThreadId === null
@@ -877,22 +898,29 @@ export function groupSidebarChildThreads<
       : thread.delegatedFrom == null
         ? null
         : scopeThreadRef(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId);
-    if (parent === null) continue;
-    const parentKey = scopedThreadKey(parent);
-    const siblings = runningByParent.get(parentKey);
-    if (siblings) siblings.push(thread);
-    else runningByParent.set(parentKey, [thread]);
+    if (parent !== null) addChild(scopedThreadKey(parent), thread);
   }
   const groups = new Map<string, SidebarChildThreadGroup<T>>();
-  for (const [parentKey, children] of runningByParent) {
+  for (const [parentKey, children] of childrenByParent) {
     if (childKeys.has(parentKey)) continue;
     children.sort(
       (left, right) =>
         right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
     );
+    const collapsed = children.filter(
+      (thread, index) =>
+        index < SIDEBAR_CHILD_THREAD_LIMIT || (isSupervised(thread) && staysListed(thread)),
+    );
+    const canToggle = children.some(
+      (thread) => isSupervised(thread) && !collapsed.includes(thread),
+    );
+    const expanded = canToggle && expandedParentKeys.has(parentKey);
+    const listed = expanded ? children : collapsed;
     groups.set(parentKey, {
-      threads: children.slice(0, limit),
-      overflowCount: Math.max(0, children.length - limit),
+      threads: listed,
+      overflowCount: children.length - listed.length,
+      toggle: canToggle ? (expanded ? "less" : "more") : null,
+      supervised: children.filter(isSupervised),
     });
   }
   return groups;
@@ -1318,71 +1346,6 @@ export function resolveWorkingStartedAt(
   thread: Pick<SidebarThreadSummary, "latestRun" | "runtime">,
 ): string | null {
   return resolveThreadWorkingStartedAt(thread);
-}
-
-export type SidebarThreadStatus =
-  | "connecting"
-  | "reconnecting"
-  | "offline"
-  | "approval"
-  | "input"
-  | "request"
-  | "preparing"
-  | "working"
-  | "waiting"
-  | "failed"
-  | "limited"
-  | "ready";
-
-// The sidebar's child rows pick an indicator per status kind, which the pill above
-// collapses into shared labels, so they resolve the kind here.
-type SidebarThreadStatusInput = Pick<
-  SidebarThreadSummary,
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "pendingGuestMessageCount"
-  | "runtime"
-  | "blockedOnThreadWait"
-  | "connectionPhase"
-  | "remoteWorking"
-> & {
-  readonly pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"];
-};
-
-export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): SidebarThreadStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
-    return "approval";
-  }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
-  }
-  // A guest is waiting on the owner; the agent's own requests come first.
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
-    return "request";
-  }
-  const connectionStatus = resolveThreadConnectionStatus(thread);
-  if (connectionStatus !== null) return connectionStatus;
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
-    return "waiting";
-  }
-  if (thread.runtime?.status === "preparing") {
-    return "preparing";
-  }
-  if (
-    thread.runtime !== null &&
-    ["queued", "starting", "running", "waiting"].includes(thread.runtime.status)
-  ) {
-    return "working";
-  }
-  if (thread.runtime?.status === "idle") {
-    return "waiting";
-  }
-  if (thread.remoteWorking) return "working";
-  if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
-  }
-  return "ready";
 }
 
 export function resolveThreadStatusPill(input: {
