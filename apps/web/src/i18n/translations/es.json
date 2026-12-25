@@ -9085,7 +9085,6 @@
   "0fe6e693462795bc": "beta grupo hilos tinte color fondo resaltar barra lateral tint colour background",
   "50fa13919a50fc53": "Al cerrar la ventana, T3 Code sigue ejecutándose en la bandeja del sistema para mantener activos los agentes y las conexiones remotas. Ábrelo o ciérralo desde el icono de la bandeja.",
   "49bce89fbd863d75": "Seguir ejecutándose en la bandeja",
-  "53d1365efb943e75": "Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Inicia sesión en T3 Connect para usar enlaces de invitado.",
   "8d64869059ad6f90": "Enlaces de invitado",
   "1c1929d5704758d3": "Entornos vinculados",
   "612cd1682e2c6ea7": "Ejecuta flujos de trabajo de varios pasos a partir de archivos en la carpeta workflows del directorio T3 de este servidor. Ábrelos desde la paleta de comandos. Mientras está desactivado, no se ejecuta nada de esa carpeta; las ejecuciones esperan hasta que se vuelva a activar.",
@@ -9106,7 +9105,6 @@
   "7263725d90c38e3d": "Activar notificaciones",
   "c883c4e2a030429c": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "81db114dcfa23e26": "Comentarios de agentes",
-  "ec7623deed751c05": ["Comparte un hilo con un invitado que lo ve en directo en un navegador y envía mensajes que tú apruebas. Requiere T3 Connect: inicia sesión y vincula esta máquina en", " ", { "t": "Link", "i": 1, "c": "Compartir y acceso" }, ". Al desactivarlo se detienen todos los enlaces de invitado."],
   "3836976622328d61": "Qué pueden hacer allí los agentes de aquí",
   "b20c269e7ad96f42": "Un agente nunca tiene allí más acceso que su propio modo aquí. Por debajo del acceso total, solo puede cambiar los hilos que inició este vínculo, no los hilos, proyectos ni ajustes propios de esa máquina.",
   "3aea27773d2ebc38": "Otra dirección…",
@@ -11637,7 +11635,6 @@
   "87826b0c9c56666e": "ocultar llamadas a herramientas comandos ediciones búsquedas registro de trabajo actividad chat silencioso zen solo respuestas finales",
   "c5fe746ec731243f": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador voz anunciar leer en voz alta mensajes actividad pasos",
   "6a6e92b79568d715": "accesibilidad a11y lector de pantalla nvda jaws voiceover orca narrador título de ventana título de pestaña alt tab barra de tareas estado del hilo orden en curso aprobación",
-  "88a0f175a2ee5030": "beta compartir invitado invitar enlace compañero ver t3 connect túnel",
   "250a9fc4b7e8bbda": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
   "ad9c3407cab83d7a": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "ab8f35e31aabf233": "beta compactar compactación contexto ventana de contexto resumir pausa codex claude pi opencode",
@@ -13006,5 +13003,13 @@
   "bb1270b2126e33f3": ["En ", ["count"], " entornos"],
   "7411bdeb7cecff5d": ["¿Cerrar la sesión de los demás clientes en ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["¿Cerrar la sesión de los demás clientes en ", ["count"], " entornos?"],
-  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."]
+  "5effc6199cade99e": ["Los vínculos de otros equipos dejan de funcionar: ", ["machines"], "."],
+  "80d3662466189bd3": "Public link address",
+  "59d5030da089b2f1": "Your own HTTPS address for this machine, such as https://t3.example.com, from a tunnel or reverse proxy you run. Links point at it instead of T3 Connect; changing or clearing it stops current links.",
+  "52bd700547025b1c": "public link address",
+  "50c1d6ee06258f63": "Enter an HTTPS address with no path, such as https://t3.example.com.",
+  "f75092194fde0af5": "beta share guest invite link teammate watch t3 connect tunnel public address https proxy",
+  "eff0819d4ff9dbd9": "guest links public address url https origin tunnel reverse proxy cloudflare without t3 connect",
+  "6791251420b3e571": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect, or set a public link address, to use guest links.",
+  "cd24900f08eb1ffc": ["Share a thread with a guest who watches it live and sends messages you approve. Needs T3 Connect (link this machine in", " ", { "t": "Link", "i": 1, "c": "Sharing & access" }, ") or the address below. Turning it off stops every guest link."]
 }
