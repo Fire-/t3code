@@ -1,12 +1,16 @@
 # Memory
 
-Memory carries short facts from one thread to the next: how you like replies, why a decision was made, a trap to avoid. It is on by default.
+Memory carries what one thread learned to the next: how you like replies, why a decision was made, what was done last week. It is on by default.
 
 ## How it works
 
-Agents save a fact when they learn something worth keeping, or when you ask them to: "remember that prices are stored in cents". Each fact is one short line, and is either **global** or belongs to one **project**.
+Memory has two parts.
 
-A new thread starts with a small note holding the global facts and its project's facts. The note is fixed when the thread begins, so a fact saved later reaches the next thread, not the ones already open. Agents can also search memory while they work, including facts the note had no room for.
+**Facts** are short lines that agents save when they learn something worth keeping, or when you ask them to: "remember that prices are stored in cents". Each fact is either **global** or belongs to one **project**.
+
+The **timeline** says what was done in a project. When a thread has been quiet for about ten minutes, T3 Code writes one line about the work in it. A thread with only a few new messages since its last line waits a day. As lines add up, older ones are merged into broader summaries, so the timeline stays short however long the project runs. Only work done while memory is set to **Full** gets a line. Subagents, side chats, and workflow steps do not.
+
+A new thread starts with a small note: the global facts, its project's facts, and its project's timeline, with the latest line of up to three other projects. The note is fixed when the thread begins, so something saved later reaches the next thread, not the ones already open. While they work, agents can also search memory and open a timeline line to find the thread behind it.
 
 Subagents and forks share the note of the thread they came from. They can search memory but not save to it.
 
@@ -18,23 +22,32 @@ Open **Settings → Memory**. Choose a project at the top to see only its facts,
 - **Search only** marks a fact the note has no room for. Agents still find it by searching. Pin it, or archive others, to bring it into the note.
 - **Preview** shows the exact note a new thread would get.
 - **Archived** facts stay out of new notes, but a search can still find them.
+- **Timeline** shows the lines of the project you chose, newest first. Open a line to see the two it sums up, down to single threads. You can delete one thread's line, or clear the whole timeline.
 
-## Turn memory off
+## Choose how much is remembered
 
-Use the switch at the top of **Settings → Memory**. With **All projects** selected it applies everywhere; choose a project first to turn off only that one. When memory is off for a project, its new threads get no note, its agents cannot save or search, and other projects cannot see its facts.
+Set **Agent memory** at the top of **Settings → Memory**. With **All projects** selected it applies everywhere; choose a project first to change only that one.
 
-Turning memory off deletes nothing, and open threads keep the note they started with.
+- **Full** keeps facts and the timeline. This is the default.
+- **Facts** keeps facts only. No chat is summarized.
+- **Off** turns memory off. New threads get no note, agents cannot save or search, and other projects cannot see this one's facts or timeline.
+
+Changing the setting deletes nothing, and open threads keep the note they started with. Work done while the timeline was off is never summarized, even after you turn it on again.
 
 ## Privacy
 
-- Facts are stored in T3 Code's database on the environment that runs your threads. Memory does not sync between environments.
-- The note goes to whichever provider runs the thread. **A fact learned in a Claude thread can be sent to OpenAI or any other provider you use.** Turn memory off for projects where that is not acceptable.
+- Facts and the timeline are stored in T3 Code's database on the environment that runs your threads. Memory does not sync between environments.
+- To write the timeline, T3 Code sends parts of your chats to the model that writes thread titles, set in **Settings → Threads → [Text generation model](./text-generation.md)**. Choose **Facts** for projects where that is not acceptable.
+- The note goes to whichever provider runs the thread. **What a Claude thread learned can be sent to OpenAI or any other provider you use.** Turn memory off for projects where that is not acceptable.
 - Threads shared with a [guest link](./guest-links.md), threads started by a linked environment, and outside MCP clients get no note and no memory tools. Memory results already shown in a thread are visible to guests, like any other tool result.
-- T3 Code stops agents from saving text that looks like a password, token, or key, and warns you when you do it yourself. The check catches common formats only, so do not rely on it.
+- Threads shared with a guest link or started by a linked environment are not summarized either.
+- T3 Code stops agents from saving text that looks like a password, token, or key, and warns you when you do it yourself. A summary that looks like that is replaced by the thread's title. The check catches common formats only, so do not rely on it.
 
-## Delete a fact
+## Delete what is saved
 
 Deleting a fact also deletes the older versions it replaced. Open threads keep the note they have unless you choose **Remove from open threads too**; those threads then reload once on their next message.
+
+Deleting a thread, or its line in the timeline, removes that line at once. The broader summaries above it are then written again from what is left. Clearing a timeline deletes every line but keeps the threads.
 
 Some copies are out of reach. Droid sessions keep the text they started with, a provider keeps what was already sent to it, and database backups may hold deleted text for a while. If a secret was saved, change the secret.
 

@@ -507,14 +507,17 @@ import {
 } from "./homeWidget.ts";
 import {
   MemoryDeleteFactInput,
+  MemoryDeleteTimelineInput,
   MemoryFact,
   MemoryFactsInput,
   MemoryFactsSnapshot,
+  MemoryListTimelineInput,
   MemoryPreview,
   MemoryPreviewInput,
   MemoryRequestError,
   MemorySaveFactInput,
   MemorySetFactArchivedInput,
+  MemoryTimeline,
 } from "./memory.ts";
 import {
   SecretRequestAnswerInput,
@@ -740,6 +743,8 @@ export const WS_METHODS = {
   memorySetFactArchived: "memory.setFactArchived",
   memoryDeleteFact: "memory.deleteFact",
   memoryPreview: "memory.preview",
+  memoryListTimeline: "memory.listTimeline",
+  memoryDeleteTimeline: "memory.deleteTimeline",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
@@ -2782,6 +2787,17 @@ const WsMemoryPreviewRpc = Rpc.make(WS_METHODS.memoryPreview, {
   error: Schema.Union([MemoryRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsMemoryListTimelineRpc = Rpc.make(WS_METHODS.memoryListTimeline, {
+  payload: MemoryListTimelineInput,
+  success: MemoryTimeline,
+  error: Schema.Union([MemoryRequestError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryDeleteTimelineRpc = Rpc.make(WS_METHODS.memoryDeleteTimeline, {
+  payload: MemoryDeleteTimelineInput,
+  error: Schema.Union([MemoryRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -2952,6 +2968,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsMemorySetFactArchivedRpc,
   WsMemoryDeleteFactRpc,
   WsMemoryPreviewRpc,
+  WsMemoryListTimelineRpc,
+  WsMemoryDeleteTimelineRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,

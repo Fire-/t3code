@@ -85,6 +85,41 @@ export const MemoryPreview = Schema.Struct({
 });
 export type MemoryPreview = typeof MemoryPreview.Type;
 
+export const MemoryTimelineEntry = Schema.Struct({
+  /** Without a project number: the request names the project. */
+  id: MemoryNodeRef,
+  /** YYYY-MM-DD, in the environment's time zone. */
+  firstDate: Schema.String,
+  lastDate: Schema.String,
+  /** Null while the summary is waiting to be written. */
+  text: Schema.NullOr(Schema.String),
+  /** It sums up two older entries, which `memory.listTimeline` returns for its id. */
+  expandable: Schema.Boolean,
+  /** The one thread an entry that sums up nothing else is about. */
+  thread: Schema.NullOr(Schema.Struct({ threadId: ThreadId, title: Schema.String })),
+});
+export type MemoryTimelineEntry = typeof MemoryTimelineEntry.Type;
+
+export const MemoryListTimelineInput = Schema.Struct({
+  projectId: ProjectId,
+  /** Lists what this entry sums up. Absent lists the few entries that cover the whole timeline. */
+  node: Schema.optionalKey(MemoryNodeRef),
+});
+export type MemoryListTimelineInput = typeof MemoryListTimelineInput.Type;
+
+export const MemoryTimeline = Schema.Struct({
+  /** Oldest first, without deleted ones. */
+  entries: Schema.Array(MemoryTimelineEntry),
+});
+export type MemoryTimeline = typeof MemoryTimeline.Type;
+
+export const MemoryDeleteTimelineInput = Schema.Struct({
+  projectId: ProjectId,
+  /** One thread's entry. Absent clears the project's whole timeline. */
+  node: Schema.optionalKey(MemoryNodeRef),
+});
+export type MemoryDeleteTimelineInput = typeof MemoryDeleteTimelineInput.Type;
+
 /** Carries no fact text or id: errors reach logs and traces. */
 export class MemoryRequestError extends Schema.TaggedError<MemoryRequestError>()(
   "MemoryRequestError",

@@ -140,6 +140,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.memorySetFactArchived]: "memory",
   [WS_METHODS.memoryDeleteFact]: "memory",
   [WS_METHODS.memoryPreview]: "memory",
+  [WS_METHODS.memoryListTimeline]: "memory",
+  [WS_METHODS.memoryDeleteTimeline]: "memory",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",
   [WS_METHODS.scheduledTasksDelete]: "scheduledTasks",

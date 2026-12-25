@@ -4,7 +4,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import { AgentMemoryMode, DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import {
   MEMORY_BLOCK_MAX_BYTES,
   MEMORY_FACT_MAX_BYTES,
@@ -62,10 +62,10 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Label } from "../ui/label";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { MemoryTimelineSection } from "./MemoryTimelineSection";
 import {
   SettingResetButton,
   SettingsLoadingNotice,
@@ -76,7 +76,11 @@ import {
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsThreadLink } from "./SettingsThreadLink";
-import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import {
+  useScopedSettings,
+  useScopedSettingsMixed,
+  useUpdateScopedSettings,
+} from "./useScopedSettings";
 
 const GLOBAL = "global";
 
@@ -132,10 +136,27 @@ export function MemorySettingsPanel() {
   );
 }
 
+const MODE_LABELS: Record<AgentMemoryMode, string> = {
+  off: msg("Off"),
+  facts: msg("Facts"),
+  full: msg("Full"),
+};
+const MODE_DESCRIPTIONS: Record<AgentMemoryMode, string> = {
+  off: msg("Agents save nothing, and new threads start without a note."),
+  facts: msg(
+    "Agents save short facts, and each new thread starts with a note of them. A fact learned with one provider can be sent to any other provider you use.",
+  ),
+  full: msg(
+    "Agents save short facts, and T3 Code sums up finished work in a timeline. Each new thread starts with a note of both. The text generation provider receives parts of your chats to write the summaries, and any provider you use can receive the note.",
+  ),
+};
+
 function MemoryModeSection() {
   const gt = useGT();
+  const messages = useMessages();
   const setting = useSearchableSetting();
   const mode = useScopedSettings((settings) => settings.agentMemory);
+  const mixed = useScopedSettingsMixed(["agentMemory"]);
   const updateSettings = useUpdateScopedSettings();
   const row = setting("agent-memory");
   return (
@@ -145,10 +166,9 @@ function MemoryModeSection() {
         settingKeys={["agentMemory"]}
         {...row}
         description={
-          <T>
-            Agents save short facts, and each new thread starts with a note of them. A fact learned
-            with one provider can be sent to any other provider you use.
-          </T>
+          mixed
+            ? gt`The selected targets use different memory modes.`
+            : messages(MODE_DESCRIPTIONS[mode])
         }
         status={<T>A change applies to new threads. Open threads keep the note they have.</T>}
         resetAction={
@@ -160,11 +180,27 @@ function MemoryModeSection() {
           ) : null
         }
         control={
-          <Switch
-            checked={mode !== "off"}
-            aria-label={row.title}
-            onCheckedChange={(checked) => updateSettings({ agentMemory: checked ? "full" : "off" })}
-          />
+          <Select
+            value={mixed ? null : mode}
+            onValueChange={(value) => {
+              if (value !== null) updateSettings({ agentMemory: value });
+            }}
+          >
+            <SelectTrigger size="sm" className="w-full sm:w-32" aria-label={row.title}>
+              <SelectValue>
+                {(value: AgentMemoryMode | null) =>
+                  value === null ? gt`Mixed` : messages(MODE_LABELS[value])
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end" alignItemWithTrigger={false}>
+              {AgentMemoryMode.literals.map((value) => (
+                <SelectItem key={value} hideIndicator value={value}>
+                  {messages(MODE_LABELS[value])}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         }
       />
     </SettingsSection>
@@ -285,6 +321,12 @@ function EnvironmentMemory({
           ))
         )}
       </SettingsSection>
+      <MemoryTimelineSection
+        key={projectId}
+        environmentId={environmentId}
+        projectId={projectId}
+        projectName={projectName(projectId)}
+      />
       <MemoryPreviewSection environmentId={environmentId} projectId={projectId} />
       {groups !== null && groups.inactive.length > 0 ? (
         <FoldedSettingsSection

@@ -1461,6 +1461,10 @@ export function createServerEnvironmentAtoms<R, E>(
     label: "environment-data:server:memory:facts",
     tag: WS_METHODS.memorySubscribeFacts,
   });
+  // Kept alive so a swept node does not reset the count and fake a refresh.
+  const memoryTimelineRevision = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(Atom.keepAlive),
+  );
   // Keyed by a JSON array of environment ids, like the compaction notice, to read them as one.
   const workflowsLiveAcross = Atom.family((environmentIdsKey: string) => {
     const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
@@ -1789,8 +1793,17 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.memoryPreview,
       refreshTrigger: ({ environmentId }) => {
         const live = memoryFactsLive({ environmentId, input: {} });
-        return Atom.make((get) => Option.getOrUndefined(AsyncResult.value(get(live)))?.facts);
+        const facts = Atom.make(
+          (get) => Option.getOrUndefined(AsyncResult.value(get(live)))?.facts,
+        );
+        return Atom.make((get) => [get(facts), get(memoryTimelineRevision(environmentId))]);
       },
+    }),
+    memoryTimeline: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:memory:timeline",
+      tag: WS_METHODS.memoryListTimeline,
+      staleTimeMs: 0,
+      refreshTrigger: ({ environmentId }) => memoryTimelineRevision(environmentId),
     }),
     // A cold transcript scan is measured in seconds, so persist settled daily summaries
     // locally and keep results warm across window switches and revisits. Automatic reads
@@ -2177,6 +2190,16 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.memoryDeleteFact,
       scheduler: configScheduler,
       concurrency: configConcurrency,
+    }),
+    deleteMemoryTimeline: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:memory:delete-timeline",
+      tag: WS_METHODS.memoryDeleteTimeline,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(memoryTimelineRevision(environmentId), (count) => count + 1),
+        ),
     }),
     deleteScheduledTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:delete",

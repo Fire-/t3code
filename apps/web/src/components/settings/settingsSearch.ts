@@ -1357,6 +1357,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("memory remember add edit pin archive restore delete preview")],
   },
   {
+    id: "memory-timeline",
+    title: msg("Timeline"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("memory history past work summaries threads clear delete entry")],
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",

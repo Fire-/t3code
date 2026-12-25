@@ -38,7 +38,9 @@ test(
     const preview = browser.locator("#memory-preview button");
     await screen.getByRole("button", "Project scope: All projects").tap();
     await screen.getByRole("menuitemradio").filter({ hasText: "demo" }).tap();
-    await screen.getByRole("switch", "Agent memory").tap();
+    await expect(screen.getByText("Nothing yet.", { exact: false })).toBeVisible();
+    await screen.getByRole("combobox", "Agent memory").tap();
+    await screen.getByRole("option", "Off").tap();
     await expect(preview).toContainText("memory is off");
     await screen.getByRole("button", "Project scope: demo").tap();
     await screen.getByRole("menuitemradio").filter({ hasText: "All projects" }).tap();

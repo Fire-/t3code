@@ -4099,6 +4099,8 @@ const layerWsRpc = (
           [WS_METHODS.memorySetFactArchived]: (input) => memory.setFactArchived(input),
           [WS_METHODS.memoryDeleteFact]: (input) => memory.deleteFact(input),
           [WS_METHODS.memoryPreview]: (input) => memory.preview(input),
+          [WS_METHODS.memoryListTimeline]: (input) => memory.listTimeline(input),
+          [WS_METHODS.memoryDeleteTimeline]: (input) => memory.deleteTimeline(input),
           [WS_METHODS.scheduledTasksDelete]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.delete(input)),

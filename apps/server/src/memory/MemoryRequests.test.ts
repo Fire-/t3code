@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -121,6 +121,74 @@ describe("MemoryRequests", () => {
         .deleteFact({ id, removeFromOpenThreads: false })
         .pipe(Effect.flip);
       assert.strictEqual(missing.reason, "not-found");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("lists the timeline from the top down, and deletes one entry or all of them", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const memory = yield* MemoryRequests.make;
+      const timeline = yield* MemoryTimeline.MemoryTimeline;
+      for (const day of [1, 2, 3]) {
+        const threadId = ThreadId.make(`thread-${day}`);
+        yield* sql`INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+          thread_id: threadId,
+          project_id: live,
+          title: `Thread ${day}`,
+          default_provider: "codex",
+          runtime_mode: "full-access",
+          interaction_mode: "default",
+          created_at: "2026-11-01T00:00:00.000Z",
+          updated_at: "2026-11-01T00:00:00.000Z",
+          payload_json: "{}",
+        })}`;
+        yield* timeline.follow({ threadId, projectId: live, coveredThrough: 0 });
+        yield* timeline.addLeaf({
+          threadId,
+          projectId: live,
+          coveredThrough: 0,
+          firstRun: 1,
+          lastRun: 1,
+          text: `Day ${day}`,
+          firstDate: `2026-11-0${day}`,
+          lastDate: `2026-11-0${day}`,
+          endedAt: `2026-11-0${day}T12:00:00.000Z`,
+          writtenBy: "test",
+        });
+      }
+      const top = yield* memory.listTimeline({ projectId: live });
+      const newest = {
+        id: "N2+1",
+        firstDate: "2026-11-03",
+        lastDate: "2026-11-03",
+        text: "Day 3",
+        expandable: false,
+        thread: { threadId: ThreadId.make("thread-3"), title: "Thread 3" },
+      };
+      assert.deepStrictEqual(top.entries, [
+        {
+          id: "N0+2",
+          firstDate: "2026-11-01",
+          lastDate: "2026-11-02",
+          text: null,
+          expandable: true,
+          thread: null,
+        },
+        newest,
+      ]);
+      const parts = (node: string) =>
+        memory
+          .listTimeline({ projectId: live, node })
+          .pipe(Effect.map(({ entries }) => entries.map(({ text }) => text)));
+      assert.deepStrictEqual(yield* parts("N0+2"), ["Day 1", "Day 2"]);
+      const refused = yield* memory
+        .deleteTimeline({ projectId: live, node: "N0+2" })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "not-found");
+      yield* memory.deleteTimeline({ projectId: live, node: "N0+1" });
+      assert.deepStrictEqual(yield* parts("N0+2"), ["Day 2"]);
+      yield* memory.deleteTimeline({ projectId: live });
+      assert.deepStrictEqual((yield* memory.listTimeline({ projectId: live })).entries, []);
     }).pipe(Effect.provide(layer)),
   );
 });
