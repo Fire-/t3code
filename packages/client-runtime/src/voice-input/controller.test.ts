@@ -219,6 +219,37 @@ describe("environment voice input", () => {
     ]);
   });
 
+  it.each([
+    [
+      "transcribes the kept file when the connection drops while a stream finishes",
+      "connection-lost",
+    ],
+    ["keeps a recording whose stream failed for a retry from its file", "transcription-failed"],
+  ] as const)("%s", async (_, code) => {
+    const transcribe = vi.fn<PreparedVoiceTranscription["transcribe"]>(async () => "from the file");
+    const finish = vi.fn(async (): Promise<string> => {
+      throw new VoiceTranscriptionError({ code, message: "stream ended" });
+    });
+    const harness = createHarness({
+      retryFailedRecording: true,
+      getTranscriber: () => ({
+        prepare: async () => ({ ...preparedTranscription(transcribe), streaming: { finish } }),
+      }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    if (code === "transcription-failed") {
+      expect(harness.controller.currentState).toMatchObject({ phase: "error", errorCode: code });
+      expect(harness.deleted).toEqual([]);
+      await harness.controller.start();
+    }
+    expect(finish).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledExactlyOnceWith("file:///voice.m4a", expect.anything());
+    expect(harness.recorder.record).toHaveBeenCalledOnce();
+    expect(harness.commits.map(({ text }) => text)).toEqual(["hello from the file"]);
+    expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+  });
+
   it("commits the raw transcript once when cleanup is skipped", async () => {
     const started = deferred<void>();
     const processed = deferred<string>();

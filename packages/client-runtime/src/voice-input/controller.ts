@@ -374,7 +374,7 @@ function transcriptionFailure(error: unknown): VoiceInputFailure {
   }
   if (isVoiceTranscriptionError(error)) {
     const failure = messageFromError(error);
-    return error.code === "transcription-failed"
+    return error.code === "transcription-failed" || error.code === "connection-lost"
       ? { ...failure, code: "transcription-failed" }
       : failure;
   }
@@ -706,14 +706,20 @@ export class VoiceInputController {
       try {
         const live = this.liveTranscription ? await this.liveTranscription : null;
         if (live && "error" in live) throw live.error;
-        fromFile = live?.text == null && !transcription.streaming;
+        fromFile = live?.text == null;
         transcript =
           live?.text ??
-          (await runTranscriptionOperation(() =>
-            transcription.streaming
-              ? transcription.streaming.finish({ signal })
-              : transcription.transcribe(recordingUri!, { signal }),
-          ));
+          (await runTranscriptionOperation(async () => {
+            if (transcription.streaming) {
+              try {
+                return await transcription.streaming.finish({ signal });
+              } catch (error) {
+                if (errorCode(error) !== "connection-lost" || !recordingUri || signal.aborted)
+                  throw error;
+              }
+            }
+            return transcription.transcribe(recordingUri!, { signal });
+          }));
       } catch (error) {
         if (this.isCurrent(operationToken)) {
           if (
@@ -725,7 +731,11 @@ export class VoiceInputController {
             this.retryRecording = {
               uri: recordingUri,
               ownerKey: capturedDraft.ownerKey,
-              transcription,
+              // A stream finishes once, so a retry reads the file instead.
+              transcription: {
+                locale: transcription.locale,
+                transcribe: (uri, options) => transcription.transcribe(uri, options),
+              },
             };
           }
           this.setFailure(transcriptionFailure(error), "retry");

@@ -380,6 +380,7 @@ import {
   readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
+  useEnvironmentScopeDenied,
   usePreparedConnection,
 } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
@@ -2379,13 +2380,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
-  const dictationDisabled =
-    !canOperateThread ||
-    environmentUnavailable !== null ||
+  const operateDenied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const draftTakesNoDictation =
+    operateDenied ||
     projectSelectionRequired ||
     isComposerApprovalState ||
     activePendingIsResponding ||
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
+  // A lost connection blocks a new dictation; the one in progress goes on without it.
+  const dictationDisabled =
+    draftTakesNoDictation || !canOperateThread || environmentUnavailable !== null;
   const openDraftRoute = () =>
     void (routeKind === "draft" && typeof composerDraftTarget === "string"
       ? navigate({
@@ -2436,7 +2440,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectId: activeProjectId,
     projectName,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
-    disabled: dictationDisabled,
+    disabled: draftTakesNoDictation,
     label: activeThread?.title ?? null,
     presented: !hiddenThread,
     allowDraftEdits: true,
@@ -2580,6 +2584,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <ComposerDictationLevelPill
         ownerKey={questionAttachmentTarget ?? composerDraftTargetKey}
         live={speechInput.state.phase === "recording"}
+        reconnecting={
+          speechInput.reconnecting ? { onDiscard: () => speechInput.cancel() } : undefined
+        }
       />
     </div>
   ) : null;
@@ -2589,8 +2596,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     () => void speechInput.setup.cancelDownload(),
   );
   const startSetupRecording = useStableCallback(() => void speechInput.setup.startRecording());
-  // Another draft's recording dims this mic in place, so the footer keeps its width.
-  const showMic = speechInput.available || speechDownload || speechInput.busyElsewhere;
+  // Another draft's recording or a lost connection dims this mic in place, so the footer keeps its
+  // width, and a dictation in progress always keeps its Stop.
+  const showMic =
+    speechInput.available ||
+    speechDownload ||
+    speechInput.busyElsewhere ||
+    voiceInputActive ||
+    speechInput.reconnecting;
   const speechControls =
     showMic || speechInput.state.phase === "error" ? (
       <>
@@ -2610,6 +2623,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ComposerSpeechControls
             floatingStatus
             download={speechDownload}
+            reconnecting={speechInput.reconnecting}
             state={speechInput.state}
             shortcutLabel={dictationShortcutLabel}
             rawAudio={speechInput.rawAudio}
