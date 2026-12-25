@@ -3455,6 +3455,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.instanceOf(longMonogram, Orchestrator.OrchestratorDispatchError);
       yield* setGroup("lifecycle-group-no-icon", group);
       const groupedShell = shellOf(yield* orchestrator.getShellSnapshot());
+      const leadId = ThreadId.make("runtime-layer-lifecycle-lead");
+      for (const supervisorThreadId of [leadId, null]) {
+        yield* orchestrator.dispatch({
+          type: "thread.supervisor.set",
+          commandId: CommandId.make(`lifecycle-supervisor-${supervisorThreadId}`),
+          threadId,
+          supervisorThreadId,
+        });
+        const shell = shellOf(yield* orchestrator.getShellSnapshot());
+        assert.equal(shell.supervisorThreadId, supervisorThreadId ?? undefined);
+        // Like a tag, a supervisor is not activity.
+        assert.equal(
+          DateTime.toEpochMillis(shell.updatedAt),
+          DateTime.toEpochMillis(groupedShell.updatedAt),
+        );
+      }
       assert.deepEqual(groupedShell.group, group);
       assert.equal(
         DateTime.toEpochMillis(groupedShell.updatedAt),

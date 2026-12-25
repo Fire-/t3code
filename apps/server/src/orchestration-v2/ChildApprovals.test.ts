@@ -17,7 +17,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -31,7 +34,6 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ThreadAssociations from "./ThreadAssociations.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -212,8 +214,13 @@ const setupSupervised = Effect.fn("setupSupervised")(function* (
 ) {
   const lead = yield* startThread(name, "lead", "Lead");
   const supervised = yield* startThread(name, "supervised", "Upgrades");
-  const { stateDir } = yield* ServerConfig.ServerConfig;
-  yield* ThreadAssociations.setSupervisor(stateDir, supervised.threadId, lead.threadId);
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* orchestrator.dispatch({
+    type: "thread.supervisor.set",
+    commandId: CommandId.make(`supervise-${name}`),
+    threadId: supervised.threadId,
+    supervisorThreadId: lead.threadId,
+  });
   const opened = yield* openRequest(name, supervised.threadId, supervised.run, { kind });
   return { leadThreadId: lead.threadId, supervisedThreadId: supervised.threadId, ...opened };
 });
@@ -288,14 +295,56 @@ it.effect("wakes the supervisor about a question with the call that answers it",
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("moves supervisors from the associations file onto threads that never had one", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const lead = yield* startThread("import", "lead", "Lead");
+    const cleared = yield* startThread("import", "cleared", "Cleared");
+    const linked = yield* startThread("import", "linked", "Linked");
+    yield* orchestrator.dispatch({
+      type: "thread.supervisor.set",
+      commandId: CommandId.make("import-clear"),
+      threadId: cleared.threadId,
+      supervisorThreadId: null,
+    });
+    const link = { supervisor: { threadId: lead.threadId } };
+    yield* fs.writeFileString(
+      path.join(stateDir, "thread-associations.json"),
+      JSON.stringify({ missing: link, [cleared.threadId]: link, [linked.threadId]: link }),
+    );
+    const imported = yield* orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (event) => event.type === "thread.tags-updated" && event.threadId === linked.threadId,
+      ),
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    yield* reactor.start();
+    yield* Fiber.join(imported);
+
+    assert.equal((yield* projections.getThread(linked.threadId)).supervisorThreadId, lead.threadId);
+    assert.isNull((yield* projections.getThread(cleared.threadId)).supervisorThreadId);
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
 it.effect("leaves a delegated child's approval to its parent even with a supervisor set", () =>
   Effect.gen(function* () {
     const reactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
-    const { projections, parentThreadId, childThreadId, request } =
+    const { orchestrator, projections, parentThreadId, childThreadId, request } =
       yield* setup("delegated-supervised");
     const lead = yield* startThread("delegated-supervised", "lead", "Lead");
-    const { stateDir } = yield* ServerConfig.ServerConfig;
-    yield* ThreadAssociations.setSupervisor(stateDir, childThreadId, lead.threadId);
+    yield* orchestrator.dispatch({
+      type: "thread.supervisor.set",
+      commandId: CommandId.make("supervise-delegated"),
+      threadId: childThreadId,
+      supervisorThreadId: lead.threadId,
+    });
     yield* reactor.handle(request);
     assert.equal((yield* wakesOf(projections, parentThreadId)).length, 1);
     assert.equal((yield* wakesOf(projections, lead.threadId)).length, 0);

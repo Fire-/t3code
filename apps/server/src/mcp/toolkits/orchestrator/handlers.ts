@@ -2,8 +2,6 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
-import * as ServerConfig from "../../../config.ts";
-import * as ThreadAssociations from "../../../orchestration-v2/ThreadAssociations.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -206,22 +204,7 @@ const handlers = {
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const read = yield* service.readThread(scope, input);
-        const { stateDir } = yield* ServerConfig.ServerConfig;
-        // The read still answers when the side file cannot be read; it just omits the supervisor.
-        const supervisorThreadId = yield* ThreadAssociations.supervisorOf(
-          stateDir,
-          read.thread.threadId,
-        ).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("reading a thread's supervisor failed", { error }).pipe(
-              Effect.as(undefined),
-            ),
-          ),
-        );
-        return supervisorThreadId === undefined
-          ? read
-          : { ...read, thread: { ...read.thread, supervisorThreadId } };
+        return yield* service.readThread(scope, input);
       }),
     ),
     (input, _environmentId, read) =>

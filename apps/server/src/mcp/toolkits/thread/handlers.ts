@@ -31,7 +31,6 @@ import {
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
-import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ChildApprovals from "../../../orchestration-v2/ChildApprovals.ts";
@@ -198,29 +197,17 @@ const readApproval = Effect.fn("mcp.readApproval")(function* (input: {
   };
 });
 
-const associationsUnavailable = () =>
-  new OrchestratorMcpFailure({
-    code: "orchestration_error",
-    message: "The thread associations file could not be read or written.",
-  });
-
-const threadConfiguration = Effect.fn("mcp.threadConfiguration")(function* (
+const threadConfiguration = (
   thread: Pick<
     OrchestrationV2ThreadProjection["thread"],
-    "id" | "modelSelection" | "runtimeMode" | "interactionMode"
+    "id" | "modelSelection" | "runtimeMode" | "interactionMode" | "supervisorThreadId"
   >,
-) {
-  const { stateDir } = yield* ServerConfig.ServerConfig;
-  const supervisorThreadId = yield* ThreadAssociations.supervisorOf(stateDir, thread.id).pipe(
-    Effect.mapError(associationsUnavailable),
-  );
-  return {
-    threadId: thread.id,
-    modelSelection: thread.modelSelection,
-    runtimeMode: thread.runtimeMode,
-    interactionMode: thread.interactionMode,
-    ...(supervisorThreadId === undefined ? {} : { supervisorThreadId }),
-  };
+) => ({
+  threadId: thread.id,
+  modelSelection: thread.modelSelection,
+  runtimeMode: thread.runtimeMode,
+  interactionMode: thread.interactionMode,
+  ...(thread.supervisorThreadId == null ? {} : { supervisorThreadId: thread.supervisorThreadId }),
 });
 
 const checkSupervisor = Effect.fn("mcp.checkSupervisor")(function* (
@@ -385,7 +372,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         const {
           projection: { thread },
         } = yield* readThread(input.threadId);
-        return yield* threadConfiguration(thread);
+        return threadConfiguration(thread);
       }),
     ),
     // The supervisor gets wakes in its own thread, so it must be one this caller may write to.
@@ -428,12 +415,19 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             sequence = result.sequence;
           }
           if (supervisorThreadId !== undefined) {
-            const { stateDir } = yield* ServerConfig.ServerConfig;
-            yield* ThreadAssociations.setSupervisor(stateDir, thread.id, supervisorThreadId).pipe(
-              Effect.mapError(associationsUnavailable),
-            );
+            const result = yield* threads
+              .dispatch({
+                type: "thread.supervisor.set",
+                threadId: thread.id,
+                commandId: yield* newCommandId(),
+                supervisorThreadId,
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+            if (sequence === undefined)
+              return threadConfiguration({ ...thread, supervisorThreadId });
+            sequence = result.sequence;
           }
-          return sequence === undefined ? yield* threadConfiguration(thread) : { sequence };
+          return sequence === undefined ? threadConfiguration(thread) : { sequence };
         }),
     ),
   ),
@@ -467,17 +461,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         if (input.action === "deny" || input.action === "escalate") {
           const requestId = yield* required(input.requestId, "requestId");
           const { threads, scope, projection } = yield* readThread(input.threadId);
-          const { stateDir } = yield* ServerConfig.ServerConfig;
-          const supervisorThreadId =
-            ThreadAssociations.delegatingParentOf(projection.thread) === null
-              ? yield* ThreadAssociations.supervisorOf(stateDir, projection.thread.id).pipe(
-                  Effect.mapError(associationsUnavailable),
-                )
-              : undefined;
           return yield* ChildApprovals.answerChildApproval(threads, {
             commandId: yield* newCommandId(),
             callerThreadId: scope.thread?.threadId,
-            supervisorThreadId,
+            supervisorThreadId: projection.thread.supervisorThreadId ?? undefined,
             childThreadId: projection.thread.id,
             requestId,
             action:

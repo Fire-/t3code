@@ -108,21 +108,43 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const routeOf = Effect.fnUntraced(function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "lineage">,
-  ) {
+  const routeOf = (
+    thread: Pick<OrchestrationV2AppThread, "id" | "lineage" | "supervisorThreadId">,
+  ): WakeRoute | null => {
     const parentThreadId = ThreadAssociations.delegatingParentOf(thread);
-    if (parentThreadId !== null) {
-      return { to: "parent", threadId: parentThreadId } satisfies WakeRoute;
-    }
-    const supervisorThreadId = yield* ThreadAssociations.supervisorOf(stateDir, thread.id).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
-    return supervisorThreadId === undefined || supervisorThreadId === thread.id
+    if (parentThreadId !== null) return { to: "parent", threadId: parentThreadId };
+    const { supervisorThreadId } = thread;
+    return supervisorThreadId == null || supervisorThreadId === thread.id
       ? null
-      : ({ to: "supervisor", threadId: supervisorThreadId } satisfies WakeRoute);
-  });
+      : { to: "supervisor", threadId: supervisorThreadId };
+  };
+
+  // A cleared supervisor is null, so only a thread that never had one takes the file's.
+  const importStoredSupervisors = ThreadAssociations.storedSupervisors(stateDir).pipe(
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+    Effect.flatMap(
+      Effect.forEach(
+        ({ threadId, supervisorThreadId }) =>
+          Effect.gen(function* () {
+            const thread = yield* projections.getThread(threadId);
+            if (thread.deletedAt !== null || thread.supervisorThreadId !== undefined) return;
+            yield* engine.dispatch({
+              type: "thread.supervisor.set",
+              commandId: CommandId.make(`server:import-supervisor:${threadId}`),
+              threadId,
+              supervisorThreadId,
+            });
+          }).pipe(
+            Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.void }),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("importing a thread's supervisor failed", { threadId, cause }),
+            ),
+          ),
+        { discard: true },
+      ),
+    ),
+  );
 
   const linkTo = Effect.fnUntraced(function* (threadId: ThreadId, title: string) {
     const environmentId = Option.isSome(environment)
@@ -382,7 +404,7 @@ const make = Effect.gen(function* () {
         return;
       }
       const child = yield* projections.getThread(event.threadId);
-      const route = yield* routeOf(child);
+      const route = routeOf(child);
       if (route === null) return;
       const request = yield* projections.getRuntimeRequest(event.threadId, event.payload.id);
       if (event.payload.status !== "pending" || request?.status !== "pending") {
@@ -450,10 +472,9 @@ const make = Effect.gen(function* () {
         return Effect.succeed(event.payload.threadId);
       case "runtime-request.updated":
         return wakesParent(event.payload.kind)
-          ? projections.getThread(event.threadId).pipe(
-              Effect.flatMap(routeOf),
-              Effect.map((route) => route?.threadId ?? null),
-            )
+          ? projections
+              .getThread(event.threadId)
+              .pipe(Effect.map((thread) => routeOf(thread)?.threadId ?? null))
           : Effect.succeed(null);
       default:
         return Effect.succeed(null);
@@ -463,6 +484,7 @@ const make = Effect.gen(function* () {
   const start: DelegatedTaskQuestionReactor["Service"]["start"] = Effect.fn(
     "DelegatedTaskQuestionReactor.start",
   )(function* () {
+    yield* forkParked(importStoredSupervisors);
     const reactions = yield* KeyedLock.makeRunner<ThreadId>();
     yield* forkParked(
       Stream.runForEach(engine.streamReactorEvents("lifecycle"), (event) =>

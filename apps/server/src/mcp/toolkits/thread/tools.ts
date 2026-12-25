@@ -35,14 +35,11 @@ import {
   OrchestrationThreadSearchMatch,
 } from "@t3tools/contracts/threadSearch";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
-import * as ServerConfig from "../../../config.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -95,8 +92,6 @@ const commandTool = {
     SecureRandom.SecureRandom,
   ],
 };
-/** Reads or writes the supervisor in the thread associations file. */
-const associationDependencies = [ServerConfig.ServerConfig, FileSystem.FileSystem, Path.Path];
 // Its own tool, so a machine with Labs → Thread groups off advertises nothing about groups.
 const ThreadGroupTool = Tool.make("t3_thread_group", {
   ...commandTool,
@@ -168,7 +163,6 @@ const question = Schema.Struct({
 });
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
-  dependencies: [...commandTool.dependencies, ...associationDependencies],
   description:
     "Pending questions and approvals in a thread. Omit `threadId` for this thread. list: their ids. read: one by `requestId`. respond: answer a question with `answers`. For an approval in a task you delegated or a thread you supervise: deny with a `note` the thread reads as the reason, or escalate to the user with `recommendation` and `why`. Only the user can approve.",
   parameters: Schema.Struct({
@@ -221,11 +215,7 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
     }),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
-  dependencies: [
-    ...commandTool.dependencies,
-    ...associationDependencies,
-    ProviderRegistry.ProviderRegistry,
-  ],
+  dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
 }).annotate(Tool.Destructive, true);
 
 const ThreadTransferTool = Tool.make("t3_thread_transfer", {

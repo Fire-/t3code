@@ -234,6 +234,12 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
       }),
     ),
     clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+    supervise: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Default true: you supervise it, so its approvals and questions wake you. false: not.",
+      }),
+    ),
     notifyOnCompletion: Schema.optional(
       Schema.Boolean.annotate({
         description:

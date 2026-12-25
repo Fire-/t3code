@@ -17,7 +17,10 @@ import type {
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadReadResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -79,6 +82,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadListResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadListResult);
 
 const scope: McpInvocationContext.McpInvocationScope = {
   environmentId,
@@ -793,6 +797,13 @@ it.effect("t3_thread_configure sets and clears a supervisor that t3_thread_read 
       Effect.flatMap((read) => decodeThreadReadResult(read.structuredContent)),
       Effect.map((read) => read.thread.supervisorThreadId),
     );
+    const listSupervisor = call("t3_thread_list", { allProjects: true }).pipe(
+      Effect.flatMap((list) => decodeThreadListResult(list.structuredContent)),
+      Effect.map(
+        ({ threads }) =>
+          threads.find((thread) => thread.threadId === supervisedId)?.supervisorThreadId,
+      ),
+    );
 
     expect(declaredFailure(yield* configure({ supervisorThreadId: supervisedId }))).toMatchObject({
       code: "invalid_request",
@@ -822,11 +833,13 @@ it.effect("t3_thread_configure sets and clears a supervisor that t3_thread_read 
     });
     expect((yield* configure({})).structuredContent).toMatchObject({ supervisorThreadId: leadId });
     expect(yield* readSupervisor).toBe(leadId);
+    expect(yield* listSupervisor).toBe(leadId);
 
     const cleared = yield* configure({ supervisorThreadId: null });
     expect(cleared.isError).toBe(false);
     expect(cleared.structuredContent).not.toHaveProperty("supervisorThreadId");
     expect(yield* readSupervisor).toBeUndefined();
+    expect(yield* listSupervisor).toBeUndefined();
   }).pipe(
     Effect.provide(
       layerThreadAndOrchestratorServer({
