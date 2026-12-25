@@ -222,12 +222,29 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
       );
     }),
-    generateMemorySummary: Effect.fn("TextGeneration.generateMemorySummary")(function (input) {
-      return generate(
-        "generateMemorySummary",
-        input.modelSelection,
-        input.projectId,
-        (service, modelSelection) => service.generateMemorySummary({ ...input, modelSelection }),
+    // Skips `generate`: its fallbacks could send parts of a chat to a provider nobody picked for it.
+    generateMemorySummary: Effect.fn("TextGeneration.generateMemorySummary")(function* (input) {
+      const operation = "generateMemorySummary";
+      const { instanceId } = input.modelSelection;
+      const textGenerator = yield* textGenerators.runner(instanceId);
+      if (textGenerator !== undefined) {
+        return yield* TextGenerationOperations.fromRunner(
+          "TextGenerator",
+          textGenerator,
+        ).generateMemorySummary(input);
+      }
+      const instance = yield* registry.getInstance(instanceId);
+      if (instance !== undefined && !(yield* instance.snapshot.getSnapshot).enabled) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: `${instanceId} is disabled.`,
+        });
+      }
+      return yield* installationGate.execute(
+        instanceId,
+        resolveInstance(registry, operation, instanceId).pipe(
+          Effect.flatMap((service) => service.generateMemorySummary(input)),
+        ),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(
