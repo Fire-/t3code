@@ -298,6 +298,17 @@ export const NotificationMode = Schema.Literals([
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
+/** Which threads may alert this client. */
+export const NotificationScope = Schema.Literals(["all", "followed", "off"]);
+export type NotificationScope = typeof NotificationScope.Type;
+
+/** `keys` are the thread and any parent it alerts for; following either is enough. */
+export const notificationScopeIncludes = (
+  scope: NotificationScope,
+  followed: ReadonlySet<string>,
+  keys: ReadonlyArray<string>,
+): boolean => scope === "all" || (scope === "followed" && keys.some((key) => followed.has(key)));
+
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
 const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
@@ -471,6 +482,15 @@ export const ClientSettingsSchema = Schema.Struct({
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   notificationsOnlyWhenNeeded: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
+  notificationScope: NotificationScope.pipe(
+    Schema.withDecodingDefault(Effect.succeed("all" as const)),
+  ),
+  /** The server pushes to this browser while no T3 Code window is visible. */
+  pushNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Thread keys (client-runtime `threadKey`) followed on this client only. */
+  followedThreadKeys: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
   diffColorScheme: DiffColorScheme.pipe(
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),

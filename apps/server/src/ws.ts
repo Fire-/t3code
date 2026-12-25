@@ -266,6 +266,7 @@ import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as LinkPreviews from "./linkPreview/LinkPreviews.ts";
+import * as WebPush from "./webPush/WebPush.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -3551,6 +3552,7 @@ const layerWsRpc = (
         const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
         const npmRelease = yield* NpmRelease.NpmRelease;
         const linkPreviews = yield* LinkPreviews.LinkPreviews;
+        const webPush = yield* WebPush.WebPush;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -4377,6 +4379,8 @@ const layerWsRpc = (
           [WS_METHODS.serverUpdateServer]: (input) => serverSelfUpdate.update(input),
           [WS_METHODS.serverGetNpmRelease]: (input) => npmRelease.get(input),
           [WS_METHODS.linkPreviewGet]: (input) => linkPreviews.get(input),
+          [WS_METHODS.webPushPublicKey]: () => webPush.publicKey,
+          [WS_METHODS.webPushSyncClient]: (input) => webPush.syncClient(input, currentSessionId),
           [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
             ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>
