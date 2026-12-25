@@ -20,11 +20,13 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import type { FilesystemGetMetadataInput } from "@t3tools/contracts/filesystem";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ProjectReadFileInput } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -33,6 +35,7 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { createHashHistory, type RouterHistory } from "@tanstack/react-router";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -81,6 +84,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
@@ -1794,4 +1798,120 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+const LINKED_NOTES: Readonly<Record<string, string>> = {
+  "notes/alpha.md": "# Alpha note\n\nContinue in [the beta note](beta.md).\n",
+  "notes/beta.md": "# Beta note\n\nContinue in [the gamma note](gamma.md).\n",
+  "notes/gamma.md": "# Gamma note\n",
+};
+
+function threadLinkingToAlpha(name: string): FakeThread {
+  const thread = threadWithHistory(name, 1);
+  return {
+    ...thread,
+    items: thread.items.map((item) =>
+      item.type === "assistant_message"
+        ? { ...item, text: "Start with [the alpha note](notes/alpha.md)." }
+        : item,
+    ),
+  };
+}
+
+async function openNotesThread(name: string, history?: RouterHistory) {
+  const thread = threadLinkingToAlpha(name);
+  const path = `/${ENVIRONMENT_ID}/${thread.id}`;
+  await using stack = new AsyncDisposableStack();
+  stack.use(installFakeEnvironment([thread]));
+  stack.use(
+    answerRpc(WS_METHODS.projectsReadFile, ({ relativePath }: ProjectReadFileInput) => {
+      const contents = LINKED_NOTES[relativePath] ?? "";
+      return Effect.succeed({
+        relativePath,
+        contents,
+        byteLength: contents.length,
+        truncated: false,
+      });
+    }),
+  );
+  stack.use(
+    answerRpc(WS_METHODS.filesystemGetMetadata, ({ paths }: FilesystemGetMetadataInput) =>
+      Effect.succeed({ entries: paths.map(() => ({ kind: "file" as const })) }),
+    ),
+  );
+  stack.use(
+    answerRpc(WS_METHODS.projectsSearchEntries, () =>
+      Effect.succeed({ entries: [], truncated: false }),
+    ),
+  );
+  const app = stack.use(await openApp(history ? "/" : path, undefined, history));
+  if (history) {
+    await app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: thread.id },
+    });
+  }
+  await expect.element(page.getByRole("link", { name: "the alpha note" })).toBeVisible();
+  const resources = stack.move();
+  return { app, path, [Symbol.asyncDispose]: () => resources.disposeAsync() };
+}
+
+const fileDialog = () => page.getByRole("dialog");
+const fileHeading = (name: string) => fileDialog().getByRole("heading", { name });
+const backToFile = () => fileDialog().getByRole("button", { name: /^Back to / });
+
+// These tests load no app styles, so unstyled parts of the page can cover the dialog's buttons.
+async function pressInFileDialog(name: string) {
+  const button = fileDialog().getByRole("button", { name });
+  await expect.element(button).toBeVisible();
+  (button.element() as HTMLElement).click();
+}
+
+async function followFileLink(name: string, opened: string) {
+  await page.getByRole("link", { name }).click();
+  await expect.element(fileHeading(opened)).toBeVisible();
+}
+
+it("a file opened from inside the file dialog has a way back to the one before it", async () => {
+  await page.viewport(1280, 900);
+  await using _thread = await openNotesThread("arrow");
+  await followFileLink("the alpha note", "Alpha note");
+  await expect.element(backToFile()).not.toBeInTheDocument();
+
+  await followFileLink("the beta note", "Beta note");
+  await followFileLink("the gamma note", "Gamma note");
+  await pressInFileDialog("Back to beta.md");
+  await expect.element(fileHeading("Beta note")).toBeVisible();
+  await pressInFileDialog("Back to alpha.md");
+  await expect.element(fileHeading("Alpha note")).toBeVisible();
+  await expect.element(backToFile()).not.toBeInTheDocument();
+  expect(document.activeElement?.closest("[role=dialog]")).not.toBeNull();
+
+  // Closing forgets the files, so the chat's next link starts over.
+  await followFileLink("the beta note", "Beta note");
+  await pressInFileDialog("Close");
+  await expect.element(fileDialog()).not.toBeInTheDocument();
+  await followFileLink("the alpha note", "Alpha note");
+  await expect.element(backToFile()).not.toBeInTheDocument();
+});
+
+it("the phone's back gesture steps back through the file dialog's files, then closes only the dialog", async () => {
+  await page.viewport(414, 896);
+  const startHref = window.location.href;
+  using _href = {
+    [Symbol.dispose]: () => window.history.replaceState(window.history.state, "", startHref),
+  };
+  window.history.replaceState(null, "", "#/");
+  await using thread = await openNotesThread("phone-back", createHashHistory());
+  await followFileLink("the alpha note", "Alpha note");
+  await followFileLink("the beta note", "Beta note");
+
+  window.history.back();
+  await expect.element(fileHeading("Alpha note")).toBeVisible();
+  await vi.waitFor(() => expect(window.location.hash).toBe(`#${thread.path}`));
+
+  window.history.back();
+  await expect.element(fileDialog()).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(window.location.hash).toBe(`#${thread.path}`));
+  await expect.element(page.getByRole("link", { name: "the alpha note" })).toBeVisible();
 });
