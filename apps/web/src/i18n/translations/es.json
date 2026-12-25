@@ -392,6 +392,8 @@
   "908dcdf50baff70c": [["count", "plural", { "one": ["Intentó guardar ", ["count"], " dato en la memoria"], "other": ["Intentó guardar ", ["count"], " datos en la memoria"] }]],
   "91bc40bdbb2ea4bf": [["count", "plural", { "one": ["Olvidó ", ["count"], " dato"], "other": ["Olvidó ", ["count"], " datos"] }]],
   "53a17a0a8399e132": [["count", "plural", { "one": ["Intentó olvidar ", ["count"], " dato"], "other": ["Intentó olvidar ", ["count"], " datos"] }]],
+  "5c8662a22293f35c": [["count", "plural", { "one": ["Leyó la cronología de la memoria ", ["count"], " vez"], "other": ["Leyó la cronología de la memoria ", ["count"], " veces"] }]],
+  "8fdf657b75bd84a1": [["count", "plural", { "one": ["Intentó leer la cronología de la memoria ", ["count"], " vez"], "other": ["Intentó leer la cronología de la memoria ", ["count"], " veces"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Revisó los servidores MCP ", ["count"], " vez"], "other": ["Revisó los servidores MCP ", ["count"], " veces"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"], "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Configuró ", ["count"], " servidor MCP"], "other": ["Configuró ", ["count"], " servidores MCP"] }]],
@@ -2194,6 +2196,20 @@
     ]
   ],
   "747d6b50ff600c89": [["status", "select", { "completed": "Olvidó un dato", "declined": "Se rechazó olvidar un dato", "failed": "No se pudo olvidar un dato", "inProgress": "Olvidando un dato", "other": "Olvidando un dato", "stopped": "Se dejó de olvidar un dato" }]],
+  "04612442f799fb13": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leyó la cronología de la memoria",
+        "declined": "Se rechazó leer la cronología de la memoria",
+        "failed": "No se pudo leer la cronología de la memoria",
+        "inProgress": "Leyendo la cronología de la memoria",
+        "other": "Leyendo la cronología de la memoria",
+        "stopped": "Se dejó de leer la cronología de la memoria"
+      }
+    ]
+  ],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "Listó los servidores MCP", "declined": "Se rechazó listar los servidores MCP", "failed": "No se pudieron listar los servidores MCP", "inProgress": "Listando servidores MCP", "other": "Listando servidores MCP", "stopped": "Se detuvo el listado de servidores MCP" }]
   ],
@@ -2475,6 +2491,7 @@
   "926cd2a9f18c0e54": "Buscar en la memoria",
   "fd91c79ebe63e000": "Guardar un dato en la memoria",
   "e45694c94d08fd90": "Olvidar un dato",
+  "2c6bf5360fc83573": "Leer la cronología de la memoria",
   "97c5edf5963a188d": "Listar servidores MCP",
   "eb9a5eca00ab1289": "Configurar un servidor MCP",
   "8c543c73a3b7c3f5": "Quitar un servidor MCP",

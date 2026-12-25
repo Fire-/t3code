@@ -26,6 +26,11 @@ export interface TimelineNode extends WakeNode {
   readonly lastRun: number | null;
 }
 
+export interface TimelineEntry extends TimelineNode {
+  /** The title of a leaf's thread. Null for a parent, and once that thread is deleted. */
+  readonly title: string | null;
+}
+
 export interface TimelineThread {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
@@ -121,13 +126,16 @@ export class MemoryTimeline extends Context.Service<
     /** The few nodes that cover the whole timeline, oldest first, without deleted ones. */
     readonly top: (
       projectId: ProjectId,
-    ) => Effect.Effect<ReadonlyArray<TimelineNode>, TimelineError>;
-    /** A node with its two halves; a leaf has none. */
+    ) => Effect.Effect<ReadonlyArray<TimelineEntry>, TimelineError>;
+    /** A node of one of these projects with its two halves; a leaf has none. */
     readonly expand: (
-      projectId: ProjectId,
-      range: NodeRange,
+      input: NodeRange & {
+        readonly projectIds: ReadonlyArray<ProjectId>;
+        /** Which of them, when there are several. */
+        readonly projectNo?: number | undefined;
+      },
     ) => Effect.Effect<
-      { readonly node: TimelineNode; readonly children: ReadonlyArray<TimelineNode> } | undefined,
+      { readonly node: TimelineEntry; readonly children: ReadonlyArray<TimelineEntry> } | undefined,
       TimelineError
     >;
     /** Deletes one leaf's text and has every summary above it written again without it. */
@@ -178,9 +186,7 @@ const make = Effect.gen(function* () {
     row === undefined ? undefined : { ...row, hasLeaf: row.hasLeaf === 1 };
 
   const projectNumber = Effect.fnUntraced(function* (projectId: ProjectId) {
-    yield* sql`
-      INSERT INTO memory_project (project_id) VALUES (${projectId}) ON CONFLICT DO NOTHING
-    `;
+    yield* MemoryStore.numberProject(sql, projectId);
     const [row] = yield* sql<{ readonly no: number; readonly leafCount: number }>`
       SELECT project_no AS "no", leaf_count AS "leafCount"
       FROM memory_project WHERE project_id = ${projectId}
@@ -423,11 +429,13 @@ const make = Effect.gen(function* () {
     `).pipe(Effect.catchTags(failed("latestLeaves")));
   });
 
-  const readNode = Effect.fnUntraced(function* (projectId: ProjectId, { start, span }: NodeRange) {
-    const [row] = yield* sql<TimelineNode>`
-      SELECT ${nodeColumns}
-      FROM memory_node AS n JOIN memory_project AS p ON p.project_no = n.project_no
-      WHERE p.project_id = ${projectId} AND n.span = ${span} AND n.start_leaf = ${start}
+  const readNode = Effect.fnUntraced(function* (projectNo: number, { start, span }: NodeRange) {
+    const [row] = yield* sql<TimelineEntry>`
+      SELECT ${nodeColumns}, thread.title
+      FROM memory_node AS n
+      LEFT JOIN orchestration_v2_projection_threads AS thread
+        ON thread.thread_id = n.thread_id AND thread.deleted_at IS NULL
+      WHERE n.project_no = ${projectNo} AND n.span = ${span} AND n.start_leaf = ${start}
     `;
     return row;
   });
@@ -436,11 +444,13 @@ const make = Effect.gen(function* () {
     function* (projectId) {
       return yield* select(
         Effect.gen(function* () {
-          const [project] = yield* sql<{ readonly leafCount: number }>`
-            SELECT leaf_count AS "leafCount" FROM memory_project WHERE project_id = ${projectId}
+          const [project] = yield* sql<{ readonly no: number; readonly leafCount: number }>`
+            SELECT project_no AS "no", leaf_count AS "leafCount"
+            FROM memory_project WHERE project_id = ${projectId}
           `;
-          const nodes = yield* Effect.forEach(topRanges(project?.leafCount ?? 0), (range) =>
-            readNode(projectId, range),
+          if (project === undefined) return [];
+          const nodes = yield* Effect.forEach(topRanges(project.leafCount), (range) =>
+            readNode(project.no, range),
           );
           return nodes.flatMap((node) =>
             node === undefined || node.state === "deleted" ? [] : [node],
@@ -451,17 +461,23 @@ const make = Effect.gen(function* () {
   );
 
   const expand: MemoryTimeline["Service"]["expand"] = Effect.fn("MemoryTimeline.expand")(
-    function* (projectId, range) {
+    function* ({ projectIds, projectNo, start, span }) {
       return yield* select(
         Effect.gen(function* () {
-          const node = yield* readNode(projectId, range);
+          const [project] = yield* sql<{ readonly no: number }>`
+            SELECT p.project_no AS "no" FROM memory_project AS p
+            WHERE ${sql.in("p.project_id", projectIds)}
+              AND ${projectNo === undefined ? sql.literal("TRUE") : sql`p.project_no = ${projectNo}`}
+          `;
+          if (project === undefined) return undefined;
+          const node = yield* readNode(project.no, { start, span });
           if (node === undefined) return undefined;
-          const half = range.span / 2;
+          const half = span / 2;
           const children =
-            range.span === 1
+            span === 1
               ? []
-              : yield* Effect.forEach([range.start, range.start + half], (start) =>
-                  readNode(projectId, { start, span: half }),
+              : yield* Effect.forEach([start, start + half], (from) =>
+                  readNode(project.no, { start: from, span: half }),
                 );
           return { node, children: children.filter((child) => child !== undefined) };
         }),

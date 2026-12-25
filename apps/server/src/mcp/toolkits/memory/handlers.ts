@@ -5,6 +5,8 @@ import * as Effect from "effect/Effect";
 
 import * as MemorySnapshots from "../../../memory/MemorySnapshots.ts";
 import * as MemoryStore from "../../../memory/MemoryStore.ts";
+import * as MemoryTimeline from "../../../memory/MemoryTimeline.ts";
+import { nodeRef, parseNodeRef } from "../../../memory/timelineTree.ts";
 import { shownFactIds } from "../../../memory/wakeBlock.ts";
 import { callerLinkOrigin } from "../../linkOrigin.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -37,6 +39,14 @@ const toResult = ({ id, scope, text, status, supersededBy }: MemoryFact) => ({
   status,
   supersededBy,
 });
+
+const dates = ({
+  firstDate,
+  lastDate,
+}: {
+  readonly firstDate: string;
+  readonly lastDate: string;
+}) => (firstDate === lastDate ? firstDate : `${firstDate} to ${lastDate}`);
 
 /**
  * The calling thread, when it may read memory. Every link is refused, full access included:
@@ -78,12 +88,21 @@ export const layer = McpToolAccess.toLayer(MemoryToolkit, {
     Effect.gen(function* () {
       const { thread } = yield* readingThread();
       const store = yield* MemoryStore.MemoryStore;
-      const facts = yield* store.search({
+      const { facts, leaves } = yield* store.search({
         query,
         scope: scope ?? "project",
         projectId: thread.projectId,
       });
-      return { facts: facts.map(toResult) };
+      return {
+        facts: facts.map(toResult),
+        threads: leaves.map((leaf) => ({
+          id: nodeRef(leaf, leaf.projectId === thread.projectId ? undefined : leaf.projectNo),
+          dates: dates(leaf),
+          text: leaf.text,
+          threadId: leaf.threadId,
+          projectId: leaf.projectId,
+        })),
+      };
     }).pipe(Effect.catchTags(failures)),
   ),
   memory_write: McpToolAccess.actsAsCaller(({ scope, text, supersedes_id }) =>
@@ -136,5 +155,48 @@ export const layer = McpToolAccess.toLayer(MemoryToolkit, {
         MemoryFactInactiveError: inactive,
       }),
     ),
+  ),
+  memory_zoom: McpToolAccess.readsAsCaller(({ node_id }) =>
+    Effect.gen(function* () {
+      const { thread } = yield* readingThread();
+      const store = yield* MemoryStore.MemoryStore;
+      const timeline = yield* MemoryTimeline.MemoryTimeline;
+      const { projectNo, ...range } = parseNodeRef(node_id);
+      const kept = (yield* store.timelineProjects()).map(({ projectId }) => projectId);
+      const found = yield* timeline.expand({
+        ...range,
+        projectNo,
+        projectIds: projectNo === undefined ? kept.filter((id) => id === thread.projectId) : kept,
+      });
+      const toNode = (node: MemoryTimeline.TimelineNode) => ({
+        id: nodeRef(node, projectNo),
+        dates: dates(node),
+        text: node.text,
+        state: node.state,
+      });
+      if (found !== undefined && found.node.span > 1) {
+        return {
+          kind: "branch" as const,
+          node: toNode(found.node),
+          children: found.children.map(toNode),
+        };
+      }
+      // A deleted entry has no thread left to read.
+      if (found === undefined || found.node.state === "deleted" || found.node.title === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "No timeline entry you can read has that id.",
+        });
+      }
+      const { threadId, title, firstRun, lastRun } = found.node;
+      return {
+        kind: "thread" as const,
+        node: toNode(found.node),
+        threadId: threadId!,
+        title,
+        firstRun: firstRun!,
+        lastRun: lastRun!,
+      };
+    }).pipe(Effect.catchTags(failures)),
   ),
 });

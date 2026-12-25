@@ -65,7 +65,7 @@ const add = (home: ProjectId | null, text: string, pinned = false) =>
 const find = (query: string, scope: "project" | "global" | "all" = "project") =>
   MemoryStore.MemoryStore.pipe(
     Effect.flatMap((store) => store.search({ query, scope, projectId: here })),
-    Effect.map((facts) => facts.map(({ text, status }) => `${status}: ${text}`)),
+    Effect.map(({ facts }) => facts.map(({ text, status }) => `${status}: ${text}`)),
   );
 
 describe("MemoryStore", () => {
@@ -233,14 +233,65 @@ describe("MemoryStore", () => {
     searchable.pipe(Effect.provide(layerWith())),
   );
 
+  const leaf = Effect.fnUntraced(function* (home: ProjectId, text: string) {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO memory_project (project_id) VALUES (${home}) ON CONFLICT DO NOTHING`;
+    yield* sql`
+      INSERT INTO memory_node (project_no, start_leaf, span, state, text, first_date, last_date,
+        ended_at, thread_id, first_run, last_run, created_at)
+      SELECT project_no, 0, 1, 'ready', ${text}, '2026-11-01', '2026-11-02',
+        '2026-11-02T00:00:00.000Z', ${`thread-${home}`}, 1, 2, '2026-11-02T00:00:00.000Z'
+      FROM memory_project WHERE project_id = ${home}
+    `;
+  });
+
+  const findThreads = (query: string, scope: "project" | "global" | "all") =>
+    MemoryStore.MemoryStore.pipe(
+      Effect.flatMap((store) => store.search({ query, scope, projectId: here })),
+      Effect.map(({ leaves }) => leaves.map(({ projectId, text }) => `${projectId}: ${text}`)),
+    );
+
+  const searchableTimeline = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const settings = yield* ServerSettings.ServerSettingsService;
+    for (const home of [here, other, hidden, deleted]) {
+      yield* leaf(home, `Moved retries to a queue in ${home}`);
+    }
+    assert.deepStrictEqual(yield* findThreads("retries", "global"), []);
+    assert.deepStrictEqual(yield* findThreads("retries", "project"), [
+      "here: Moved retries to a queue in here",
+    ]);
+    assert.deepStrictEqual((yield* findThreads("retries", "all")).toSorted(), [
+      "here: Moved retries to a queue in here",
+      "other: Moved retries to a queue in other",
+    ]);
+    // A fact with every word outranks entries with only one of them.
+    yield* add(here, "Retries stop after a day");
+    assert.deepStrictEqual(yield* findThreads("retries day", "project"), []);
+
+    yield* settings.updateSettings({
+      projectSettingsOverrides: { [other]: { agentMemory: "facts" } },
+    });
+    assert.lengthOf(yield* findThreads("queue", "all"), 1);
+    yield* sql`UPDATE memory_node SET state = 'deleted', text = NULL`;
+    assert.deepStrictEqual(yield* findThreads("queue", "all"), []);
+  });
+
+  it.effect("finds timeline entries of projects that keep a timeline", () =>
+    searchableTimeline.pipe(Effect.provide(layerWith())),
+  );
   it.effect("searches the same way on an SQLite without the index", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`DROP TRIGGER memory_fact_search_insert`;
       yield* sql`DROP TRIGGER memory_fact_search_update`;
       yield* sql`DROP TRIGGER memory_fact_search_delete`;
+      yield* sql`DROP TRIGGER memory_node_search_insert`;
+      yield* sql`DROP TRIGGER memory_node_search_update`;
+      yield* sql`DROP TRIGGER memory_node_search_delete`;
       yield* sql`DROP TABLE memory_search_index`;
       yield* searchable.pipe(
+        Effect.andThen(searchableTimeline),
         // Rebuilt over the same database, as after a restart.
         Effect.provide(Layer.fresh(MemoryStore.layer)),
       );

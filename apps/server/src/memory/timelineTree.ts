@@ -1,3 +1,5 @@
+import { type MemoryNodeRef } from "@t3tools/contracts/memory";
+
 export interface NodeRange {
   readonly start: number;
   readonly span: number;
@@ -22,4 +24,14 @@ export function topRanges(leafCount: number): ReadonlyArray<NodeRange> {
     start += span;
   }
   return ranges;
+}
+
+/** `N8+4`, or `P3:N8+4` for a project named by its number. */
+export const nodeRef = ({ start, span }: NodeRange, projectNo?: number) =>
+  `${projectNo === undefined ? "" : `P${projectNo}:`}N${start}+${span}`;
+
+/** Reads what `MemoryNodeRef` accepts. A range that is no node of the tree is simply not found. */
+export function parseNodeRef(ref: MemoryNodeRef): NodeRange & { readonly projectNo?: number } {
+  const [span = 0, start = 0, projectNo] = ref.match(/\d+/g)!.map(Number).toReversed();
+  return { start, span, ...(projectNo === undefined ? {} : { projectNo }) };
 }

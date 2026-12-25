@@ -13,7 +13,7 @@ const OTHERS_NAME_MAX_BYTES = 24;
 const PROJECT_NAME_MAX_BYTES = 64;
 
 const INTRO =
-  "Notes from earlier threads, fixed when this one began. They may be stale; the user's request wins. Save lasting facts with memory_write. More: memory_search.";
+  "Notes from earlier threads, fixed when this one began. They may be stale; the user's request wins. Save lasting facts with memory_write. More: memory_search, memory_zoom.";
 
 export interface WakeFact {
   /** `F12` */

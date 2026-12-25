@@ -1758,6 +1758,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "memory-zoom": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the memory timeline ${{ count }} time`,
+                other: part`Read the memory timeline ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the memory timeline ${{ count }} time`,
+                other: part`Tried to read the memory timeline ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "mcp-server-list": {
       const count = selected.length;
       label = done

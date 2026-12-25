@@ -3567,6 +3567,10 @@
   "908dcdf50baff70c": [["count", "plural", { "few": ["Próbowano zapisać w pamięci ", ["count"], " fakty"], "many": ["Próbowano zapisać w pamięci ", ["count"], " faktów"], "one": ["Próbowano zapisać w pamięci ", ["count"], " fakt"], "other": ["Próbowano zapisać w pamięci ", ["count"], " faktu"] }]],
   "91bc40bdbb2ea4bf": [["count", "plural", { "few": ["Zapomniano ", ["count"], " fakty"], "many": ["Zapomniano ", ["count"], " faktów"], "one": ["Zapomniano ", ["count"], " fakt"], "other": ["Zapomniano ", ["count"], " faktu"] }]],
   "53a17a0a8399e132": [["count", "plural", { "few": ["Próbowano zapomnieć ", ["count"], " fakty"], "many": ["Próbowano zapomnieć ", ["count"], " faktów"], "one": ["Próbowano zapomnieć ", ["count"], " fakt"], "other": ["Próbowano zapomnieć ", ["count"], " faktu"] }]],
+  "5c8662a22293f35c": [["count", "plural", { "few": ["Przeczytano oś czasu pamięci ", ["count"], " razy"], "many": ["Przeczytano oś czasu pamięci ", ["count"], " razy"], "one": ["Przeczytano oś czasu pamięci ", ["count"], " raz"], "other": ["Przeczytano oś czasu pamięci ", ["count"], " razy"] }]],
+  "8fdf657b75bd84a1": [
+    ["count", "plural", { "few": ["Próbowano przeczytać oś czasu pamięci ", ["count"], " razy"], "many": ["Próbowano przeczytać oś czasu pamięci ", ["count"], " razy"], "one": ["Próbowano przeczytać oś czasu pamięci ", ["count"], " raz"], "other": ["Próbowano przeczytać oś czasu pamięci ", ["count"], " razy"] }]
+  ],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Sprawdzono serwery MCP ", ["count"], " raz"], "few": ["Sprawdzono serwery MCP ", ["count"], " razy"], "many": ["Sprawdzono serwery MCP ", ["count"], " razy"], "other": ["Sprawdzono serwery MCP ", ["count"], " razy"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"], "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"], "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Skonfigurowano ", ["count"], " serwer MCP"], "few": ["Skonfigurowano ", ["count"], " serwery MCP"], "many": ["Skonfigurowano ", ["count"], " serwerów MCP"], "other": ["Skonfigurowano ", ["count"], " serwera MCP"] }]],
@@ -5560,6 +5564,9 @@
     ["status", "select", { "completed": "Zapisano fakt w pamięci", "declined": "Odrzucono zapisywanie faktu w pamięci", "failed": "Nie udało się zapisać faktu w pamięci", "inProgress": "Zapisywanie faktu w pamięci", "other": "Zapisywanie faktu w pamięci", "stopped": "Zatrzymano zapisywanie faktu w pamięci" }]
   ],
   "747d6b50ff600c89": [["status", "select", { "completed": "Zapomniano fakt", "declined": "Odrzucono zapomnienie faktu", "failed": "Nie udało się zapomnieć faktu", "inProgress": "Zapominanie faktu", "other": "Zapominanie faktu", "stopped": "Zatrzymano zapominanie faktu" }]],
+  "04612442f799fb13": [
+    ["status", "select", { "completed": "Przeczytano oś czasu pamięci", "declined": "Odrzucono czytanie osi czasu pamięci", "failed": "Nie udało się przeczytać osi czasu pamięci", "inProgress": "Czytanie osi czasu pamięci", "other": "Czytanie osi czasu pamięci", "stopped": "Zatrzymano czytanie osi czasu pamięci" }]
+  ],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "Wyświetlono serwery MCP", "declined": "Odrzucono wyświetlanie serwerów MCP", "failed": "Nie udało się wyświetlić serwerów MCP", "inProgress": "Wyświetlanie serwerów MCP", "other": "Wyświetlanie serwerów MCP", "stopped": "Zatrzymano wyświetlanie serwerów MCP" }]
   ],
@@ -5902,6 +5909,7 @@
   "926cd2a9f18c0e54": "Przeszukaj pamięć",
   "fd91c79ebe63e000": "Zapisz fakt w pamięci",
   "e45694c94d08fd90": "Zapomnij fakt",
+  "2c6bf5360fc83573": "Przeczytaj oś czasu pamięci",
   "97c5edf5963a188d": "Wyświetl serwery MCP",
   "eb9a5eca00ab1289": "Skonfiguruj serwer MCP",
   "8c543c73a3b7c3f5": "Usuń serwer MCP",

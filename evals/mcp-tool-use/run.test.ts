@@ -345,10 +345,14 @@ it("gives a thread T3's memory note last, with only the facts that fit", () => {
   assert.isTrue(String(base.system[1]?.text).endsWith(`\n\n${memory}`));
 
   // Every new thread gets the note. The answer to this case must not already be in it.
-  assert.include(memoryNote({ role: "top" }), "More: memory_search.");
+  assert.include(memoryNote({ role: "top" }), "More: memory_search, memory_zoom.");
   const full = memoryNote(cases.get("past-decision-searches-memory")!);
   assert.include(full, "- F11: ");
   assert.notInclude(full, "F5");
+  assert.include(
+    memoryNote(cases.get("timeline-line-opens-its-thread")!),
+    "- N4+1 (Oct 28): Moved failed-invoice retries",
+  );
 });
 
 it("answers simple mocked commands itself and gives the simulator the sample's history", () => {

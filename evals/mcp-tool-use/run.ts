@@ -389,6 +389,13 @@ const McpToolUseWorld = Schema.StructWithRest(
 );
 
 const MemoryFact = Schema.Struct({ id: Schema.String, text: Schema.String });
+const MemoryNode = Schema.Struct({
+  start: Schema.Number,
+  span: Schema.Number,
+  text: Schema.String,
+  firstDate: Schema.String,
+  lastDate: Schema.String,
+});
 
 /** One fake thread, one JSON object per line in a case file. */
 export const McpToolUseCase = Schema.Struct({
@@ -408,11 +415,13 @@ export const McpToolUseCase = Schema.Struct({
     /** delegate_task `role` for a delegated child. T3 builds the child's first message from it. */
     delegateRole: Schema.optional(OrchestratorMcpTaskRole),
     context: Schema.optional(Schema.String),
-    /** Saved facts for T3's memory note, first to be kept first. See `memoryNote`. */
+    /** Saved facts and timeline for T3's memory note, first to be kept first. See `memoryNote`. */
     memory: Schema.optional(
       Schema.Struct({
         global: Schema.optional(Schema.Array(MemoryFact)),
         project: Schema.optional(Schema.Array(MemoryFact)),
+        /** Oldest first, covering every leaf from 0. */
+        timeline: Schema.optional(Schema.Array(MemoryNode)),
       }),
     ),
     precedingScheduledResponse: Schema.optional(Schema.String),
@@ -794,8 +803,8 @@ export const memoryNote = ({ memory, world }: McpToolUseCase["setup"]) =>
     projectName: world?.cwd?.split("/").at(-1) ?? "app",
     globalFacts: memory?.global ?? [],
     projectFacts: memory?.project ?? [],
-    leafCount: 0,
-    nodes: [],
+    leafCount: (memory?.timeline ?? []).reduce((count, { span }) => count + span, 0),
+    nodes: (memory?.timeline ?? []).map((node) => ({ ...node, state: "ready" as const })),
     otherProjects: [],
   });
 

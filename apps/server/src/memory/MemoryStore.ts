@@ -110,6 +110,17 @@ type FactTextError = MemoryFactSizeError | MemoryFactSecretError;
 /** Null is global memory. */
 type FactHome = ProjectId | null;
 
+export interface FoundLeaf {
+  readonly projectId: ProjectId;
+  readonly projectNo: number;
+  readonly start: number;
+  readonly span: number;
+  readonly text: string;
+  readonly firstDate: string;
+  readonly lastDate: string;
+  readonly threadId: ThreadId;
+}
+
 export class MemoryStore extends Context.Service<
   MemoryStore,
   {
@@ -127,12 +138,18 @@ export class MemoryStore extends Context.Service<
     readonly subscribeFacts: () => Stream.Stream<ReadonlyArray<MemoryFact>, ReadError>;
     /** Active facts in the order they win space: pinned, newest, highest id. */
     readonly activeFacts: (home: FactHome) => Effect.Effect<ReadonlyArray<MemoryFact>, ReadError>;
-    /** `project` covers one project and global facts; `all` adds projects whose memory is on. */
+    /**
+     * `project` covers one project and global facts; `all` adds projects whose memory is on.
+     * Leaves are timeline entries of single threads, from projects that keep a timeline.
+     */
     readonly search: (input: {
       readonly query: string;
       readonly scope: "project" | "global" | "all";
       readonly projectId: ProjectId;
-    }) => Effect.Effect<ReadonlyArray<MemoryFact>, ReadError>;
+    }) => Effect.Effect<
+      { readonly facts: ReadonlyArray<MemoryFact>; readonly leaves: ReadonlyArray<FoundLeaf> },
+      ReadError
+    >;
     /** Returns the existing fact when the same text is already active there. */
     readonly addFact: (input: {
       readonly home: FactHome;
@@ -232,6 +249,14 @@ const checkedText = Effect.fnUntraced(function* (raw: string, allowSecret: boole
   return text;
 });
 
+/** SQLite uses up a number for each insert it skips on conflict, so this looks first. */
+export const numberProject = (sql: SqlClient.SqlClient, projectId: ProjectId) => sql`
+  INSERT INTO memory_project (project_id)
+  SELECT ${projectId} WHERE NOT EXISTS (
+    SELECT 1 FROM memory_project WHERE project_id = ${projectId}
+  )
+`;
+
 const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
   const sql = yield* SqlClient.SqlClient;
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -289,7 +314,7 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
 
   const projectNumber = Effect.fnUntraced(function* (home: FactHome) {
     if (home === null) return null;
-    yield* sql`INSERT INTO memory_project (project_id) VALUES (${home}) ON CONFLICT DO NOTHING`;
+    yield* numberProject(sql, home);
     const [row] = yield* sql<{ readonly no: number }>`
       SELECT project_no AS "no" FROM memory_project WHERE project_id = ${home}
     `;
@@ -362,57 +387,72 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
     const words = singleLine(query)
       .split(" ")
       .filter((word) => word !== "");
-    if (words.length === 0) return [];
-    const reachable =
-      scope === "global"
-        ? []
-        : yield* projectsIn(["facts", "full"]).pipe(
-            Effect.map((rows) => rows.map(({ projectId: id }) => id)),
-            Effect.mapError((cause) => new MemoryStoreError({ operation: "search", cause })),
-          );
-    const visible = sql`(f.scope = 'global' OR ${sql.in(
-      "p.project_id",
-      scope === "project" ? reachable.filter((id) => id === projectId) : reachable,
-    )})`;
+    if (words.length === 0) return { facts: [], leaves: [] };
+    const reachable = Effect.fnUntraced(
+      function* (modes: ReadonlyArray<AgentMemoryMode>) {
+        if (scope === "global") return [];
+        const ids = (yield* projectsIn(modes)).map((project) => project.projectId);
+        return scope === "project" ? ids.filter((id) => id === projectId) : ids;
+      },
+      Effect.mapError((cause) => new MemoryStoreError({ operation: "search", cause })),
+    );
+    const withFacts = yield* reachable(["facts", "full"]);
+    const withTimeline = yield* reachable(["full"]);
     const indexedWords = words.filter((word) => [...word].length >= INDEXED_WORD_LENGTH);
-    const useIndex = indexed && indexedWords.length > 0;
+    // Index rows are facts at even numbers and timeline nodes at odd ones; the scan copies that.
+    const hits = (every: boolean) => {
+      if (indexed && indexedWords.length > 0) {
+        return sql`(
+          SELECT rowid AS hit, bm25(memory_search_index) AS score
+          FROM memory_search_index
+          WHERE memory_search_index MATCH ${indexedWords
+            .map((word) => `"${word.replaceAll('"', '""')}"`)
+            .join(every ? " AND " : " OR ")}
+        )`;
+      }
+      const matches = (every ? sql.and : sql.or)(
+        words.map(
+          (word) => sql`text LIKE ${`%${word.replaceAll(/[\\%_]/g, "\\$&")}%`} ESCAPE '\\'`,
+        ),
+      );
+      return sql`(
+        SELECT fact_no * 2 AS hit, 0 AS score FROM memory_fact WHERE ${matches}
+        UNION ALL
+        SELECT node_id * 2 + 1, 0 FROM memory_node WHERE ${matches}
+      )`;
+    };
     const run = (every: boolean) =>
-      useIndex
-        ? sql<FactRow>`
-            WITH hits AS (
-              SELECT rowid AS hit, bm25(memory_search_index) AS score
-              FROM memory_search_index
-              WHERE memory_search_index MATCH ${indexedWords
-                .map((word) => `"${word.replaceAll('"', '""')}"`)
-                .join(every ? " AND " : " OR ")}
-            )
-            SELECT ${columns}
-            FROM hits
-            JOIN memory_fact AS f ON hits.hit % 2 = 0 AND f.fact_no = hits.hit / 2
-            LEFT JOIN memory_project AS p ON p.project_no = f.project_no
-            WHERE ${visible}
-            ORDER BY f.status <> 'active', hits.score, f.fact_no
-            LIMIT ${SEARCH_LIMIT}
-          `
-        : sql<FactRow>`
-            SELECT ${columns} FROM ${facts}
-            WHERE ${visible} AND ${(every ? sql.and : sql.or)(
-              words.map(
-                (word) => sql`f.text LIKE ${`%${word.replaceAll(/[\\%_]/g, "\\$&")}%`} ESCAPE '\\'`,
-              ),
-            )}
-            ORDER BY f.status <> 'active', f.updated_at DESC, f.fact_no DESC
-            LIMIT ${SEARCH_LIMIT}
-          `;
-    const rows = yield* select(
+      Effect.all({
+        facts: sql<FactRow>`
+          SELECT ${columns}
+          FROM ${hits(every)} AS hits
+          JOIN memory_fact AS f ON hits.hit % 2 = 0 AND f.fact_no = hits.hit / 2
+          LEFT JOIN memory_project AS p ON p.project_no = f.project_no
+          WHERE f.scope = 'global' OR ${sql.in("p.project_id", withFacts)}
+          ORDER BY f.status <> 'active', hits.score, f.updated_at DESC, f.fact_no DESC
+          LIMIT ${SEARCH_LIMIT}
+        `,
+        leaves: sql<FoundLeaf>`
+          SELECT p.project_id AS "projectId", p.project_no AS "projectNo", n.start_leaf AS "start",
+            n.span, n.text, n.first_date AS "firstDate", n.last_date AS "lastDate",
+            n.thread_id AS "threadId"
+          FROM ${hits(every)} AS hits
+          JOIN memory_node AS n ON hits.hit % 2 = 1 AND n.node_id = hits.hit / 2
+          JOIN memory_project AS p ON p.project_no = n.project_no
+          WHERE n.span = 1 AND n.state = 'ready' AND ${sql.in("p.project_id", withTimeline)}
+          ORDER BY hits.score, n.ended_at DESC, n.node_id DESC
+          LIMIT ${SEARCH_LIMIT}
+        `,
+      });
+    const found = yield* select(
       run(true).pipe(
         Effect.filterOrElse(
-          (found) => found.length > 0,
+          ({ facts, leaves }) => facts.length + leaves.length > 0,
           () => run(false),
         ),
       ),
     ).pipe(Effect.catchTags(failed("search")));
-    return rows.map(toFact);
+    return { ...found, facts: found.facts.map(toFact) };
   });
 
   const addFact: MemoryStore["Service"]["addFact"] = Effect.fn("MemoryStore.addFact")(

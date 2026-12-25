@@ -1771,6 +1771,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Read\nReading\nRead\nthe memory timeline",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Reading the memory timeline",
+            completed: "Read the memory timeline",
+            failed: "Failed to read the memory timeline",
+            declined: "Declined to read the memory timeline",
+            stopped: "Stopped reading the memory timeline",
+            other: "Reading the memory timeline",
+          },
+        )}`,
+    },
+  ],
+  [
     "List\nListing\nListed\nMCP servers",
     {
       detail: ({ status }: { status: string }) =>

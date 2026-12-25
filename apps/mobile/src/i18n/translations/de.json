@@ -3436,6 +3436,8 @@
   "908dcdf50baff70c": [["count", "plural", { "one": ["Versucht, ", ["count"], " Fakt im Gedächtnis zu speichern"], "other": ["Versucht, ", ["count"], " Fakten im Gedächtnis zu speichern"] }]],
   "91bc40bdbb2ea4bf": [["count", "plural", { "one": [["count"], " Fakt vergessen"], "other": [["count"], " Fakten vergessen"] }]],
   "53a17a0a8399e132": [["count", "plural", { "one": ["Versucht, ", ["count"], " Fakt zu vergessen"], "other": ["Versucht, ", ["count"], " Fakten zu vergessen"] }]],
+  "5c8662a22293f35c": [["count", "plural", { "one": ["Gedächtnis-Zeitachse ", ["count"], "-mal gelesen"], "other": ["Gedächtnis-Zeitachse ", ["count"], "-mal gelesen"] }]],
+  "8fdf657b75bd84a1": [["count", "plural", { "one": [["count"], "-mal versucht, die Gedächtnis-Zeitachse zu lesen"], "other": [["count"], "-mal versucht, die Gedächtnis-Zeitachse zu lesen"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["MCP-Server ", ["count"], "-mal geprüft"], "other": ["MCP-Server ", ["count"], "-mal geprüft"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"], "other": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["", ["count"], " MCP-Server eingerichtet"], "other": ["", ["count"], " MCP-Server eingerichtet"] }]],
@@ -5330,6 +5332,20 @@
     ]
   ],
   "747d6b50ff600c89": [["status", "select", { "completed": "Fakt vergessen", "declined": "Vergessen eines Fakts abgelehnt", "failed": "Fakt konnte nicht vergessen werden", "inProgress": "Fakt wird vergessen", "other": "Fakt wird vergessen", "stopped": "Vergessen eines Fakts abgebrochen" }]],
+  "04612442f799fb13": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Gedächtnis-Zeitachse gelesen",
+        "declined": "Lesen der Gedächtnis-Zeitachse abgelehnt",
+        "failed": "Gedächtnis-Zeitachse konnte nicht gelesen werden",
+        "inProgress": "Gedächtnis-Zeitachse wird gelesen",
+        "other": "Gedächtnis-Zeitachse wird gelesen",
+        "stopped": "Lesen der Gedächtnis-Zeitachse abgebrochen"
+      }
+    ]
+  ],
   "51963f5d0bd9ccdf": [
     ["status", "select", { "completed": "MCP-Server aufgelistet", "declined": "Auflisten der MCP-Server abgelehnt", "failed": "MCP-Server konnten nicht aufgelistet werden", "inProgress": "MCP-Server werden aufgelistet", "other": "MCP-Server werden aufgelistet", "stopped": "Auflisten der MCP-Server abgebrochen" }]
   ],
@@ -5663,6 +5679,7 @@
   "926cd2a9f18c0e54": "Gedächtnis durchsuchen",
   "fd91c79ebe63e000": "Fakt im Gedächtnis speichern",
   "e45694c94d08fd90": "Fakt vergessen",
+  "2c6bf5360fc83573": "Gedächtnis-Zeitachse lesen",
   "97c5edf5963a188d": "MCP-Server auflisten",
   "eb9a5eca00ab1289": "MCP-Server einrichten",
   "8c543c73a3b7c3f5": "MCP-Server entfernen",

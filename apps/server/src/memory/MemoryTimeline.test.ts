@@ -122,7 +122,7 @@ describe("MemoryTimeline", () => {
         "day 3 | day 7",
         "day 5+day 9 | day 3+day 7",
       ]);
-      const root = yield* timeline.expand(project, { start: 0, span: 4 });
+      const root = yield* timeline.expand({ projectIds: [project], start: 0, span: 4 });
       assert.deepInclude(root?.node, {
         text: "day 5+day 9+day 3+day 7",
         firstDate: "2026-11-03",
@@ -132,14 +132,14 @@ describe("MemoryTimeline", () => {
         root?.children.map(({ text }) => text),
         ["day 5+day 9", "day 3+day 7"],
       );
-      const leaf = yield* timeline.expand(project, { start: 4, span: 1 });
+      const leaf = yield* timeline.expand({ projectIds: [project], start: 4, span: 1 });
       assert.deepStrictEqual(leaf?.children, []);
       assert.deepInclude(leaf?.node, {
         threadId: ThreadId.make("project-8"),
         firstRun: 1,
         lastRun: 2,
       });
-      assert.isUndefined(yield* timeline.expand(project, { start: 4, span: 2 }));
+      assert.isUndefined(yield* timeline.expand({ projectIds: [project], start: 4, span: 2 }));
     }).pipe(Effect.provide(layer)),
   );
 

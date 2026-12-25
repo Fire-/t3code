@@ -3408,6 +3408,8 @@
   "908dcdf50baff70c": [["count", "plural", { "one": ["Tentative d’enregistrement de ", ["count"], " fait en mémoire"], "other": ["Tentative d’enregistrement de ", ["count"], " faits en mémoire"] }]],
   "91bc40bdbb2ea4bf": [["count", "plural", { "one": [["count"], " fait oublié"], "other": [["count"], " faits oubliés"] }]],
   "53a17a0a8399e132": [["count", "plural", { "one": ["Tentative d’oubli de ", ["count"], " fait"], "other": ["Tentative d’oubli de ", ["count"], " faits"] }]],
+  "5c8662a22293f35c": [["count", "plural", { "one": ["Chronologie de la mémoire lue ", ["count"], " fois"], "other": ["Chronologie de la mémoire lue ", ["count"], " fois"] }]],
+  "8fdf657b75bd84a1": [["count", "plural", { "one": [["count"], " tentative de lecture de la chronologie de la mémoire"], "other": [["count"], " tentatives de lecture de la chronologie de la mémoire"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Serveurs MCP vérifiés ", ["count"], " fois"], "other": ["Serveurs MCP vérifiés ", ["count"], " fois"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"], "other": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["", ["count"], " serveur MCP configuré"], "other": ["", ["count"], " serveurs MCP configurés"] }]],
@@ -5239,6 +5241,20 @@
     ]
   ],
   "747d6b50ff600c89": [["status", "select", { "completed": "Fait oublié", "declined": "Refus d’oublier un fait", "failed": "Impossible d’oublier un fait", "inProgress": "Oubli d’un fait", "other": "Oubli d’un fait", "stopped": "Arrêt de l’oubli d’un fait" }]],
+  "04612442f799fb13": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Chronologie de la mémoire lue",
+        "declined": "Refus de lire la chronologie de la mémoire",
+        "failed": "Impossible de lire la chronologie de la mémoire",
+        "inProgress": "Lecture de la chronologie de la mémoire",
+        "other": "Lecture de la chronologie de la mémoire",
+        "stopped": "Arrêt de la lecture de la chronologie de la mémoire"
+      }
+    ]
+  ],
   "51963f5d0bd9ccdf": [["status", "select", { "completed": "Serveurs MCP listés", "declined": "Liste des serveurs MCP refusée", "failed": "Impossible de lister les serveurs MCP", "inProgress": "Liste des serveurs MCP en cours", "other": "Liste des serveurs MCP en cours", "stopped": "Liste des serveurs MCP arrêtée" }]],
   "e6cda34a73899236": [
     ["status", "select", { "completed": "Serveur MCP configuré", "declined": "Configuration d'un serveur MCP refusée", "failed": "Impossible de configurer un serveur MCP", "inProgress": "Configuration d'un serveur MCP", "other": "Configuration d'un serveur MCP", "stopped": "Configuration d'un serveur MCP arrêtée" }]
@@ -5554,6 +5570,7 @@
   "926cd2a9f18c0e54": "Consulter la mémoire",
   "fd91c79ebe63e000": "Enregistrer un fait en mémoire",
   "e45694c94d08fd90": "Oublier un fait",
+  "2c6bf5360fc83573": "Lire la chronologie de la mémoire",
   "97c5edf5963a188d": "Lister les serveurs MCP",
   "eb9a5eca00ab1289": "Configurer un serveur MCP",
   "8c543c73a3b7c3f5": "Retirer un serveur MCP",

@@ -268,6 +268,70 @@ describe("memory toolkit", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "opens timeline entries down to their thread, and hides what the caller may not see",
+    () =>
+      Effect.gen(function* () {
+        const caller = threadCaller(yield* seedCaller("main"));
+        const timeline = yield* MemoryTimeline.MemoryTimeline;
+        const summarize = Effect.fnUntraced(function* (name: string, projectId: ProjectId) {
+          const threadId = yield* seedCaller(name, { title: `Title of ${name}`, projectId });
+          yield* timeline.follow({ threadId, projectId, coveredThrough: 0 });
+          yield* timeline.addLeaf({
+            threadId,
+            projectId,
+            coveredThrough: 0,
+            firstRun: 1,
+            lastRun: 3,
+            text: `Moved retries to a queue (${name})`,
+            firstDate: "2026-11-01",
+            lastDate: "2026-11-03",
+            endedAt: "2026-11-03T12:00:00.000Z",
+            writtenBy: "test",
+          });
+        });
+        for (const name of ["one", "two"]) yield* summarize(name, project);
+        yield* summarize("away", otherProject);
+        const zoom = (node_id: string) => call(caller, "memory_zoom", { node_id });
+
+        const branch = succeeds(yield* zoom("N0+2"));
+        assert.deepEqual(branch, {
+          kind: "branch",
+          node: { id: "N0+2", dates: "2026-11-01 to 2026-11-03", text: null, state: "pending" },
+          children: ["one", "two"].map((name, start) => ({
+            id: `N${start}+1`,
+            dates: "2026-11-01 to 2026-11-03",
+            text: `Moved retries to a queue (${name})`,
+            state: "ready" as const,
+          })),
+        });
+        const { threads } = succeeds(
+          yield* call(caller, "memory_search", { query: "away", scope: "all" }),
+        );
+        assert.deepEqual(
+          threads.map(({ id, threadId }) => ({ id, threadId })),
+          [{ id: "P2:N0+1", threadId: ThreadId.make("away") }],
+        );
+        assert.deepInclude(succeeds(yield* zoom("P2:N0+1")), {
+          kind: "thread",
+          threadId: ThreadId.make("away"),
+          title: "Title of away",
+          firstRun: 1,
+          lastRun: 3,
+        });
+
+        const missing = fails(yield* zoom("N900+1"));
+        yield* timeline.deleteLeaf(project, 0);
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({
+          projectSettingsOverrides: { [otherProject]: { agentMemory: "off" } },
+        });
+        for (const hidden of ["P2:N0+1", "P99:N0+1", "N0+1", "N1+2", "N0+3"]) {
+          assert.deepEqual(fails(yield* zoom(hidden)), missing, hidden);
+        }
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("lets child threads read memory but not change it", () =>
     Effect.gen(function* () {
       const parent = yield* seedCaller("parent");
@@ -301,6 +365,10 @@ describe("memory toolkit", () => {
       for (const child of children) {
         const { facts } = succeeds(yield* call(child, "memory_search", { query: "known" }));
         assert.lengthOf(facts, 1);
+        assert.strictEqual(
+          fails(yield* call(child, "memory_zoom", { node_id: "N0+1" })).code,
+          "invalid_request",
+        );
         const refusal = { code: "capability_denied", message: PARENT_ONLY } as const;
         assert.deepEqual(
           fails(yield* call(child, "memory_write", { scope: "global", text: "New" })),
@@ -332,10 +400,11 @@ describe("memory toolkit", () => {
             yield* call(caller, "memory_search", { query: "private" }),
             yield* call(caller, "memory_write", { scope: "global", text: "New" }),
             yield* call(caller, "memory_forget", { id: fact.id }),
+            yield* call(caller, "memory_zoom", { node_id: "N0+1" }),
           ];
           assert.deepEqual(
             results.map((result) => fails(result).code),
-            [code, code, code],
+            [code, code, code, code],
           );
         });
 

@@ -175,10 +175,7 @@ const make = Effect.gen(function* () {
     const now = DateTime.formatIso(yield* DateTime.now);
     return yield* sql.withTransaction(
       Effect.gen(function* () {
-        yield* sql`
-          INSERT INTO memory_project (project_id) VALUES (${thread.projectId})
-          ON CONFLICT DO NOTHING
-        `;
+        yield* MemoryStore.numberProject(sql, thread.projectId);
         yield* sql`
           INSERT INTO memory_snapshot (thread_id, status, reason, project_no, block, created_at)
           SELECT ${thread.id}, ${snapshot.status}, ${snapshot.reason}, project_no,
