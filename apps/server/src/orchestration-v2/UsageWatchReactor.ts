@@ -95,15 +95,17 @@ const make = Effect.gen(function* () {
       yield* usage.unwatch(threadId);
       return;
     }
-    needed.set(threadId, yield* usage.sources(thread, watch.scope));
+    needed.set(threadId, yield* usage.sources(thread, watch));
     // The move must not lose a notice; whoever holds the thread afterwards sends it.
     if (thread.handoff?.state === "departing") return;
     const report = evaluateUsageWatch(watch, yield* usage.accounts(thread));
     if (report.changes.length === 0 && report.windows.length === watch.windows.length) return;
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const uuid = yield* random.uuidV4();
-    const crossed = report.changes.some((change) => change.kind === "crossed");
-    const reset = report.changes.some((change) => change.kind === "reset");
+    // Another account's news is no reason to switch model, and no sign that this one is back.
+    const own = report.changes.filter((change) => change.limitsThread);
+    const crossed = own.some((change) => change.kind === "crossed");
+    const reset = own.some((change) => change.kind === "reset");
     const modelSpent = !reset && (yield* usage.modelSpent(thread));
     const lines = usageNoticeLines(report.changes, now);
     yield* engine.dispatch({

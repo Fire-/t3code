@@ -24,6 +24,7 @@ const LimitWindow = Schema.Struct({
 });
 
 const LimitAccount = Schema.Struct({
+  id: Schema.String,
   provider: Schema.String,
   label: Schema.String,
   plan: Schema.optional(Schema.String),
@@ -51,6 +52,7 @@ const WatchState = Schema.Struct({
   since: Schema.String,
   thresholds: Schema.Array(Schema.Number),
   scope: UsageWatchScope,
+  accounts: Schema.optional(Schema.Array(Schema.String)),
   notifyOnReset: Schema.Boolean,
   wakeIdle: Schema.Boolean,
 });
@@ -77,7 +79,7 @@ export type UsageLimitsResult = typeof UsageLimitsResult.Type;
 export const UsageToolkit = Toolkit.make(
   Tool.make("usage_limits", {
     description:
-      "Usage limits for your model, and models with headroom. `watch` sends this thread one notice when a window passes a threshold or resets, so you can switch model in time.",
+      "Usage limits for your model, and models with headroom. `watch` sends this thread one notice when a window passes a threshold or resets, so you can switch model in time. It covers only the account your model runs on, unless you name others.",
     parameters: Schema.Struct({
       action: Schema.Literals(["read", "watch", "unwatch", "status"]),
       thresholds: Schema.optional(
@@ -88,6 +90,12 @@ export const UsageToolkit = Toolkit.make(
       ).annotate({ description: "Percent used. Default: [80, 95]." }),
       scope: Schema.optional(UsageWatchScope).annotate({
         description: "Default: thread-model, which follows model changes.",
+      }),
+      accounts: Schema.optional(
+        Schema.Array(Schema.NonEmptyString).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
+      ).annotate({
+        description:
+          "Other accounts to watch too: an account's `id` from read, or a `provider` for all of its accounts.",
       }),
       notifyOnReset: Schema.optional(Schema.Boolean).annotate({ description: "Default: true." }),
       wakeIdle: Schema.optional(Schema.Boolean).annotate({

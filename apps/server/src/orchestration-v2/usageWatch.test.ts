@@ -91,6 +91,24 @@ describe("usage notices", () => {
     ).toEqual([]);
   });
 
+  it("says when a window is not the thread's, and covers a named account whole", () => {
+    const named = { ...watch, accounts: ["claudeAgent"] };
+    const texts = (...accounts: ReadonlyArray<AgentLimitAccount>) =>
+      usageNoticeLines(
+        evaluateUsageWatch(named, accounts).changes,
+        Date.parse("2026-12-24T12:00:00.000Z"),
+        "America/Los_Angeles",
+      ).map((line) => line.text);
+    const spare = account({}, false);
+    expect(texts(spare)).toEqual([
+      "Usage of another account, not this thread's: Claude via hub (Max), weekly window 95% used, resets Fri 10:00 PST.",
+    ]);
+    expect(texts({ ...spare, current: true })).toEqual([
+      expect.stringMatching(/^Usage of other models, not this thread's: Claude via hub/),
+    ]);
+    expect(texts({ ...spare, driver: ProviderDriverKind.make("codex") })).toEqual([]);
+  });
+
   it("only an agent that asked is woken, and never in a thread the user put away", () => {
     const deliver = (steerable: boolean, wakeIdle: boolean, dormant: boolean) =>
       usageNoticeDelivery({ steerable, wakeIdle, dormant, spent: false });

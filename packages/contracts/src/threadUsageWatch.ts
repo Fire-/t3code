@@ -10,6 +10,8 @@ export const UsageWatchSettings = Schema.Struct({
   /** Ascending, without repeats. */
   thresholds: Schema.Array(Schema.Number),
   scope: UsageWatchScope,
+  /** Accounts to watch besides the scope's: an account's key, or a provider for all of its accounts. */
+  accounts: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   notifyOnReset: Schema.Boolean,
   wakeIdle: Schema.Boolean,
 });

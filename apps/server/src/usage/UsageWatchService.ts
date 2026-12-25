@@ -1,11 +1,7 @@
 import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
-import type {
-  ThreadUsageWatch,
-  UsageWatchScope,
-  UsageWatchSettings,
-} from "@t3tools/contracts/threadUsageWatch";
+import type { ThreadUsageWatch, UsageWatchSettings } from "@t3tools/contracts/threadUsageWatch";
 import {
   collectAgentUsageLimits,
   collectModelHeadroom,
@@ -14,6 +10,7 @@ import {
   type ModelHeadroom,
   type WatchedLimitSources,
   watchedLimitSources,
+  watchesAccount,
 } from "@t3tools/shared/agentUsageLimits";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -39,6 +36,15 @@ export class UsageWatchFailedError extends Schema.TaggedError<UsageWatchFailedEr
   }
 }
 
+export class UnknownUsageAccountError extends Schema.TaggedError<UnknownUsageAccountError>()(
+  "UnknownUsageAccountError",
+  { account: Schema.String },
+) {
+  override get message(): string {
+    return `T3 Code reads no limits for "${this.account}". Pass an account's id or provider from action read.`;
+  }
+}
+
 export interface UsageReadings {
   readonly accounts: ReadonlyArray<AgentLimitAccount>;
   readonly headroom: ReadonlyArray<ModelHeadroom>;
@@ -56,7 +62,7 @@ export class UsageWatchService extends Context.Service<
     readonly modelSpent: (thread: WatchedThread) => Effect.Effect<boolean>;
     readonly sources: (
       thread: WatchedThread,
-      scope: UsageWatchScope,
+      watch: Pick<UsageWatchSettings, "scope" | "accounts">,
     ) => Effect.Effect<WatchedLimitSources>;
     readonly read: (
       threadId: ThreadId,
@@ -70,7 +76,7 @@ export class UsageWatchService extends Context.Service<
       settings: UsageWatchSettings,
     ) => Effect.Effect<
       { readonly watch: ThreadUsageWatch; readonly past: ReadonlyArray<string> },
-      UsageWatchFailedError
+      UsageWatchFailedError | UnknownUsageAccountError
     >;
     readonly unwatch: (threadId: ThreadId) => Effect.Effect<boolean, UsageWatchFailedError>;
     readonly status: (
@@ -145,8 +151,13 @@ const make = Effect.gen(function* () {
     modelSpent: Effect.fn("UsageWatchService.modelSpent")(function* (thread) {
       return isModelSpent({ ...(yield* readings), ...thread.modelSelection });
     }),
-    sources: Effect.fn("UsageWatchService.sources")(function* (thread, scope) {
-      return watchedLimitSources({ ...(yield* readings), ...thread.modelSelection, scope });
+    sources: Effect.fn("UsageWatchService.sources")(function* (thread, watch) {
+      return watchedLimitSources({
+        ...(yield* readings),
+        ...thread.modelSelection,
+        scope: watch.scope,
+        accounts: watch.accounts,
+      });
     }),
     read: Effect.fn("UsageWatchService.read")(function* (threadId) {
       const thread = yield* loadThread(threadId);
@@ -158,8 +169,13 @@ const make = Effect.gen(function* () {
     }),
     watch: Effect.fn("UsageWatchService.watch")(function* (threadId, settings) {
       const thread = yield* loadThread(threadId);
+      const known = yield* accounts(thread);
+      const unknown = settings.accounts?.find(
+        (name) => !known.some((account) => watchesAccount([name], account)),
+      );
+      if (unknown !== undefined) return yield* new UnknownUsageAccountError({ account: unknown });
       const now = yield* DateTime.now;
-      const baseline = evaluateUsageWatch({ ...settings, windows: [] }, yield* accounts(thread));
+      const baseline = evaluateUsageWatch({ ...settings, windows: [] }, known);
       const previous = thread.usageWatch;
       const watch: ThreadUsageWatch = {
         ...settings,

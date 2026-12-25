@@ -14,6 +14,7 @@ const LISTED_MODELS = 6;
 const accountView = (
   account: AgentLimitAccount,
 ): NonNullable<UsageLimitsResult["accounts"]>[number] => ({
+  id: account.key,
   provider: account.driver,
   label: account.label,
   ...(account.plan === undefined ? {} : { plan: account.plan }),
@@ -45,6 +46,7 @@ const watchView = (watch: ThreadUsageWatch) => ({
   since: watch.startedAt,
   thresholds: watch.thresholds,
   scope: watch.scope,
+  ...(watch.accounts === undefined ? {} : { accounts: watch.accounts }),
   notifyOnReset: watch.notifyOnReset,
   wakeIdle: watch.wakeIdle,
 });
@@ -74,6 +76,7 @@ export const layer = McpToolAccess.toLayer(UsageToolkit, {
               (left, right) => left - right,
             ),
             scope: input.scope ?? "thread-model",
+            ...(input.accounts === undefined ? {} : { accounts: [...new Set(input.accounts)] }),
             notifyOnReset: input.notifyOnReset ?? true,
             wakeIdle: input.wakeIdle ?? false,
           });
@@ -91,6 +94,10 @@ export const layer = McpToolAccess.toLayer(UsageToolkit, {
       }
     }).pipe(
       Effect.catchTags({
+        UnknownUsageAccountError: (error) =>
+          Effect.fail(
+            new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+          ),
         UsageWatchFailedError: (error) =>
           Effect.fail(
             new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),

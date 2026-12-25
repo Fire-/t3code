@@ -327,8 +327,8 @@ export function mergeWatchedLimitSources(
   };
 }
 
-/** The readings behind the windows a watch can report on: those its model spends, or all of them. */
-export function watchedLimitSources(
+/** The readings of the accounts a thread's model spends, or of all accounts. */
+function scopeLimitSources(
   input: LimitReadings & {
     readonly scope: UsageWatchScope;
     readonly instanceId: ProviderInstanceId;
@@ -372,4 +372,58 @@ export function watchedLimitSources(
         .map((source) => source.id),
     ),
   };
+}
+
+/** Whether a watch names an account: by its key, or by its provider, which stands for all of its accounts. */
+export const watchesAccount = (
+  named: ReadonlyArray<string> | undefined,
+  account: Pick<AgentLimitAccount, "key" | "driver">,
+): boolean => named?.some((name) => name === account.key || name === account.driver) ?? false;
+
+/** The readings of an account or provider a watch names. */
+function namedLimitSources({ providers, sources }: LimitReadings, name: string) {
+  const identityOf = limitAccountIdentities(providers, sources);
+  const isNamed = (id: string, driver: ServerProvider["driver"]) =>
+    watchesAccount([name], { key: accountKey(identityOf(id)), driver });
+  const logins = providers.filter(
+    (provider) => provider.enabled && isNamed(provider.instanceId, provider.driver),
+  );
+  const hubs = sources.filter((source) => source.kind === "cliproxy");
+  const listing = hubs.filter((source) =>
+    source.accounts.some((account) => isNamed(`${source.id}:${account.id}`, account.driver)),
+  );
+  const found = [...logins, ...listing.flatMap((source) => source.accounts)];
+  const wholeProvider = found.some((entry) => entry.driver === name);
+  // One login reads its account. A hub would read all of its other accounts too.
+  const readByLogin =
+    !wholeProvider &&
+    logins.some(({ usageLimits }) => usageLimits && limitsNotice(usageLimits) === null);
+  return {
+    instanceIds: new Set(logins.map((provider) => provider.instanceId)),
+    sourceIds: new Set(
+      hubs
+        .filter(
+          (source) =>
+            (!readByLogin && listing.includes(source)) ||
+            // A hub that failed lists no accounts to match.
+            (source.error !== undefined && (wholeProvider || found.length === 0)),
+        )
+        .map((source) => source.id),
+    ),
+  };
+}
+
+/** The readings behind the windows a watch can report on: its scope's, and those of accounts it names. */
+export function watchedLimitSources(
+  input: LimitReadings & {
+    readonly scope: UsageWatchScope;
+    readonly accounts?: ReadonlyArray<string> | undefined;
+    readonly instanceId: ProviderInstanceId;
+    readonly model: string;
+  },
+): WatchedLimitSources {
+  return mergeWatchedLimitSources([
+    scopeLimitSources(input),
+    ...(input.accounts ?? []).map((name) => namedLimitSources(input, name)),
+  ]);
 }

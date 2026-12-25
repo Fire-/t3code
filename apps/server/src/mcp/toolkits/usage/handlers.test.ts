@@ -120,6 +120,7 @@ it.layer(layerTest)("usage_limits", (it) => {
         model: { instanceId: "codex", model: "gpt-6.1-sol" },
         accounts: [
           {
+            id: expect.stringMatching(/^[0-9a-f]{24}$/),
             provider: "codex",
             label: "Codex",
             plan: "Pro",
@@ -155,6 +156,18 @@ it.layer(layerTest)("usage_limits", (it) => {
       expect(yield* call({ action: "status" })).toMatchObject({
         watching: { thresholds: [80, 95] },
         lastNotice: null,
+      });
+      const id = (yield* call({ action: "read" })).accounts![0]!.id;
+      expect(yield* call({ action: "watch", accounts: [id, "codex", id] })).toMatchObject({
+        watching: { scope: "thread-model", accounts: [id, "codex"] },
+      });
+      expect(yield* call({ action: "watch", accounts: ["Claude"] })).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining('"Claude"'),
+      });
+      // A refused watch leaves the one before in place.
+      expect(yield* call({ action: "status" })).toMatchObject({
+        watching: { accounts: [id, "codex"] },
       });
       expect(yield* call({ action: "unwatch" })).toEqual({ watching: null, wasWatching: true });
       expect(yield* call({ action: "status" })).toEqual({ watching: null, lastNotice: null });

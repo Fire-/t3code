@@ -101,7 +101,7 @@ describe("collectAgentUsageLimits", () => {
     expect(accounts.filter((account) => !account.current).map((account) => account.driver)).toEqual(
       [codex],
     );
-    // Labels and models reach the agent; `key` stays on the server.
+    // Labels and models reach the agent; `key` is a hash.
     expect(JSON.stringify(accounts.map(({ key: _key, ...shown }) => shown))).not.toContain("@");
   });
 
@@ -332,5 +332,38 @@ describe("watchedLimitSources", () => {
     // A hub that failed lists no accounts, and must still be tried again.
     const failed = { ...hub, accounts: [], error: "Could not read the hub." };
     expect(read([failed, other], "thread-model")).toEqual([["claudeAgent"], ["hub"]]);
+  });
+
+  it("reads a named account by its login, or by the hubs that can", () => {
+    const login = provider(claude, {
+      auth: { status: "authenticated", email: "fire@example.com" },
+      usageLimits: { checkedAt, windows: [window("seven_day", 20)] },
+    });
+    const input = { now, instanceId: native.instanceId, model: "gpt-6.1-sol" };
+    const named = (
+      name: string,
+      providers: ReadonlyArray<ServerProvider>,
+      sources: UsageLimitSourceSnapshots,
+    ) => {
+      const needed = watchedLimitSources({
+        ...input,
+        providers: [native, ...providers],
+        sources,
+        scope: "thread-model",
+        accounts: [name],
+      });
+      return [[...needed.instanceIds], [...needed.sourceIds]];
+    };
+    const key = collectAgentUsageLimits({ ...input, providers: [native, login], sources: [] }).find(
+      (account) => account.driver === claude,
+    )!.key;
+    const claudeHub = { ...hub, accounts: [hub.accounts[0]!] };
+    const failed = { ...hub, accounts: [], error: "Could not read the hub." };
+
+    expect(named(key, [login], [claudeHub])).toEqual([["codex", "claudeAgent"], []]);
+    expect(named(key, [], [claudeHub])).toEqual([["codex"], ["hub"]]);
+    expect(named(key, [], [failed])).toEqual([["codex"], ["hub"]]);
+    expect(named(claude, [login], [claudeHub])).toEqual([["codex", "claudeAgent"], ["hub"]]);
+    expect(named(claude, [login], [failed])).toEqual([["codex", "claudeAgent"], ["hub"]]);
   });
 });

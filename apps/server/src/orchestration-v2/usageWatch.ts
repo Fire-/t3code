@@ -1,4 +1,8 @@
-import type { AgentLimitAccount, ModelHeadroom } from "@t3tools/shared/agentUsageLimits";
+import {
+  type AgentLimitAccount,
+  type ModelHeadroom,
+  watchesAccount,
+} from "@t3tools/shared/agentUsageLimits";
 import type {
   OrchestrationV2Notification,
   OrchestrationV2ProviderTurn,
@@ -23,6 +27,8 @@ export type UsageWatchChange = {
   readonly key: string;
   readonly account: AgentLimitAccount;
   readonly window: ServerProviderUsageWindow;
+  /** False when the notice is about another account, or another model's window. */
+  readonly limitsThread: boolean;
 } & ({ readonly kind: "crossed"; readonly threshold: number } | { readonly kind: "reset" });
 
 export interface UsageWatchReport {
@@ -66,7 +72,7 @@ function hasReset(
 }
 
 export function evaluateUsageWatch(
-  watch: Pick<ThreadUsageWatch, "thresholds" | "scope" | "notifyOnReset" | "windows">,
+  watch: Pick<ThreadUsageWatch, "thresholds" | "scope" | "accounts" | "notifyOnReset" | "windows">,
   accounts: ReadonlyArray<AgentLimitAccount>,
 ): UsageWatchReport {
   const changes: Array<UsageWatchChange> = [];
@@ -74,25 +80,26 @@ export function evaluateUsageWatch(
   const top = watch.thresholds.at(-1);
   for (const account of accounts) {
     const checkedAt = Date.parse(account.checkedAt);
+    const wholeAccount = watch.scope === "all" || watchesAccount(watch.accounts, account);
     for (const { window, limitsThread } of account.windows) {
       const key = `${account.key} ${window.id}`;
       let entry = told.get(key);
       // Even out of scope: a thread that switched away wants to know when it can switch back.
       if (entry !== undefined && hasReset(entry, window, checkedAt)) {
         if (watch.notifyOnReset && top !== undefined && entry.notified.includes(top)) {
-          changes.push({ kind: "reset", key, account, window });
+          changes.push({ kind: "reset", key, account, window, limitsThread });
         }
         told.delete(key);
         entry = undefined;
       }
-      if (watch.scope === "thread-model" && !limitsThread) continue;
+      if (!wholeAccount && !limitsThread) continue;
       const notified = entry?.notified ?? [];
       const reached = watch.thresholds.filter(
         (threshold) => window.usedPercent >= threshold && !notified.includes(threshold),
       );
       const threshold = reached.at(-1);
       if (threshold === undefined) continue;
-      changes.push({ kind: "crossed", key, account, window, threshold });
+      changes.push({ kind: "crossed", key, account, window, limitsThread, threshold });
       const resetsAt = entry?.resetsAt ?? window.resetsAt;
       told.set(key, {
         key,
@@ -136,15 +143,22 @@ function formatResetTime(resetsAt: string, now: number, timeZone?: string): stri
 const accountName = (account: AgentLimitAccount) =>
   account.plan === undefined ? account.label : `${account.label} (${account.plan})`;
 
+function noticeLead({ account, limitsThread }: UsageWatchChange): string {
+  if (limitsThread) return "Usage";
+  return account.current
+    ? "Usage of other models, not this thread's"
+    : "Usage of another account, not this thread's";
+}
+
 function changeText(change: UsageWatchChange, now: number, timeZone?: string): string {
   const { window } = change;
-  const subject = `${accountName(change.account)}, ${window.label} window`;
+  const subject = `${noticeLead(change)}: ${accountName(change.account)}, ${window.label} window`;
   if (change.kind === "reset") {
-    return `Usage: ${subject} has reset and is now ${percent(window.usedPercent)} used.`;
+    return `${subject} has reset and is now ${percent(window.usedPercent)} used.`;
   }
   const resets =
     window.resetsAt === undefined ? null : formatResetTime(window.resetsAt, now, timeZone);
-  return `Usage: ${subject} ${percent(window.usedPercent)} used${resets === null ? "" : `, resets ${resets}`}.`;
+  return `${subject} ${percent(window.usedPercent)} used${resets === null ? "" : `, resets ${resets}`}.`;
 }
 
 export function usageNoticeLines(
@@ -202,7 +216,7 @@ export function usageNoticeNotification(
     summary:
       first === undefined
         ? "Usage limits changed"
-        : `${first.account.label} ${first.window.label} ${
+        : `${first.account.label}${first.account.current ? "" : " (another account)"} ${first.window.label} ${
             first.kind === "reset" ? "has reset" : `${percent(first.window.usedPercent)} used`
           }${changes.length > 1 ? `, and ${changes.length - 1} more` : ""}`,
   };

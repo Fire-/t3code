@@ -152,6 +152,60 @@ describe("Spec: usage limit notices", () => {
     );
   });
 
+  it.effect(
+    "tells a watched other account as another account's, and stops reading it after",
+    () => {
+      const readings = (
+        codex: number,
+        claude: number,
+        options?: Parameters<typeof providerWith>[2],
+      ) =>
+        Story.usageReadings([
+          providerWith("codex", codex),
+          providerWith("claudeAgent", claude, options),
+        ]);
+      return story(
+        readings(40, 40),
+        Story.runningTurn(watcher, "work"),
+        Story.runningTurn(other, "other work"),
+        Story.watchUsage(other, defaults),
+        Story.watchUsage(watcher, { ...defaults, accounts: ["claudeAgent"] }),
+        Story.watchedUsage(["claudeAgent", "codex"]),
+        readings(41, 96),
+        // No headroom: the thread's own model has not run low.
+        steered(
+          watcher,
+          /^Usage of another account, not this thread's: Claude, Session window 96% used, resets [^\n]+\.$/,
+        ),
+        readings(41, 3, { checkedAt: at(6), resetsAt: at(10) }),
+        steered(watcher, /^Usage of another account, not this thread's: Claude, .* has reset/),
+        readings(81, 3, { checkedAt: at(6), resetsAt: at(10) }),
+        steered(watcher, /^Usage: Codex, Session window 81% used/),
+        steered(other, /^Usage: Codex, Session window 81% used/),
+        Story.projection(other, (p) => assert.lengthOf(notices(p), 1)),
+        Story.when(setWatch("unwatch", watcher, () => null)),
+        Story.watchedUsage(["codex"]),
+      );
+    },
+  );
+
+  it.effect("another account's reset does not wake a thread whose own model is out", () => {
+    const readings = (claude: number, options?: Parameters<typeof providerWith>[2]) =>
+      Story.usageReadings([
+        providerWith("codex", 100),
+        providerWith("claudeAgent", claude, options),
+      ]);
+    return story(
+      readings(96),
+      Story.runningTurn(watcher, "work"),
+      Story.watchUsage(watcher, { ...defaults, wakeIdle: true, accounts: ["claudeAgent"] }),
+      Story.emit(limitReached),
+      readings(2, { checkedAt: at(1) }),
+      Story.runs(watcher, ["failed"]),
+      Story.projection(watcher, (p) => assert.match(pendingOf(p).join(), /Claude, .* has reset/)),
+    );
+  });
+
   it.effect("leaves an idle thread alone and tells its next turn once", () =>
     story(
       codexAt(40),
