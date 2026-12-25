@@ -149,6 +149,10 @@ import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
+import * as MemorySnapshots from "./memory/MemorySnapshots.ts";
+import * as MemoryStore from "./memory/MemoryStore.ts";
+import * as MemoryTimeline from "./memory/MemoryTimeline.ts";
+import * as MemoryTimelineWorker from "./memory/MemoryTimelineWorker.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
@@ -751,6 +755,27 @@ const layerBackgroundCompactionWorker = Layer.effectDiscard(
   }),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerMemoryCleanupWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    yield* ServerActivation.forkParked(
+      MemorySnapshots.forgetDeletedThreads(orchestrator.streamReactorEvents("lifecycle")).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Stopped deleting the memory of deleted threads.", cause),
+        ),
+      ),
+    );
+  }),
+);
+
+const layerMemoryTimelineWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* MemoryTimelineWorker.make;
+    yield* worker.start(orchestrator.streamReactorEvents("lifecycle"));
+  }),
+).pipe(Layer.provide(ProjectionStoreV2.layer));
+
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -825,6 +850,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  layerMemoryCleanupWorker,
+  layerMemoryTimelineWorker,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;
@@ -895,7 +922,13 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
-    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+    MemorySnapshots.layer.pipe(
+      Layer.provideMerge(MemoryTimeline.layer),
+      Layer.provideMerge(MemoryStore.layer),
+      Layer.provideMerge(
+        Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+      ),
+    ),
   ),
   Layer.provideMerge(SecretCheck.layer),
   Layer.provideMerge(SecretResolver.layer),

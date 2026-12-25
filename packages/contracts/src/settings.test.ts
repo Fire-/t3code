@@ -271,6 +271,16 @@ describe("ServerSettings project overrides across versions", () => {
       addedByNewerServer: { mode: "kept" },
     });
   });
+
+  it("inherits the memory mode when a newer server saved one this build does not know", () => {
+    const projectId = ProjectId.make("project-a");
+    const settings = decodeServerSettings({
+      projectSettingsOverrides: { [projectId]: { agentMemory: "future", defaultAutoPull: true } },
+    });
+    expect(settings.agentMemory).toBe("full");
+    expect(settings.projectSettingsOverrides[projectId]?.agentMemory).toBeUndefined();
+    expect(settings.projectSettingsOverrides[projectId]?.defaultAutoPull).toBe(true);
+  });
 });
 
 describe("resolveReportedProviderEnabled", () => {

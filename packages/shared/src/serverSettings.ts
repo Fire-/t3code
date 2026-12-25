@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema";
 import { deepMerge } from "./Struct.ts";
 import { fromLenientJson } from "./schemaJson.ts";
 import { createModelSelection, readCustomModelEntries } from "./model.ts";
+import { isLoopbackHost } from "./preview.ts";
 import {
   getBackgroundActivityBaseProfile,
   normalizeBackgroundActivitySettings,
@@ -116,6 +117,19 @@ function defaultTextGenerationModel(driver: ProviderDriverKind): string {
   );
 }
 
+/** Whether text generation with this selection stays on the environment's own machine. */
+export function isLocalTextGenerator(
+  settings: Pick<ServerSettings, "textGenerators">,
+  instanceId: ProviderInstanceId,
+): boolean {
+  const generator = textGeneratorForSelection(settings, instanceId);
+  if (generator?.kind !== "openaiCompatible") return false;
+  try {
+    return isLoopbackHost(new URL(generator.baseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
 /** A text generator, or a provider whose snapshot can generate text; no snapshots trusts settings. */
 function isTextGenerationTargetUsable(
   settings: ServerSettings,
@@ -688,6 +702,9 @@ export function applyServerSettingsPatch(
       : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
+      : {}),
+    ...(patch.agentMemoryModelSelection !== undefined
+      ? { agentMemoryModelSelection: patch.agentMemoryModelSelection }
       : {}),
     ...(patch.defaultProjectScripts !== undefined
       ? { defaultProjectScripts: patch.defaultProjectScripts }

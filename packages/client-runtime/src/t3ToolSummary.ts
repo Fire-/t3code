@@ -1689,6 +1689,98 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "memory-search": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Searched memory ${{ count }} time`,
+                other: part`Searched memory ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to search memory ${{ count }} time`,
+                other: part`Tried to search memory ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-write": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Saved ${{ count }} fact to memory`,
+                other: part`Saved ${{ count }} facts to memory`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to save ${{ count }} fact to memory`,
+                other: part`Tried to save ${{ count }} facts to memory`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-forget": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Forgot ${{ count }} fact`,
+                other: part`Forgot ${{ count }} facts`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to forget ${{ count }} fact`,
+                other: part`Tried to forget ${{ count }} facts`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-zoom": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read the memory timeline ${{ count }} time`,
+                other: part`Read the memory timeline ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read the memory timeline ${{ count }} time`,
+                other: part`Tried to read the memory timeline ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "mcp-server-list": {
       const count = selected.length;
       label = done

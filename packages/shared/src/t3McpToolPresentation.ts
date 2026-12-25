@@ -60,6 +60,10 @@ export type T3McpToolSummaryAction =
   | "widget-set"
   | "widget-list"
   | "widget-delete"
+  | "memory-search"
+  | "memory-write"
+  | "memory-forget"
+  | "memory-zoom"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -458,6 +462,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Delete", "Deleting", "Deleted", "a Home Screen widget"],
     "widget-delete",
   ),
+  memory_search: tool(["Search", "Searching", "Searched", "memory"], "memory-search"),
+  memory_write: tool(["Save", "Saving", "Saved", "a fact to memory"], "memory-write"),
+  memory_forget: tool(["Forget", "Forgetting", "Forgot", "a fact"], "memory-forget"),
+  memory_zoom: tool(["Read", "Reading", "Read", "the memory timeline"], "memory-zoom"),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   t3_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],

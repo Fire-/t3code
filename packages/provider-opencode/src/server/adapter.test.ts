@@ -2821,12 +2821,13 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           promptAsync: async (i: PromptInput) => (promptInputs.push(i), ok(true)),
         },
       });
+      const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
       const blue = { key: "mcp_app_item-1", text: "The user picked BLUE" };
       const red = { key: "mcp_app_item-2", text: "The user picked RED" };
-      yield* (yield* b.thread.startTurn("hello", { appContext: [blue] })).steer(
-        "also cover README",
-        { appContext: [blue, red] },
-      );
+      yield* (yield* b.thread.startTurn("hello", {
+        appContext: [blue],
+        runtimePolicy: { memory },
+      })).steer("also cover README", { appContext: [blue, red] });
       const [start, steer] = promptInputs;
       assert.deepEqual(
         promptInputs.map((prompt) => prompt.parts?.map((part) => part.text)),
@@ -2840,6 +2841,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       );
       assert.deepInclude(start, { agent: "plan", variant: "high" });
       assert.include(start?.system ?? "", "OpenCode");
+      assert.isTrue(start?.system?.endsWith(`\n\n${memory}`));
+      assert.lengthOf(start?.system?.split(memory) ?? [], 2);
       assert.deepEqual(
         { agent: steer?.agent, variant: steer?.variant, system: steer?.system },
         { agent: start?.agent, variant: start?.variant, system: start?.system },

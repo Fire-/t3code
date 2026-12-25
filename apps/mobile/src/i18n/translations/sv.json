@@ -3417,6 +3417,14 @@
   "1b154eba05367b3e": [["count", "plural", { "one": ["Försökte kontrollera teman ", ["count"], " gång"], "other": ["Försökte kontrollera teman ", ["count"], " gånger"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Valde tema ", ["count"], " gång"], "other": ["Valde tema ", ["count"], " gånger"] }]],
   "7a12d0cdae17179b": [["count", "plural", { "one": ["Försökte välja tema ", ["count"], " gång"], "other": ["Försökte välja tema ", ["count"], " gånger"] }]],
+  "876cdcc98df3370a": [["count", "plural", { "one": ["Sökte i minnet ", ["count"], " gång"], "other": ["Sökte i minnet ", ["count"], " gånger"] }]],
+  "580b4ed8d486fd77": [["count", "plural", { "one": ["Försökte söka i minnet ", ["count"], " gång"], "other": ["Försökte söka i minnet ", ["count"], " gånger"] }]],
+  "01f6d84d02230820": [["count", "plural", { "one": ["Sparade ", ["count"], " fakta i minnet"], "other": ["Sparade ", ["count"], " fakta i minnet"] }]],
+  "908dcdf50baff70c": [["count", "plural", { "one": ["Försökte spara ", ["count"], " fakta i minnet"], "other": ["Försökte spara ", ["count"], " fakta i minnet"] }]],
+  "91bc40bdbb2ea4bf": [["count", "plural", { "one": ["Glömde ", ["count"], " fakta"], "other": ["Glömde ", ["count"], " fakta"] }]],
+  "53a17a0a8399e132": [["count", "plural", { "one": ["Försökte glömma ", ["count"], " fakta"], "other": ["Försökte glömma ", ["count"], " fakta"] }]],
+  "5c8662a22293f35c": [["count", "plural", { "one": ["Läste minnets tidslinje ", ["count"], " gång"], "other": ["Läste minnets tidslinje ", ["count"], " gånger"] }]],
+  "8fdf657b75bd84a1": [["count", "plural", { "one": ["Försökte läsa minnets tidslinje ", ["count"], " gång"], "other": ["Försökte läsa minnets tidslinje ", ["count"], " gånger"] }]],
   "aef5df95b3f3c660": [["count", "plural", { "one": ["Kontrollerade MCP-servrar ", ["count"], " gång"], "other": ["Kontrollerade MCP-servrar ", ["count"], " gånger"] }]],
   "888e374f90f72c5c": [["count", "plural", { "one": ["Försökte kontrollera MCP-servrar ", ["count"], " gång"], "other": ["Försökte kontrollera MCP-servrar ", ["count"], " gånger"] }]],
   "e9b9f9db57cc859f": [["count", "plural", { "one": ["Konfigurerade ", ["count"], " MCP-server"], "other": ["Konfigurerade ", ["count"], " MCP-servrar"] }]],
@@ -5013,6 +5021,12 @@
   ],
   "35b40dd99a4a2512": [["status", "select", { "completed": "Läste teman", "declined": "Avböjde att läsa teman", "failed": "Kunde inte läsa teman", "inProgress": "Läser teman", "other": "Läser teman", "stopped": "Slutade läsa teman" }]],
   "77f5e6e1d0b12cc4": [["status", "select", { "completed": "Valde tema", "declined": "Avböjde att välja tema", "failed": "Kunde inte välja tema", "inProgress": "Väljer tema", "other": "Väljer tema", "stopped": "Slutade välja tema" }]],
+  "8835ae588ec49ff0": [["status", "select", { "completed": "Sökte i minnet", "declined": "Avböjde att söka i minnet", "failed": "Kunde inte söka i minnet", "inProgress": "Söker i minnet", "other": "Söker i minnet", "stopped": "Slutade söka i minnet" }]],
+  "dcd28021b0becb1d": [
+    ["status", "select", { "completed": "Sparade ett faktum i minnet", "declined": "Avböjde att spara ett faktum i minnet", "failed": "Kunde inte spara ett faktum i minnet", "inProgress": "Sparar ett faktum i minnet", "other": "Sparar ett faktum i minnet", "stopped": "Slutade spara ett faktum i minnet" }]
+  ],
+  "747d6b50ff600c89": [["status", "select", { "completed": "Glömde ett faktum", "declined": "Avböjde att glömma ett faktum", "failed": "Kunde inte glömma ett faktum", "inProgress": "Glömmer ett faktum", "other": "Glömmer ett faktum", "stopped": "Slutade glömma ett faktum" }]],
+  "04612442f799fb13": [["status", "select", { "completed": "Läste minnets tidslinje", "declined": "Avböjde att läsa minnets tidslinje", "failed": "Kunde inte läsa minnets tidslinje", "inProgress": "Läser minnets tidslinje", "other": "Läser minnets tidslinje", "stopped": "Slutade läsa minnets tidslinje" }]],
   "51963f5d0bd9ccdf": [["status", "select", { "completed": "Listade MCP-servrar", "declined": "Avböjde att lista MCP-servrar", "failed": "Kunde inte lista MCP-servrar", "inProgress": "Listar MCP-servrar", "other": "Listar MCP-servrar", "stopped": "Slutade lista MCP-servrar" }]],
   "e6cda34a73899236": [
     ["status", "select", { "completed": "Konfigurerade en MCP-server", "declined": "Avböjde att konfigurera en MCP-server", "failed": "Kunde inte konfigurera en MCP-server", "inProgress": "Konfigurerar en MCP-server", "other": "Konfigurerar en MCP-server", "stopped": "Slutade konfigurera en MCP-server" }]
@@ -5312,6 +5326,10 @@
   "4dd1e2dd1d52ded5": "Uppdatera miljöinställningar",
   "ed540e076c53684e": "Läs teman",
   "d2adc348f98c2ee6": "Välj tema",
+  "926cd2a9f18c0e54": "Sök i minnet",
+  "fd91c79ebe63e000": "Spara ett faktum i minnet",
+  "e45694c94d08fd90": "Glöm ett faktum",
+  "2c6bf5360fc83573": "Läs minnets tidslinje",
   "97c5edf5963a188d": "Lista MCP-servrar",
   "eb9a5eca00ab1289": "Konfigurera en MCP-server",
   "8c543c73a3b7c3f5": "Ta bort en MCP-server",
