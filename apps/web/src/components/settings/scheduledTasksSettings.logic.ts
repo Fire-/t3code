@@ -16,6 +16,7 @@ import {
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
+  webhookAcceptFilesField,
   webhookDedupeDraft,
   webhookDedupeDraftChanged,
   webhookFilterDrafts,
@@ -150,6 +151,8 @@ export interface DraftState extends WebhookDedupeDraft {
   /** Write-only: empty keeps the secret already stored on the server. */
   readonly signatureSecret: string;
   readonly maxDeliveryAgeMinutes: string;
+  readonly acceptFiles: boolean;
+  readonly savedAcceptFiles: boolean;
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   /** The filter rows the form opened with. */
   readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
@@ -297,6 +300,7 @@ export function scheduleFromDraft(
         : {}),
       // Only edited filters are sent; the server keeps the stored ones otherwise.
       ...(parsedFilters !== null ? { filters: parsedFilters.filters } : {}),
+      ...webhookAcceptFilesField(draft),
     };
   }
   if (draft.scheduleMode === "interval") {
@@ -366,6 +370,8 @@ export function taskToDraft(task: ScheduledTask): DraftState {
         : "",
     filters,
     savedFilters: filters,
+    acceptFiles: schedule.type === "webhook" && schedule.acceptFiles === true,
+    savedAcceptFiles: schedule.type === "webhook" && schedule.acceptFiles === true,
   };
 }
 

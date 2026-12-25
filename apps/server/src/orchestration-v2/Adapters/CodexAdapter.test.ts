@@ -3262,6 +3262,53 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("keeps a path-only webhook WAV out of native audio and names its path", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const attachmentsDir = yield* fs.makeTempDirectoryScoped();
+      const bytes = Buffer.from(
+        "524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000",
+        "hex",
+      );
+      const clip = {
+        type: "file" as const,
+        id: "webhook-clip",
+        name: "report.wav",
+        mimeType: "audio/wav",
+        sizeBytes: bytes.length,
+        pathOnly: true as const,
+      };
+      const path = resolveAttachmentPath({ attachmentsDir, attachment: clip })!;
+      yield* fs.writeFile(path, bytes);
+      const { thread, controller } = yield* openCodexHarness({
+        scenario: "codex-path-only-wav",
+        attachmentsDir,
+        models: Effect.succeed([
+          {
+            slug: CODEX_TEST_MODEL_SELECTION.model,
+            name: "Test model",
+            isCustom: false,
+            capabilities: null,
+            supportsAudioInput: true,
+          },
+        ]),
+      });
+      yield* thread.turn("Triage this report", { attachments: [clip] });
+      const turnStart = controller.requests().find((request) => request.method === "turn/start")
+        ?.params as {
+        readonly input?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>;
+      };
+      const input = turnStart?.input ?? [];
+      assert.deepEqual(
+        input.filter((item) => item.type !== "text"),
+        [],
+      );
+      assert.include(
+        input.map((item) => item.text ?? "").join("\n"),
+        `[Attached file "report.wav" is saved at: ${path}]`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
   // regression: #60027 chunks before the audio data must not count toward the decoded budget
   it.effect("sends a batch just under Codex's decoded audio budget as native audio", () =>
     Effect.gen(function* () {
