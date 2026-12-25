@@ -54,7 +54,10 @@ import {
   makeProviderFailureTurnItem,
 } from "@t3tools/provider-core/server/failure";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  AGENT_FEEDBACK_INSTRUCTIONS,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import * as ThreadIdentity from "@t3tools/provider-core/server/threadIdentity";
 
@@ -365,6 +368,11 @@ interface PendingDroidRequest {
 interface DroidThreadState {
   providerThread: OrchestrationV2ProviderThread;
   identity: string;
+  /**
+   * The feedback line last sent in this session. The mode can change after Droid fixes its system
+   * prompt, so the line goes with a user message, and again once a compaction may have dropped it.
+   */
+  feedbackLine?: string | undefined;
   activeTurn: ActiveDroidTurn | null;
   history: ReadonlyArray<DroidHistoryMessage>;
   /** The thread's newest proposed plan; a later proposal supersedes it. */
@@ -1650,6 +1658,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       const handleNotification = Effect.fnUntraced(function* (notification: DroidNotification) {
         const state = threadState;
         if (state === null) return;
+        if (notification.type === "session_compacted") state.feedbackLine = undefined;
         if (notification.type === "settings_updated") {
           known = withDroidReport(known, notification["settings"], { interactionMode: false });
           const approving = state.activeTurn?.approvedForSession ? state.activeTurn : null;
@@ -2677,6 +2686,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         const payload = continuation
           ? undefined
           : yield* resolvePromptPayload(turnInput.message.text, turnInput.message.attachments);
+        const hasT3Mcp = (yield* mcpSessions.read(turnInput.threadId)) !== undefined;
+        const feedbackLine =
+          AGENT_FEEDBACK_INSTRUCTIONS[hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off"];
         const messageId = String(turnInput.message.messageId);
 
         yield* Effect.gen(function* () {
@@ -2757,9 +2769,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           // Installed before the request so nothing Droid sends right after the ack is lost.
           state.activeTurn = turn;
           if (payload !== undefined) {
-            if (behindWake) turn.queuedSteers.set(messageId, payload.text);
+            const sendsFeedbackLine = feedbackLine !== "" && state.feedbackLine !== feedbackLine;
+            const text = sendsFeedbackLine
+              ? `${payload.text}\n\n<system-reminder>${feedbackLine}</system-reminder>`
+              : payload.text;
+            if (behindWake) turn.queuedSteers.set(messageId, text);
             yield* request("droid.add_user_message", {
-              text: payload.text,
+              text,
               messageId,
               ...(behindWake ? { queuePlacement: "end_of_turn" } : {}),
               ...(payload.images.length === 0 ? {} : { images: payload.images }),
@@ -2770,6 +2786,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
                 }),
               ),
             );
+            // Droid may still discard a queued message, so the next turn sends the line again.
+            if (sendsFeedbackLine && !behindWake) state.feedbackLine = feedbackLine;
           }
           yield* emit({
             type: "provider_turn.updated",
@@ -3251,6 +3269,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
               });
             }
           }
+          state.feedbackLine = undefined;
           yield* settleTurn(state, turn, { kind: "completed", disposition: "reusable" });
         }).pipe(permit.withPermits(1));
       });

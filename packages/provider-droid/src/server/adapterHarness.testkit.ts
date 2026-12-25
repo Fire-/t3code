@@ -23,7 +23,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import { ServerSettings } from "@t3tools/contracts/settings";
+import { ServerSettings, type AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -338,6 +338,7 @@ export interface TurnOptions {
   readonly attachments?: ReadonlyArray<ChatAttachment>;
   /** The thread's memory block, which the runtime policy carries on every turn. */
   readonly memory?: string | undefined;
+  readonly agentFeedback?: AgentFeedbackMode;
   /** The turn the orchestrator starts for a continuation the adapter offered. */
   readonly continuation?: boolean;
 }
@@ -351,6 +352,7 @@ const turnInputFor = Effect.fnUntraced(function* (
   const appThread = yield* makeAppThread(runtimeMode);
   const runId = runIdFor(runOrdinal);
   return {
+    ...(options.agentFeedback === undefined ? {} : { agentFeedback: options.agentFeedback }),
     appThread,
     threadId: THREAD_ID,
     runId,

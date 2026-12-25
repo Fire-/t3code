@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -19,7 +20,10 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  AGENT_FEEDBACK_INSTRUCTIONS,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { AgentScope, type AgentProcess, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -29,6 +33,7 @@ import { DROID_PROVIDER, DroidAdapterV2Driver, makeDroidAdapterV2 } from "./adap
 import {
   asRecord,
   captureLogs,
+  compactTurn,
   completed,
   DROID_INSTANCE_ID,
   ensure,
@@ -676,6 +681,53 @@ describe("DroidAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
+    it.effect(
+      "sends the feedback mode's line once per session, on change, and after compaction",
+      () =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakeDroid();
+          const opened = yield* openRuntime(fake);
+          const thread = yield* ensure(opened);
+          const sentText = () => requestsOf(fake, "droid.add_user_message").at(-1)?.params["text"];
+          const withLine = (mode: "on-request" | "auto") =>
+            `Hi\n\n<system-reminder>${AGENT_FEEDBACK_INSTRUCTIONS[mode]}</system-reminder>`;
+          const turn = (runOrdinal: number, agentFeedback: AgentFeedbackMode) =>
+            runTurn(opened, fake, thread, { runOrdinal, agentFeedback, text: "Hi" });
+
+          yield* turn(1, "auto");
+          assert.strictEqual(sentText(), "Hi", "no T3 tools, so no t3_feedback to name");
+
+          yield* issueT3Mcp();
+          yield* turn(2, "on-request");
+          assert.strictEqual(sentText(), withLine("on-request"));
+          yield* turn(3, "on-request");
+          assert.strictEqual(sentText(), "Hi");
+          yield* turn(4, "auto");
+          assert.strictEqual(sentText(), withLine("auto"));
+          yield* turn(5, "off");
+          assert.strictEqual(sentText(), "Hi");
+
+          yield* compactTurn(opened.runtime, thread, { runOrdinal: 6 });
+          yield* opened.takeEvent(isTerminal);
+          yield* turn(7, "auto");
+          assert.strictEqual(sentText(), withLine("auto"));
+
+          // Droid also compacts on its own, inside a turn.
+          yield* startTurn(opened.runtime, thread, {
+            runOrdinal: 8,
+            agentFeedback: "auto",
+            text: "Hi",
+          });
+          assert.strictEqual(sentText(), "Hi");
+          yield* fake
+            .current()
+            .emit({ type: "session_compacted", summaryId: "s", removedCount: 1 });
+          yield* fake.current().emit(completed(8));
+          yield* opened.takeEvent(isTerminal);
+          yield* turn(9, "auto");
+          assert.strictEqual(sentText(), withLine("auto"));
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
     it.effect("resume passes the T3 server, which Droid does not keep with the session", () =>
       Effect.gen(function* () {
         const mcpServers = yield* issueT3Mcp();
