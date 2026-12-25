@@ -6261,8 +6261,8 @@
   "8354df41546ca2a0": [["term", "select", { "cr": "粘贴 change request URL，或输入此会话仓库的 123 / #123。", "mr": "粘贴 merge request URL，或输入此会话仓库的 123 / #123。", "other": "粘贴 pull request URL，或输入此会话仓库的 123 / #123。" }]],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "change request URL 或 #42", "mr": "MR URL 或 #42", "other": "PR URL 或 #42" }]],
   "5661986afecc9e5e": "引导 · 等待读取",
-  "270bc6ec122a3a2f": "引导消息将在正在运行的命令结束后由智能体读取",
-  "f79d0bbc0cdc88f6": "引导当前执行",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "已取消",
   "c200964be0b383bb": "在智能体确认已读之前就已停止。消息可能未送达。",
   "ad7ed8b0d622f0f2": "引导了当前这一轮",
@@ -7311,5 +7311,7 @@
   "bb1270b2126e33f3": ["在 ", ["count"], " 个环境上"],
   "7411bdeb7cecff5d": ["退出 ", ["environment"], " 上的其他所有客户端？"],
   "a3ba97233cdeb61c": ["退出 ", ["count"], " 个环境上的其他所有客户端？"],
-  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"]
+  "5effc6199cade99e": ["来自其他机器的关联将失效：", ["machines"], "。"],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }

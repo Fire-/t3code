@@ -7222,8 +7222,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "URL de la demande de modification ou #42", "mr": "URL de la merge request ou #42", "other": "URL de la pull request ou #42" }]],
   "5661986afecc9e5e": "Réorientation · en attente de lecture",
-  "270bc6ec122a3a2f": "Réorientation en attente : l’agent la lira une fois la commande en cours terminée",
-  "f79d0bbc0cdc88f6": "Réorientation",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Annulé",
   "c200964be0b383bb": "Arrêté avant que l’agent ne confirme la lecture. Le message n’a peut-être pas été remis.",
   "ad7ed8b0d622f0f2": "A réorienté le tour actif",
@@ -8272,5 +8272,7 @@
   "bb1270b2126e33f3": ["Sur ", ["count"], " environnements"],
   "7411bdeb7cecff5d": ["Déconnecter tous les autres clients sur ", ["environment"], " ?"],
   "a3ba97233cdeb61c": ["Déconnecter tous les autres clients sur ", ["count"], " environnements ?"],
-  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."]
+  "5effc6199cade99e": ["Les liens d’autres machines cessent de fonctionner : ", ["machines"], "."],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }

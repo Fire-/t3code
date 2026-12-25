@@ -7212,8 +7212,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "変更リクエストの URL または #42", "mr": "マージリクエストの URL または #42", "other": "プルリクエストの URL または #42" }]],
   "5661986afecc9e5e": "軌道修正 · 読み取り待ち",
-  "270bc6ec122a3a2f": "実行中のコマンドが終わった後にエージェントが読むまで、軌道修正は待機中です",
-  "f79d0bbc0cdc88f6": "軌道修正",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "キャンセル済み",
   "c200964be0b383bb": "エージェントが読んだことを確認する前に停止しました。メッセージは届いていない可能性があります。",
   "ad7ed8b0d622f0f2": "アクティブなターンを軌道修正しました",
@@ -8268,5 +8268,7 @@
   "bb1270b2126e33f3": [["count"], " 個の環境"],
   "7411bdeb7cecff5d": [["environment"], " の他のクライアントをすべてサインアウトしますか？"],
   "a3ba97233cdeb61c": [["count"], " 個の環境で他のクライアントをすべてサインアウトしますか？"],
-  "5effc6199cade99e": ["他のマシンからのリンクは使えなくなります：", ["machines"], "。"]
+  "5effc6199cade99e": ["他のマシンからのリンクは使えなくなります：", ["machines"], "。"],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }

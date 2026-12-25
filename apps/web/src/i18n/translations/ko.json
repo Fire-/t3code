@@ -6222,10 +6222,6 @@
   "cbd74fb932556cd7": "명령을 검토한 후 Enter를 눌러 실행하세요.",
   "e0d076c5eb27f9e9": "설정 터미널을 열 수 없습니다.",
   "3bc215a0bf819a72": "명령 준비 중...",
-  "b4279af606b15e73": [["count", "plural", { "other": ["스레드 ", ["count"], "개를 가져왔습니다."] }]],
-  "4f68d674d19acce9": [["count", "plural", { "other": ["스레드 ", ["count"], "개를 가져올 수 없습니다."] }]],
-  "3dee4a71a8960eab": [["count", "plural", { "other": ["스레드 ", ["count"], "개를 가져왔습니다. 일부 스레드 기록은 가져올 수 없었습니다."] }]],
-  "8931b7c24573e388": "스레드 기록을 가져올 수 없습니다.",
   "9d83a31eea8780ee": [["count", "plural", { "other": ["폴더 ", ["count"], "개"] }]],
   "e91952ce5869d80c": "지금",
   "216ab7514aea1d61": "에이전트 없이 시작",
@@ -12246,5 +12242,9 @@
   "bb1270b2126e33f3": ["환경 ", ["count"], "개에서"],
   "7411bdeb7cecff5d": [["environment"], "에서 다른 클라이언트를 모두 로그아웃할까요?"],
   "a3ba97233cdeb61c": ["환경 ", ["count"], "개에서 다른 클라이언트를 모두 로그아웃할까요?"],
-  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."]
+  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."],
+  "eae02a6b4bb9edd5": "No threads to import",
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
+  "9e43704bbe0cbc72": "droid factory"
 }

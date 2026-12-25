@@ -7358,8 +7358,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "Änderungsanfrage-URL oder #42", "mr": "Merge-Request-URL oder #42", "other": "Pull-Request-URL oder #42" }]],
   "5661986afecc9e5e": "Umlenkung · wartet darauf, gelesen zu werden",
-  "270bc6ec122a3a2f": "Umlenkung wartet darauf, dass der Agent sie nach Ende des laufenden Befehls liest",
-  "f79d0bbc0cdc88f6": "Umlenkung",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Abgebrochen",
   "c200964be0b383bb": "Gestoppt, bevor der Agent das Lesen bestätigt hat. Die Nachricht wurde möglicherweise nicht zugestellt.",
   "ad7ed8b0d622f0f2": "Hat die aktive Runde umgelenkt",
@@ -8412,5 +8412,7 @@
   "bb1270b2126e33f3": ["Auf ", ["count"], " Umgebungen"],
   "7411bdeb7cecff5d": ["Alle anderen Clients auf ", ["environment"], " abmelden?"],
   "a3ba97233cdeb61c": ["Alle anderen Clients auf ", ["count"], " Umgebungen abmelden?"],
-  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."]
+  "5effc6199cade99e": ["Verknüpfungen von anderen Rechnern funktionieren dann nicht mehr: ", ["machines"], "."],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }

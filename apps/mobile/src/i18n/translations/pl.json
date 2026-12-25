@@ -7693,8 +7693,8 @@
   ],
   "1e1ed38dd443dc18": [["term", "select", { "cr": "Adres URL zgłoszenia zmiany lub #42", "mr": "Adres URL merge requesta lub #42", "other": "Adres URL pull requesta lub #42" }]],
   "5661986afecc9e5e": "Sterowanie · czeka na odczytanie",
-  "270bc6ec122a3a2f": "Sterowanie czeka, aż agent je odczyta po zakończeniu działającego polecenia",
-  "f79d0bbc0cdc88f6": "Steruj",
+  "270bc6ec122a3a2f": "Steer waiting for the agent to read it after the running command finishes",
+  "f79d0bbc0cdc88f6": "Steer",
   "70e007bc58648755": "Anulowano",
   "c200964be0b383bb": "Zatrzymano, zanim agent potwierdził odczytanie. Wiadomość mogła nie zostać dostarczona.",
   "ad7ed8b0d622f0f2": "Sterowano bieżącą wymianą",
@@ -8881,5 +8881,7 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }

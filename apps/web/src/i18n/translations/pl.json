@@ -7482,21 +7482,6 @@
   "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
-  "b4279af606b15e73": [["count", "plural", { "few": ["Zaimportowano ", ["count"], " wątki."], "many": ["Zaimportowano ", ["count"], " wątków."], "one": ["Zaimportowano ", ["count"], " wątek."], "other": ["Zaimportowano ", ["count"], " wątków."] }]],
-  "4f68d674d19acce9": [["count", "plural", { "few": ["Nie udało się zaimportować ", ["count"], " wątków."], "many": ["Nie udało się zaimportować ", ["count"], " wątków."], "one": ["Nie udało się zaimportować ", ["count"], " wątku."], "other": ["Nie udało się zaimportować ", ["count"], " wątków."] }]],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportowano ", ["count"], " wątki. Część historii wątków nie została zaimportowana."],
-        "many": ["Zaimportowano ", ["count"], " wątków. Część historii wątków nie została zaimportowana."],
-        "one": ["Zaimportowano ", ["count"], " wątek. Część historii wątków nie została zaimportowana."],
-        "other": ["Zaimportowano ", ["count"], " wątków. Część historii wątków nie została zaimportowana."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Nie udało się zaimportować historii wątków.",
   "9d83a31eea8780ee": [["count", "plural", { "few": [["count"], " foldery"], "many": [["count"], " folderów"], "one": [["count"], " folder"], "other": [["count"], " folderów"] }]],
   "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
@@ -13804,5 +13789,9 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "eae02a6b4bb9edd5": "No threads to import",
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
+  "9e43704bbe0cbc72": "droid factory"
 }
