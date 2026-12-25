@@ -420,6 +420,10 @@ const program = Effect.gen(function* () {
 NodeRuntime.runMain(program.pipe(Effect.provide(NodeSqliteClient.layer({ filename: process.argv[1] }))));
 `;
 
+// A plain sqlite3 .backup starts over whenever T3 writes; this script's copy does not.
+const copyLiveDb = (to) =>
+  exec("bash", [NodePath.join(import.meta.dirname, "t3-db-backup.sh"), "--to", to, LIVE_DB]);
+
 // The node the main checkout pins, which may have moved since this process started.
 const mainNode = () => exec("mise", ["which", "node"], { cwd: MAIN }).out || "node";
 
@@ -1371,8 +1375,8 @@ async function rehearse() {
     NodeFS.rmSync(full, { recursive: true, force: true });
     NodeFS.mkdirSync(full, { recursive: true });
     const copy = NodePath.join(full, "statev2.sqlite");
-    const b = exec("sqlite3", [`file:${LIVE_DB}?mode=ro`, `.backup '${copy}'`]);
-    if (b.code !== 0) die(`Copying the live database failed: ${b.err}`);
+    const b = copyLiveDb(copy);
+    if (b.code !== 0) die(`Copying the live database failed: ${b.out || b.err}`);
     const m = logged(state, "migrate-full", NodePath.join(MAIN, "apps/server"), mainNode(), [
       "--input-type=module",
       "-e",
@@ -1753,8 +1757,9 @@ function deploy() {
   const backups = NodePath.join(RUNTIME, "backups");
   NodeFS.mkdirSync(backups, { recursive: true });
   const backup = NodePath.join(backups, `statev2-pre-upgrade-${state.id}.sqlite`);
-  const b = exec("sqlite3", [`file:${LIVE_DB}?mode=ro`, `.backup '${backup}'`]);
-  if (b.code !== 0) die(`Database backup failed: ${b.err}`);
+  const b = copyLiveDb(backup);
+  if (b.code !== 0) die(`Database backup failed: ${b.out || b.err}`);
+  console.log(`Database backup: ${b.out}`);
   const old = NodeFS.readdirSync(backups)
     .filter((f) => /^statev2-pre-upgrade-.*\.sqlite$/.test(f))
     .sort()

@@ -1,8 +1,10 @@
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 // upgrade.mjs runs its CLI when imported, so these tests run it as a child process in a
@@ -58,7 +60,7 @@ const newRepo = () => {
 const sha = (ref) => git("rev-parse", ref);
 
 // The run state the CLI reads. Overlays are this run's entries, keyed by branch name.
-const writeRun = ({ status = "running", steps = {}, overlays = {} }) => {
+const writeRun = ({ status = "running", steps = {}, overlays = {}, ...rest }) => {
   const base = sha("origin/main");
   const state = {
     id: RUN,
@@ -72,6 +74,7 @@ const writeRun = ({ status = "running", steps = {}, overlays = {} }) => {
     requests: [],
     steps,
     notes: [],
+    ...rest,
   };
   const dir = NodePath.join(root, "upgrades", RUN);
   NodeFS.mkdirSync(dir, { recursive: true });
@@ -601,5 +604,86 @@ describe("rebuild when rebuild-local stops mid-merge", () => {
     expect(err).toContain("commit hook");
     expect(err).not.toContain("Conflicts between overlays");
     expect(readState().steps.rebuild.note).toContain("commit hook");
+  });
+});
+
+describe("copies of the live database", () => {
+  const runtime = () => NodePath.join(root, "runtime");
+  const migrated = () => NodePath.join(root, "migrated");
+  const swapped = () => NodePath.join(root, "swapped");
+  const rowsIn = (file) => {
+    const db = new NodeSqlite.DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare("SELECT COUNT(*) AS n FROM threads").get().n;
+    } finally {
+      db.close();
+    }
+  };
+  // `mise` and the node that would run the migrations are stubs; the copy is the real script.
+  const withLiveDb = () => {
+    const { stub, path } = withOverlays();
+    for (const file of ["t3-db-backup.sh", "t3-busy-v2.sql", "t3-busy-dictation.sh"])
+      NodeFS.copyFileSync(NodePath.join(SCRIPTS, file), NodePath.join(repo, "scripts", file));
+    const live = NodePath.join(runtime(), "userdata/statev2.sqlite");
+    NodeFS.mkdirSync(NodePath.dirname(live), { recursive: true });
+    const db = new NodeSqlite.DatabaseSync(live);
+    db.exec("PRAGMA journal_mode = WAL; CREATE TABLE threads (id); INSERT INTO threads VALUES (1)");
+    db.close();
+    const built = NodePath.join(runtime(), "dist/current/bin.mjs");
+    NodeFS.mkdirSync(NodePath.dirname(built), { recursive: true });
+    NodeFS.writeFileSync(built, "build");
+    NodeFS.mkdirSync(NodePath.join(repo, "apps/server"), { recursive: true });
+    stub(
+      "fake-node",
+      `sqlite3 -readonly "$4" "SELECT COUNT(*) FROM threads" >"${migrated()}"; exit 1`,
+    );
+    stub(
+      "mise",
+      `case "$*" in
+        "run daemon-status") echo "daemon: running" ;;
+        "which node") echo "${NodePath.join(root, "bin/fake-node")}" ;;
+        "run swap") touch "${swapped()}" ;;
+      esac`,
+    );
+    const ok = { status: "ok" };
+    writeRun({
+      steps: { rebuild: ok, "verify-merges": ok, publish: ok },
+      risks: {
+        migrations: ["182_New.ts"],
+        toolchain: [],
+        externals: [],
+        lockfile: false,
+        overlap: {},
+      },
+      build: { sha256: NodeCrypto.createHash("sha256").update("build").digest("hex") },
+    });
+    return { live, env: { ...path, T3_RUNTIME_DIR: runtime(), T3_PORT: "1" } };
+  };
+
+  it("deploy keeps a copy named after the run, then swaps", () => {
+    const { env: extra } = withLiveDb();
+    const r = upgrade(["deploy"], extra);
+    expect(r.code, r.err).toBe(0);
+    const backup = NodePath.join(runtime(), "backups", `statev2-pre-upgrade-${RUN}.sqlite`);
+    expect(readState().deploy.backup).toBe(backup);
+    expect(rowsIn(backup)).toBe(1);
+    expect(NodeFS.existsSync(swapped())).toBe(true);
+  });
+
+  it("deploy does not swap when the copy fails", () => {
+    const { live, env: extra } = withLiveDb();
+    NodeFS.writeFileSync(live, "not a database, ".repeat(100));
+    const r = upgrade(["deploy"], extra);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/Database backup failed: .*file is not a database/);
+    expect(NodeFS.existsSync(swapped())).toBe(false);
+  });
+
+  it("rehearse runs new migrations on a copy and removes it", () => {
+    const { env: extra } = withLiveDb();
+    const r = upgrade(["rehearse"], extra);
+    expect(r.err).toContain("New migrations failed");
+    expect(NodeFS.readFileSync(migrated(), "utf8").trim()).toBe("1");
+    expect(NodeFS.existsSync(NodePath.join(root, "upgrades", RUN, "rehearsal-full"))).toBe(false);
   });
 });

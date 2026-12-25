@@ -1,4 +1,5 @@
 import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
@@ -60,6 +61,54 @@ describe("t3-db-backup.sh", () => {
     ]);
     expect(threads(NodePath.join(backups, copies()[1]))).toBe(1);
     expect(r.stdout).toMatch(/statev2-\S+\.sqlite \(\d+ MB\) in \d+s\n$/);
+  });
+
+  it("copies to an exact file with --to and leaves the files beside it alone", () => {
+    const to = NodePath.join(backups, "statev2-pre-upgrade-2026-01-05.sqlite");
+    NodeFS.mkdirSync(backups);
+    const others = ["01", "02", "03"].map((day) => `statev2-pre-upgrade-2026-01-${day}.sqlite`);
+    for (const name of others) NodeFS.writeFileSync(NodePath.join(backups, name), "old");
+    // An earlier copy that someone opened; its -wal must not end up beside the new one.
+    NodeFS.writeFileSync(to, "old");
+    NodeFS.writeFileSync(`${to}-wal`, "old");
+    const r = NodeChildProcess.spawnSync("bash", [helper, "--to", to, db], { encoding: "utf8" });
+    expect(r.status, r.stdout).toBe(0);
+    expect(NodeFS.readdirSync(backups).sort()).toEqual([...others, NodePath.basename(to)]);
+    expect(threads(to)).toBe(1);
+  });
+
+  it("finishes while another process keeps writing", async () => {
+    writer.exec(`CREATE TABLE filler (x);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000)
+      INSERT INTO filler SELECT randomblob(4000) FROM n`);
+    const busy = NodeChildProcess.spawn(
+      process.execPath,
+      [
+        "-e",
+        `const db = new (require("node:sqlite").DatabaseSync)(process.argv[1], { timeout: 5000 });
+        // No pauses for fsync or checkpoints, in which a plain .backup could finish.
+        db.exec("PRAGMA synchronous = OFF; PRAGMA wal_autocheckpoint = 0");
+        const write = () => { db.exec("INSERT INTO threads VALUES (2)"); setImmediate(write); };
+        write();
+        console.log("writing");`,
+        db,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const exited = NodeEvents.once(busy, "exit");
+    try {
+      await NodeEvents.once(busy.stdout, "data");
+      // A plain .backup starts over on every write, so it would run into the timeout.
+      const r = NodeChildProcess.spawnSync("bash", [helper, db, backups, "2"], {
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      expect(r.status, r.stdout).toBe(0);
+    } finally {
+      busy.kill("SIGKILL");
+      await exited;
+    }
+    expect(threads(NodePath.join(backups, copies()[0]))).toBeGreaterThan(1);
   });
 
   it("fails with a reason and keeps the older copies when the database cannot be read", () => {
