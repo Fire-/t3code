@@ -4033,6 +4033,8 @@
   "250b26e22ab65d29": ["Нет подходящих активных тредов на ", { "i": 1, "v": "v" }, ". Треды из других окружений здесь привязать нельзя."],
   "2f664754d005d9a7": "Активные треды не найдены.",
   "6095e59daf8ac2d6": "Привязан",
+  "fae1a8b4b51e90f4": [["child"], " needs your approval."],
+  "89b45c267adf07fe": [["child"], " needs your approval. ", ["parent"], " recommends ", ["recommendation"], ": ", ["why"]],
   "957f597e50409e51": "Тред завершён",
   "641b628eee739c41": "Нужно подтверждение",
   "c49b9856256d0529": "Ошибка в треде",
@@ -4730,6 +4732,11 @@
   "bd43ef78050fc7b2": [["hours"], " ч ", ["minutes"], " мин"],
   "d982aa7a55f924d6": [["minutes"], " мин"],
   "288031dec53431e0": [["hours"], " ч"],
+  "4073dc3dcfec5f22": [["name"], "'s recommendation"],
+  "8413f22621925900": "Another thread's recommendation",
+  "f9d378d19f42c043": "Another thread:",
+  "95c733a082d87652": "Recommends approving.",
+  "b9b32ed9ee916694": "Recommends denying.",
   "f1a84eb2e1519fa6": [
     ["count", "plural", { "few": ["… ", ["hidden"], " символа в середине не показаны."], "many": ["… ", ["hidden"], " символов в середине не показаны."], "one": ["… ", ["hidden"], " символ в середине не показан."], "other": ["… ", ["hidden"], " символа в середине не показаны."] }],
     " Текст заканчивается так:"
