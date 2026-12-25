@@ -44,3 +44,10 @@ const SECRET_PATTERNS = [
 
 /** Catches obvious credentials only. A safety net, not a guarantee. */
 export const looksSecret = (text: string) => SECRET_PATTERNS.some((pattern) => pattern.test(text));
+
+// Not addresses: SSH remotes (`git@host`, `ssh://user@host`, `user@host:some/path`), versions
+// (`lodash@4.17.21.patch`) and image scales (`logo@2x.png`).
+const EMAIL =
+  /(?<![\p{L}\p{N}._%+-]|ssh:\/\/)(?!git@)[\p{L}\p{N}._%+-]+@(?!\d+\.\d|\dx\.)(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]|:[\w.~-]*\/)/giu;
+
+export const hideEmails = (text: string) => text.replaceAll(EMAIL, "[email]");

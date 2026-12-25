@@ -15,7 +15,7 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { runMemoryMigrations } from "./MemoryMigrations.ts";
 import * as MemoryStore from "./MemoryStore.ts";
-import { looksSecret } from "./memoryText.ts";
+import { hideEmails, looksSecret } from "./memoryText.ts";
 
 const here = ProjectId.make("here");
 const other = ProjectId.make("other");
@@ -423,5 +423,25 @@ describe("looksSecret", () => {
     ["sha256:", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", false],
   ])("%s", (prefix, rest, expected) => {
     assert.strictEqual(looksSecret(prefix + rest), expected);
+  });
+});
+
+describe("hideEmails", () => {
+  it.each([
+    ["Added jane.doe@example.com as alert recipient", "Added [email] as alert recipient"],
+    ["Mail <a+b@mail.example.co.uk>, x_1@163.com.", "Mail <[email]>, [email]."],
+    ["Owner: jürgen@müller.de: approved", "Owner: [email]: approved"],
+    ["See mailto:jane@example.com?subject=Hi", "See mailto:[email]?subject=Hi"],
+    [
+      "legit@example.com pushed to git@github.com:acme/app",
+      "[email] pushed to git@github.com:acme/app",
+    ],
+    ["Remote is git@github.com:fire-/t3code"],
+    ["git@github.com needs a key; clone ssh://fire@example.com/app"],
+    ["Copied to deploy@build.example.com:srv/app and me@nas.local:~/app"],
+    ["Pinned lodash@4.17.21, effect@4.0.0-beta.88 and @effect/vitest@4.0.0-beta.88.patch"],
+    ["Added logo@2x.png, pinged @fire and set user@localhost"],
+  ])("%s", (text, expected = text) => {
+    assert.strictEqual(hideEmails(text), expected);
   });
 });

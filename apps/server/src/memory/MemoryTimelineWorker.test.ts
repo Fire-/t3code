@@ -621,6 +621,22 @@ describe("MemoryTimelineWorker", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("hides e-mail addresses in a summary and in a title before the length limit", () =>
+    Effect.gen(function* () {
+      const long = `${"x".repeat(190)} jane.doe@example.com`;
+      const { runs, thread, leaves } = yield* setup(({ content }) =>
+        Effect.succeed({ summary: content.includes("Task 2") ? "password=hunter2" : long }),
+      );
+      const second = ThreadId.make("second");
+      yield* thread(second, { title: "Reply to jane.doe@example.com" });
+      yield* runs(1);
+      yield* TestClock.adjust("1 minute");
+      yield* runs(2, 2, second);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* leaves, [`${"x".repeat(190)} [email]`, "Reply to [email]"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps a model's malformed answer out of the traces", () =>
     Effect.gen(function* () {
       const answer = "Moved the billing job";

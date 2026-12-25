@@ -31,7 +31,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as MemorySnapshots from "./MemorySnapshots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as MemoryTimeline from "./MemoryTimeline.ts";
-import { clipBytes, looksSecret } from "./memoryText.ts";
+import { clipBytes, hideEmails, looksSecret } from "./memoryText.ts";
 
 const SUMMARY_MAX_BYTES = 200;
 const LEAF_MAX_RUNS = 20;
@@ -500,9 +500,12 @@ export const make = Effect.gen(function* () {
   return { start, observe, recover, work, applySettings };
 });
 
-/** Null for text that looks secret, judged whole: a cut could leave part of a key unrecognized. */
+/**
+ * Null for text that looks secret. Keys and e-mail addresses are looked for in the whole text: a cut
+ * could leave part of one unrecognized.
+ */
 const clipUnlessSecret = (text: string) =>
-  looksSecret(text) ? null : clipBytes(text, SUMMARY_MAX_BYTES);
+  looksSecret(text) ? null : clipBytes(hideEmails(text), SUMMARY_MAX_BYTES);
 
 const errorTag = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);

@@ -41,7 +41,7 @@ Changing the setting deletes nothing, and open threads keep the note they starte
 - The note goes to whichever provider runs the thread. **What a Claude thread learned can be sent to OpenAI or any other provider you use.** Turn memory off for projects where that is not acceptable.
 - Threads shared with a [guest link](./guest-links.md), threads started by a linked environment, and outside MCP clients get no note and no memory tools. Memory results already shown in a thread are visible to guests, like any other tool result.
 - Threads shared with a guest link or started by a linked environment are not summarized either.
-- T3 Code stops agents from saving text that looks like a password, token, or key, and warns you when you do it yourself. A summary that looks like that is replaced by the thread's title. The check catches common formats only, so do not rely on it.
+- T3 Code stops agents from saving text that looks like a password, token, or key, and warns you when you do it yourself. A summary that looks like that is replaced by the thread's title. E-mail addresses in summaries become `[email]`; facts keep them. The check catches common formats only, so do not rely on it.
 
 ## Delete what is saved
 
