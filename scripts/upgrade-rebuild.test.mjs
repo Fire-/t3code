@@ -88,7 +88,10 @@ beforeEach(() => {
     "pnpm",
     'echo "${VIA:-}$1 $(cat pnpm-lock.yaml)" >> "$LOG"\n[ "$(grep -c install "$LOG")" -gt "${FAILING_INSTALLS:-0}" ]',
   );
-  bin("mise", 'if [ "$1" = x ]; then shift 2; VIA="mise " exec "$@"; fi');
+  bin(
+    "mise",
+    'if [ "$1" = x ]; then while [ "$1" != -- ]; do shift; done; shift; VIA="mise " exec "$@"; fi',
+  );
   write(NodePath.join(root, "hooks/pre-commit"), '#!/bin/bash\necho commit >> "$LOG"\n', {
     mode: 0o755,
   });
@@ -163,5 +166,68 @@ describe("rebuild-local task", () => {
     const r = rebuild({ FAILING_INSTALLS: "9" });
     expect(r.code).not.toBe(0);
     expect(log()).toEqual(["install lock 2", "commit", "install lock 2"]);
+  });
+});
+
+// Several overlays change the agent context budget. Only the test knows the right numbers, so
+// the stub `vp` stands in for it: it compares the file with MEASURED and prints vitest's diff.
+const BUDGET = "apps/server/src/provider/agentContextBudget.json";
+const budget = (claude, codex = 200) =>
+  `${JSON.stringify({ claudeBytes: claude, codexBytes: codex }, null, 2)}\n`;
+const VP = `#!/usr/bin/env node
+const fs = require("node:fs");
+const file = JSON.parse(fs.readFileSync("${BUDGET}", "utf8"));
+fs.appendFileSync(process.env.LOG, "measure " + file.claudeBytes + "\\n");
+if (file.claudeBytes === Number(process.env.MEASURED)) process.exit(0);
+console.log('- Expected\\n+ Received\\n\\n  {\\n-   "claudeBytes": ' + file.claudeBytes +
+  ',\\n+   "claudeBytes": ' + process.env.MEASURED + ',\\n    "codexBytes": 200,\\n  }');
+process.exit(1);
+`;
+
+describe("rebuild-local with two overlays that change the agent context budget", () => {
+  beforeEach(() => {
+    git("checkout", "--quiet", "local");
+    for (const script of ["upgrade-budget.mjs", "upgrade-sandbox.mjs"])
+      write(
+        NodePath.join(repo, "scripts", script),
+        NodeFS.readFileSync(NodePath.join(import.meta.dirname, script), "utf8"),
+      );
+    write(NodePath.join(repo, BUDGET), budget(100));
+    git("add", "scripts", "apps");
+    git("commit", "--quiet", "--no-verify", "-m", "budget");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    git("branch", "--quiet", "-D", "overlay/aaa", "overlay/bbb");
+    write(NodePath.join(repo, "node_modules/.bin/vp"), VP, { mode: 0o755 });
+    overlay("aaa", { [BUDGET]: budget(110), "a.txt": "a\n" });
+    overlay("bbb", { [BUDGET]: budget(105), "b.txt": "b\n" });
+  });
+  const committed = () => JSON.parse(git("show", `local:${BUDGET}`)).claudeBytes;
+
+  it("adds both changes to get through the merge, and keeps them when the test agrees", () => {
+    const r = rebuild({ MEASURED: "115" });
+    expect(r.code, r.out).toBe(0);
+    expect(committed()).toBe(115);
+    expect(log()).toContain("measure 115");
+    expect(git("log", "-1", "--format=%s", "local")).not.toContain("measure");
+  });
+
+  it("commits what the test measures when that is not the sum, also on a rerere replay", () => {
+    for (const run of [1, 2]) {
+      const r = rebuild({ MEASURED: "117" });
+      expect(r.code, `run ${run}\n${r.out}`).toBe(0);
+      expect(committed()).toBe(117);
+      expect(git("log", "-1", "--format=%s", "local")).toBe(
+        "chore(agents): measure the context budget after overlay merges",
+      );
+      expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");
+    }
+  });
+
+  it("still stops on any other conflicted file, with only the budget resolved", () => {
+    overlay("ccc", { "a.txt": "c\n", [BUDGET]: budget(101) });
+    const r = rebuild({ MEASURED: "116" });
+    expect(r.code).not.toBe(0);
+    expect(git("diff", "--name-only", "--diff-filter=U")).toBe("a.txt");
+    expect(log().filter((line) => line.startsWith("measure"))).toEqual([]);
   });
 });

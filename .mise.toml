@@ -110,7 +110,7 @@ fi
 '''
 
 [tasks.rebuild-local]
-description = "Reset local to origin/main, re-merge all overlay/* branches, and regenerate i18n catalogs (ends on local)"
+description = "Reset local to origin/main, re-merge all overlay/* branches, measure the agent context budget, and regenerate i18n catalogs (ends on local)"
 run = """
 set -eu
 if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -121,6 +121,13 @@ fi
 base=${T3_UPSTREAM_REF:-origin/main}
 mise run check-overlays
 git checkout local
+
+# The budget helper runs mid-merge, before the merge that brings scripts/ back may have happened.
+helpers=$(mktemp -d)
+trap 'rm -rf "$helpers"' EXIT
+cp scripts/upgrade-budget.mjs scripts/upgrade-sandbox.mjs "$helpers/" 2>/dev/null || true
+budget=apps/server/src/provider/agentContextBudget.json
+
 git reset --hard "$base"
 
 # The commit hook and the catalog generator run from node_modules, so it has to
@@ -140,6 +147,11 @@ install_deps() {
 for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
   case $b in *-overlayed-on-top-of-*) continue ;; esac
   if git merge "$b" --no-edit; then continue; fi
+  # The budget's numbers are measured below, so its conflict never needs a person. Any other
+  # conflicted file still stops the run.
+  if [ -f "$helpers/upgrade-budget.mjs" ] && [ -n "$(git diff --name-only --diff-filter=U -- "$budget")" ]; then
+    node "$helpers/upgrade-budget.mjs" add
+  fi
   # rerere stages recorded conflict resolutions but merge still exits
   # non-zero — conclude the merge so the sequence can continue hands-free.
   # A genuinely new conflict leaves unmerged paths and commit fails, aborting.
@@ -156,6 +168,7 @@ done
 # build, so the recorded build head includes it.
 install_deps
 bash scripts/regenerate-catalogs.sh
+if [ -f scripts/upgrade-budget.mjs ]; then node scripts/upgrade-budget.mjs measure "$base"; fi
 echo "local rebuilt: $base + all overlay/* branches (alphabetical order)"
 """
 
