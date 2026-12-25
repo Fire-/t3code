@@ -36,7 +36,7 @@ export interface AgentLimitAccount {
   readonly resetCredits: number | undefined;
   /** The models a hub routes to this account. */
   readonly models: ReadonlyArray<string> | undefined;
-  /** Among the accounts the composer's usage meter shows for the thread's model. */
+  /** The thread's model spends it: its instance's own account, or those a hub routes the model to. */
   readonly current: boolean;
   /** Why there are no windows. */
   readonly notice: string | null;
@@ -174,7 +174,7 @@ export function isModelSpent(
   );
 }
 
-/** Every readable account once. Those the thread's model spends come first, as the meter shows them. */
+/** Every readable account once, those the thread's model spends first. */
 export function collectAgentUsageLimits(
   input: LimitReadings & { readonly instanceId: ProviderInstanceId; readonly model: string },
 ): readonly AgentLimitAccount[] {
@@ -193,20 +193,24 @@ export function collectAgentUsageLimits(
     })),
   );
   const hubById = new Map(hubAccounts.map((account) => [account.id, account]));
-  const current = reportOf(input.instanceId, input.model);
+  const selected = providers.find((provider) => provider.instanceId === input.instanceId);
+  const meter = reportOf(input.instanceId, input.model);
+  // The meter also shows the other logins of a direct login's provider.
+  const current = selected === undefined ? [] : meter.filter(spendsAccount(input, selected));
   const candidates: ReadonlyArray<
     Pick<ReportAccount, "id" | "driver" | "limits" | "instanceId" | "displayName"> & {
       readonly plan?: string | undefined;
     }
   > = [
     ...current,
+    ...meter,
     ...providers
       .filter((provider) => provider.enabled)
       .flatMap((provider) => reportOf(provider.instanceId, null)),
     ...hubAccounts,
   ];
   const currentIdentities = new Set(current.map((account) => identityOf(account.id)));
-  const selected = providers.find((provider) => provider.instanceId === input.instanceId);
+  const meterIdentities = new Set(meter.map((account) => identityOf(account.id)));
   const accounts = new Map<string, AgentLimitAccount>();
   const labels = new Map<string, number>();
   for (const account of candidates) {
@@ -214,7 +218,7 @@ export function collectAgentUsageLimits(
     if (accounts.has(identity)) continue;
     const isCurrent = currentIdentities.has(identity);
     const notice = limitsNotice(account.limits);
-    if (notice !== null && !isCurrent) continue;
+    if (notice !== null && !meterIdentities.has(identity)) continue;
     const owner = selected && accountOwner(providers, account, selected);
     const limiting = new Set(
       isCurrent && owner !== undefined
@@ -323,7 +327,7 @@ export function mergeWatchedLimitSources(
   };
 }
 
-/** The readings behind the windows a watch can report on: those its meter shows, or all of them. */
+/** The readings behind the windows a watch can report on: those its model spends, or all of them. */
 export function watchedLimitSources(
   input: LimitReadings & {
     readonly scope: UsageWatchScope;
@@ -342,8 +346,10 @@ export function watchedLimitSources(
       sourceIds: new Set(hubs.map((source) => source.id)),
     };
   }
+  const selected = providers.find((provider) => provider.instanceId === instanceId);
   const shown = collectProviderUsageLimits(instanceId, providers, input.sources, now, model);
-  const accounts = shown?.accounts ?? [];
+  const accounts =
+    selected === undefined ? [] : (shown?.accounts ?? []).filter(spendsAccount(input, selected));
   // Nothing to show can mean a failed read, and a hub that failed lists no accounts to match.
   if (accounts.length === 0) {
     return {

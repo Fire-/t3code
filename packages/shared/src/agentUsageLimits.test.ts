@@ -145,6 +145,36 @@ describe("collectAgentUsageLimits", () => {
     expect(new Set(all).size).toBe(3);
     expect(all.join()).not.toMatch(/@|fire/);
   });
+
+  it("marks only a direct login's own account, and still lists the others", () => {
+    const login = (instance: string, limits: ServerProvider["usageLimits"]) =>
+      provider(codex, {
+        instanceId: ProviderInstanceId.make(instance),
+        auth: { status: "authenticated", email: `${instance}@example.com` },
+        usageLimits: limits,
+      });
+    const own = login("codex", { checkedAt, windows: [window("primary", 11)] });
+    const work = login("codex_work", { checkedAt, windows: [window("primary", 97)] });
+    const input = { sources: [hub], now, instanceId: own.instanceId, model: "gpt-6.1-sol" };
+    const read = (...providers: ReadonlyArray<ServerProvider>) =>
+      collectAgentUsageLimits({ ...input, providers }).map((account) => [
+        account.current,
+        account.windows.map((entry) => [entry.window.usedPercent, entry.limitsThread]),
+      ]);
+    expect(read(work, own)).toEqual([
+      [true, [[11, true]]],
+      [false, [[97, false]]],
+      [false, [[12, false]]],
+      [false, expect.anything()],
+    ]);
+    const watched = (...providers: ReadonlyArray<ServerProvider>) => {
+      const needed = watchedLimitSources({ ...input, providers, scope: "thread-model" });
+      return [[...needed.instanceIds], [...needed.sourceIds]];
+    };
+    expect(watched(work, own)).toEqual([["codex"], []]);
+    // Its own reading failed: it is the one to try again.
+    expect(watched(work, login("codex", undefined))).toEqual([["codex"], []]);
+  });
 });
 
 describe("collectModelHeadroom", () => {
@@ -266,6 +296,7 @@ describe("isModelSpent", () => {
     expect(spent(direct, used(20, "b@example.com"))).toBe(true);
   });
 });
+
 describe("watchedLimitSources", () => {
   const native = provider(codex);
   const read = (

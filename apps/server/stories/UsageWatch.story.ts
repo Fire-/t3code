@@ -131,6 +131,27 @@ describe("Spec: usage limit notices", () => {
     ),
   );
 
+  it.effect("tells a direct login nothing about another account of its provider", () => {
+    const logins = (own: number, work: number) =>
+      Story.usageReadings(
+        [providerWith("codex", own), providerWith("codex_work", work)].map((login) => ({
+          ...login,
+          driver: ProviderDriverKind.make("codex"),
+          auth: { status: "authenticated" as const, email: `${login.instanceId}@example.com` },
+        })),
+      );
+    return story(
+      logins(10, 10),
+      Story.runningTurn(watcher, "work"),
+      Story.watchUsage(watcher, defaults),
+      Story.watchedUsage(["codex"]),
+      logins(11, 97),
+      logins(81, 98),
+      steered(watcher, /^Usage: Codex, Session window 81% used/),
+      Story.projection(watcher, (p) => assert.lengthOf(notices(p), 1)),
+    );
+  });
+
   it.effect("leaves an idle thread alone and tells its next turn once", () =>
     story(
       codexAt(40),
