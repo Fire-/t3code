@@ -27,6 +27,8 @@ export type {
   BranchNameGenerationResult,
   CommitMessageGenerationInput,
   CommitMessageGenerationResult,
+  MemorySummaryGenerationInput,
+  MemorySummaryGenerationResult,
   PrContentGenerationInput,
   PrContentGenerationResult,
   ReviewGuideGenerationInput,
@@ -47,6 +49,7 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
+  | "generateMemorySummary"
   | "generateTranscriptionPostProcessing";
 
 const resolveInstance = (
@@ -217,6 +220,14 @@ export const make = Effect.gen(function* () {
         input.modelSelection,
         input.projectId,
         (service, modelSelection) => service.generateReviewGuide({ ...input, modelSelection }),
+      );
+    }),
+    generateMemorySummary: Effect.fn("TextGeneration.generateMemorySummary")(function (input) {
+      return generate(
+        "generateMemorySummary",
+        input.modelSelection,
+        input.projectId,
+        (service, modelSelection) => service.generateMemorySummary({ ...input, modelSelection }),
       );
     }),
     generateTranscriptionPostProcessing: Effect.fn(

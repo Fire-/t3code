@@ -32,6 +32,7 @@ import {
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildMemorySummaryPrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
@@ -395,6 +396,16 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateMemorySummary: ProviderTextGeneration["generateMemorySummary"] = Effect.fn(
+    "MuseTextGeneration.generateMemorySummary",
+  )(function* (input) {
+    const generated = yield* runMuseJson({
+      operation: "generateMemorySummary",
+      ...buildMemorySummaryPrompt(input),
+      modelSelection: input.modelSelection,
+    });
+    return { summary: generated.summary.trim() };
+  });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
@@ -403,6 +414,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateMemorySummary,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 });
