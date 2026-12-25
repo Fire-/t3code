@@ -1,17 +1,24 @@
-import type { IncomingShareDestinations } from "@t3tools/client-runtime/incoming-share";
+import type {
+  IncomingShareDestinations,
+  IncomingShareShelf,
+} from "@t3tools/client-runtime/incoming-share";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import { getThreadSortTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  getThreadSortTimestamp,
+  resolveSettledThreadTimestamp,
+} from "@t3tools/client-runtime/state/thread-sort";
 import { T, useGT } from "gt-react";
 import { MessageSquareDashedIcon, MessageSquareIcon, SearchIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { textDirection } from "~/textDirection";
 
 import { ProjectFavicon } from "../ProjectFavicon";
 import { RelativeTime } from "../RelativeTime";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Radio, RadioGroup } from "../ui/radio-group";
 
@@ -90,6 +97,12 @@ export function ShareDestinationPicker({
 }) {
   const gt = useGT();
   const searching = query.trim() !== "";
+  // Not remembered: both shelves start closed each time the share screen opens.
+  const [openShelves, setOpenShelves] = useState({ snoozed: false, settled: false });
+  const shelfLabels = {
+    snoozed: gt({ context: "sidebar section" })`Snoozed`,
+    settled: gt({ context: "sidebar section" })`Settled`,
+  };
   const place = (name: string | undefined, environmentId: string) => {
     const names = [name, machineLabel(environmentId)].filter((part) => part != null);
     return names.map((part, index) => (
@@ -99,6 +112,41 @@ export function ShareDestinationPicker({
         <bdi>{part}</bdi>
       </span>
     ));
+  };
+  const threadRow = (thread: EnvironmentThreadShell, shelf: IncomingShareShelf | undefined) => {
+    const project = projectOf(thread);
+    // A settled thread shows when it settled, as in the sidebar, so its shelf reads in order.
+    const activeAt =
+      shelf === "settled"
+        ? resolveSettledThreadTimestamp(thread)
+        : new Date(getThreadSortTimestamp(thread, "updated_at")).toISOString();
+    return (
+      <DestinationRow
+        key={shareDestinationKey("thread", thread)}
+        value={shareDestinationKey("thread", thread)}
+        icon={
+          project && project.isScratch !== true ? (
+            <ProjectFavicon project={project} className="size-4" />
+          ) : (
+            <MessageSquareIcon className="size-4" />
+          )
+        }
+        title={thread.title || gt`Untitled thread`}
+        detail={
+          <>
+            {/* The shelf's own header already says it when nothing is being searched. */}
+            {searching && shelf ? `${shelfLabels[shelf]} · ` : null}
+            {place(project?.title, thread.environmentId)}
+            {activeAt === null ? null : (
+              <>
+                {" · "}
+                <RelativeTime timestamp={activeAt} />
+              </>
+            )}
+          </>
+        }
+      />
+    );
   };
   return (
     <div className="flex min-h-40 flex-1 flex-col gap-2">
@@ -129,62 +177,61 @@ export function ShareDestinationPicker({
                 detail={<T>Without a project</T>}
               />
             ) : null}
-            {destinations.map((section) =>
-              section.kind === "threads" ? (
-                <DestinationSection
-                  key="threads"
-                  title={searching ? gt`Threads` : gt`Recent threads`}
-                >
-                  {section.items.map((thread) => {
-                    const project = projectOf(thread);
-                    const activeAt = new Date(getThreadSortTimestamp(thread, "updated_at"));
-                    return (
+            {destinations.map((section) => {
+              if (section.kind === "threads") {
+                return (
+                  <DestinationSection
+                    key="threads"
+                    title={searching ? gt`Threads` : gt`Recent threads`}
+                  >
+                    {section.items.map((thread) => threadRow(thread, section.shelved.get(thread)))}
+                  </DestinationSection>
+                );
+              }
+              if (section.kind === "projects") {
+                return (
+                  <DestinationSection key="projects" title={gt`New thread in a project`}>
+                    {section.items.map((project) => (
                       <DestinationRow
-                        key={shareDestinationKey("thread", thread)}
-                        value={shareDestinationKey("thread", thread)}
-                        icon={
-                          project && project.isScratch !== true ? (
-                            <ProjectFavicon project={project} className="size-4" />
-                          ) : (
-                            <MessageSquareIcon className="size-4" />
-                          )
-                        }
-                        title={thread.title || gt`Untitled thread`}
+                        key={shareDestinationKey("project", project)}
+                        value={shareDestinationKey("project", project)}
+                        icon={<ProjectFavicon project={project} className="size-4" />}
+                        title={project.title}
                         detail={
                           <>
-                            {place(project?.title, thread.environmentId)}
-                            {" · "}
-                            <RelativeTime timestamp={activeAt.toISOString()} />
+                            <T>New thread</T>
+                            {machineLabel(project.environmentId) === null ? null : (
+                              <>
+                                {" · "}
+                                {place(undefined, project.environmentId)}
+                              </>
+                            )}
                           </>
                         }
                       />
-                    );
-                  })}
-                </DestinationSection>
-              ) : (
-                <DestinationSection key="projects" title={gt`New thread in a project`}>
-                  {section.items.map((project) => (
-                    <DestinationRow
-                      key={shareDestinationKey("project", project)}
-                      value={shareDestinationKey("project", project)}
-                      icon={<ProjectFavicon project={project} className="size-4" />}
-                      title={project.title}
-                      detail={
-                        <>
-                          <T>New thread</T>
-                          {machineLabel(project.environmentId) === null ? null : (
-                            <>
-                              {" · "}
-                              {place(undefined, project.environmentId)}
-                            </>
-                          )}
-                        </>
-                      }
-                    />
-                  ))}
-                </DestinationSection>
-              ),
-            )}
+                    ))}
+                  </DestinationSection>
+                );
+              }
+              const { kind } = section;
+              const open = openShelves[kind];
+              return (
+                <section key={kind} className="pt-1">
+                  <CollapsibleSectionHeader
+                    expanded={open}
+                    onClick={() => setOpenShelves((shelves) => ({ ...shelves, [kind]: !open }))}
+                    // The radio group would take an arrow pressed here and change the pick.
+                    onKeyDown={(event) => {
+                      if (event.key.startsWith("Arrow")) event.stopPropagation();
+                    }}
+                    accessory={<span className="font-normal tabular-nums">{section.count}</span>}
+                  >
+                    {shelfLabels[kind]}
+                  </CollapsibleSectionHeader>
+                  {open ? section.items.map((thread) => threadRow(thread, kind)) : null}
+                </section>
+              );
+            })}
           </div>
         </RadioGroup>
         {destinations.length === 0 && connected ? (

@@ -13,6 +13,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useAtomValue } from "@effect/atom-react";
@@ -37,6 +38,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { linkPreviewAtom, readLinkPreview } from "~/state/linkPreview";
+import { useOlderSettledShelf } from "~/state/olderSettledShelf";
 import { useThreadSearch } from "~/state/queries";
 import { useEnvironmentQuery } from "~/state/query";
 import { environmentServerConfigsAtom } from "~/state/server";
@@ -93,6 +95,12 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
   useThreadSearch(connected, query, { titlesOnly: true });
 
   const threads = allThreads.filter((thread) => connected.includes(thread.environmentId));
+  // Only for the Settled count: nothing here pages in the older threads.
+  const olderSettled = useOlderSettledShelf({
+    scopes: resolveOlderSettledScopes({ environmentIds: connected }),
+    expanded: false,
+    visibleCount: 0,
+  });
   const projects = allProjects.filter((project) => connected.includes(project.environmentId));
   const projectsByKey = new Map(
     projects.map((project) => [
@@ -113,6 +121,7 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
     projectTitle: (thread) => projectOf(thread)?.title ?? null,
     query,
     now,
+    unloadedSettledCount: olderSettled.unloadedCount(threads),
   });
   const scratchId = scratchEnvironmentId(connected[0] ?? null);
   const machineLabels = new Map<string, string>(

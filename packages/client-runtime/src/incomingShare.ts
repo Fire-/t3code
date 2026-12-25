@@ -5,12 +5,14 @@ import {
   scoreSearchTerms,
   scoreThreadSearch,
 } from "@t3tools/shared/paletteSearch";
+import * as DateTime from "effect/DateTime";
 import { mSource, msg, type M } from "gt-i18n";
 
 import {
   clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "./state/attachments.ts";
+import { type PartitionableThread, partitionThreadList } from "./state/threadList.ts";
 import {
   filterSearchableThreads,
   type ThreadSearchShell,
@@ -156,18 +158,29 @@ export function incomingShareMessage(
 
 const DESTINATION_LIMIT = 20;
 
+export type IncomingShareShelf = "snoozed" | "settled";
+
 export type IncomingShareDestinations<T, P> = ReadonlyArray<
-  | { readonly kind: "threads"; readonly items: ReadonlyArray<T> }
+  | {
+      readonly kind: "threads";
+      readonly items: ReadonlyArray<T>;
+      /** The shelf each snoozed or settled item is on. Only a search lists such items here. */
+      readonly shelved: ReadonlyMap<T, IncomingShareShelf>;
+    }
+  /** `count` covers the whole shelf, which can hold more threads than `items` lists. */
+  | { readonly kind: IncomingShareShelf; readonly items: ReadonlyArray<T>; readonly count: number }
   | { readonly kind: "projects"; readonly items: ReadonlyArray<P> }
 >;
 
 /**
- * Where a share can go. Without a query: the threads written in last, then the projects in the order
- * given. With one: matching threads and projects, the better matching group first, ranked as the
- * command palette ranks them.
+ * Where a share can go. Without a query: the threads written in last that are neither snoozed nor
+ * settled, then those two shelves as the sidebar orders them, then the projects in the order given.
+ * With one: matching threads and projects, the better matching group first, ranked as the command
+ * palette ranks them.
  */
 export function searchIncomingShareDestinations<
-  T extends ThreadSearchShell &
+  T extends PartitionableThread &
+    ThreadSearchShell &
     ThreadSortInput &
     Parameters<typeof filterSearchableThreads>[0][number],
   P extends { readonly title: string },
@@ -177,17 +190,36 @@ export function searchIncomingShareDestinations<
   readonly projectTitle: (thread: T) => string | null;
   readonly query: string;
   readonly now: number;
+  /** Older settled threads the server counts but has not sent. */
+  readonly unloadedSettledCount?: number;
 }): IncomingShareDestinations<T, P> {
   const threads = filterSearchableThreads(input.threads);
+  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
+    partitionThreadList({ threads, now: DateTime.formatIso(DateTime.makeUnsafe(input.now)) });
   const query = foldSearchQuery(input.query);
   const sections = (groups: IncomingShareDestinations<T, P>) =>
     groups.filter(({ items }) => items.length > 0);
   if (query === "") {
+    const recent = [...pinnedThreads, ...activeThreads, ...workingThreads];
     return sections([
-      { kind: "threads", items: sortThreads(threads, "updated_at").slice(0, DESTINATION_LIMIT) },
+      {
+        kind: "threads",
+        items: sortThreads(recent, "updated_at").slice(0, DESTINATION_LIMIT),
+        shelved: new Map(),
+      },
+      { kind: "snoozed", items: snoozedThreads, count: snoozedThreads.length },
+      {
+        kind: "settled",
+        items: settledThreads.slice(0, DESTINATION_LIMIT),
+        count: settledThreads.length + (input.unloadedSettledCount ?? 0),
+      },
       { kind: "projects", items: input.projects.slice(0, DESTINATION_LIMIT) },
     ]);
   }
+  const shelved = new Map<T, IncomingShareShelf>([
+    ...snoozedThreads.map((thread) => [thread, "snoozed"] as const),
+    ...settledThreads.map((thread) => [thread, "settled"] as const),
+  ]);
   type Destination =
     | { readonly kind: "threads"; readonly value: T }
     | { readonly kind: "projects"; readonly value: P };
@@ -217,7 +249,7 @@ export function searchIncomingShareDestinations<
   return ranked.flatMap((items): IncomingShareDestinations<T, P> => {
     const threads = items.flatMap((item) => (item.kind === "threads" ? [item.value] : []));
     return threads.length > 0
-      ? [{ kind: "threads", items: threads }]
+      ? [{ kind: "threads", items: threads, shelved }]
       : [
           {
             kind: "projects",

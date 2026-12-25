@@ -9,6 +9,8 @@ import {
   selectIncomingShareAttachmentsForServer,
   sharedLink,
 } from "./incomingShare.ts";
+import { scopeThreadShell } from "./state/models.ts";
+import { v2ThreadShell } from "./state/orchestrationV2TestFixtures.ts";
 
 const MB = 1024 * 1024;
 
@@ -50,25 +52,23 @@ describe("incoming shares", () => {
     });
   });
 
+  const thread = (id: string, title: string, projectId: string, activeAt: string) => ({
+    ...scopeThreadShell(EnvironmentId.make("laptop"), v2ThreadShell),
+    id: ThreadId.make(id),
+    projectId: ProjectId.make(projectId),
+    title,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: activeAt,
+    latestUserMessageAt: activeAt,
+    latestUserAuthoredMessageAt: activeAt,
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make(id),
+    },
+  });
+
   it("finds destinations by thread title or project name, most recently active first", () => {
-    const thread = (id: string, title: string, projectId: string, activeAt: string) => ({
-      environmentId: EnvironmentId.make("laptop"),
-      id: ThreadId.make(id),
-      projectId: ProjectId.make(projectId),
-      title,
-      branch: null,
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: activeAt,
-      latestUserMessageAt: activeAt,
-      latestUserAuthoredMessageAt: activeAt,
-      opens: null as { openedAt: number; score: number; picks: [] } | null,
-      archivedAt: null as string | null,
-      lineage: {
-        parentThreadId: null,
-        relationshipToParent: null,
-        rootThreadId: ThreadId.make(id),
-      },
-    });
     const threads = [
       {
         ...thread("soil", "Test the soil", "garden", "2026-01-02T00:00:00.000Z"),
@@ -109,6 +109,66 @@ describe("incoming shares", () => {
     expect(search("spaceship")).toEqual([]);
   });
 
+  it("shelves snoozed and settled threads, and searches them with the rest", () => {
+    const day = (value: number) => `2026-01-${String(value).padStart(2, "0")}T00:00:00.000Z`;
+    const report = (id: string, activeAt: number) => thread(id, `Report ${id}`, "p", day(activeAt));
+    const snoozed = (id: string, until: number) => ({
+      ...report(id, 1),
+      snoozedAt: day(1),
+      snoozedUntil: day(until),
+    });
+    const settled = (id: string, settledAt: number, activeAt = 1) => ({
+      ...report(id, activeAt),
+      settledOverride: "settled" as const,
+      settledAt: day(settledAt),
+    });
+    // 22 of each, oldest first, so both caps drop the two oldest.
+    const numbers = Array.from({ length: 22 }, (_, index) => index + 1);
+    const threads = [
+      ...numbers.map((n) => report(`recent-${n}`, n)),
+      // Settling order, not the last message, decides the settled list.
+      ...numbers.map((n) => settled(`settled-${n}`, n, 23 - n)),
+      snoozed("wakes-later", 28),
+      snoozed("wakes-soon", 26),
+      // Its snooze is over, so it is back among the recent ones.
+      { ...snoozed("woke", 24), latestUserAuthoredMessageAt: day(24) },
+      { ...settled("settled-and-snoozed", 25), snoozedAt: day(1), snoozedUntil: day(27) },
+    ];
+    const search = (query: string) =>
+      searchIncomingShareDestinations({
+        threads,
+        projects: [],
+        projectTitle: () => null,
+        query,
+        now: Date.parse(day(25)),
+        unloadedSettledCount: 5,
+      });
+    const newest = (prefix: string, length: number) =>
+      Array.from({ length }, (_, index) => `${prefix}-${22 - index}`);
+
+    expect(
+      search("").map((section) => ({
+        kind: section.kind,
+        count: "count" in section ? section.count : null,
+        ids: section.items.map(({ id }) => id),
+      })),
+    ).toEqual([
+      { kind: "threads", count: null, ids: ["woke", ...newest("recent", 19)] },
+      { kind: "snoozed", count: 3, ids: ["wakes-soon", "settled-and-snoozed", "wakes-later"] },
+      { kind: "settled", count: 27, ids: newest("settled", 20) },
+    ]);
+
+    const shelfOf = (query: string) =>
+      search(query).flatMap((section) =>
+        section.kind === "threads"
+          ? section.items.map((item) => [item.id, section.shelved.get(item) ?? null])
+          : [],
+      );
+    expect(shelfOf("Report settled-1 ")).toContainEqual(["settled-1", "settled"]);
+    expect(shelfOf("wakes-soon")).toEqual([["wakes-soon", "snoozed"]]);
+    expect(shelfOf("settled-and")).toEqual([["settled-and-snoozed", "snoozed"]]);
+    expect(shelfOf("recent-22")).toEqual([["recent-22", null]]);
+  });
   it("quotes what the linked page says under its link", () => {
     const preview = {
       title: "Sourdough basics",
