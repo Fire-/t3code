@@ -3027,6 +3027,7 @@
   "6af062189346cfa1": ["请使用 ", ["install"], " 安装 Origin CLI，然后运行 ", ["login"], "。"],
   "795d518c8f085157": ["请从 ", ["fjUrl"], " 安装 ", ["fj"], " 0.6 或更高版本并运行 ", ["fjLogin"], "，或从 ", ["gtUrl"], " 安装 ", ["gt"], " 2.0 或更高版本，并为每个 Forgejo 或 Gitea 服务器运行 ", ["gtLogin"], "。"],
   "b7670144df114730": ["请使用 ", ["install"], " 安装 GitCafe CLI，然后运行 ", ["login"], "、在设置中保存 token，或在服务器上设置 ", ["variable"], "。"],
+  "a55615d428b41f8b": ["请使用 ", ["install"], " 或 ", ["brew"], " 安装 Tangled CLI，然后运行 ", ["login"], "。"],
   "95195e5e89d4070e": ["请使用 ", ["install"], " 安装 TanStack Source CLI，然后运行 ", ["login"], "、在设置中保存 token，或在服务器上设置 ", ["variable"], "。"],
   "abf30d2b57772b3b": "低",
   "bba997742bff6876": "中",

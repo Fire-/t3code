@@ -489,6 +489,10 @@ export const ShellEnvironmentPatch = Schema.Struct({
   AZURE_CONFIG_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
   GH_CONFIG_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
   GLAB_CONFIG_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  TANGLED_CONFIG_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  TANGLED_STATE_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  TANGLED_CACHE_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  TANGLED_USER: Schema.optionalKey(Schema.NullOr(Schema.String)),
   FNM_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
   FNM_MULTISHELL_PATH: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
