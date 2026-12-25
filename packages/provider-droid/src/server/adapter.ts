@@ -331,6 +331,8 @@ interface ActiveDroidTurn {
   readonly startedAtMs: number;
   /** The quiet window, by its `lastActivityMs`, whose rate-limit check already ran. */
   rateLimitCheckedAt: number | undefined;
+  /** Why T3 asked Droid to cancel the turn: what a `cancelled` completion then ends it with. */
+  cancelFailure: OrchestrationV2ProviderFailure | undefined;
   /** Completes when the turn ends, so the watchdog stops waiting on it. */
   readonly finished: Deferred.Deferred<void>;
   /** Completes when activity moves the quiet window, so the watchdog re-times its wait. */
@@ -1296,7 +1298,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (processGone) state.backgroundCommands.clear();
         // Droid drops queued steers on an interrupt, and a dead process takes them along. Its
         // discard notice can trail Stop's reply, and an idle session has nothing to match it to.
-        if (outcome.kind === "interrupted" || processGone) {
+        if (outcome.kind === "interrupted" || turn.cancelFailure !== undefined || processGone) {
           yield* reportDiscardedSteers(turn, [...turn.queuedSteers.keys()]);
           turn.queuedSteers.clear();
         }
@@ -1429,12 +1431,18 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         turn.mapper = mapped.state;
         yield* emitMapped(state, mapped.events);
 
-        const outcome = classifyCompletion(
+        const classified = classifyCompletion(
           notification["reason"],
           turn.errorMessage,
           turn.usageLimit,
           closing,
         );
+        const outcome: TurnOutcome =
+          classified.kind === "interrupted" &&
+          turn.cancelFailure !== undefined &&
+          !turn.mapper.interruptRequested
+            ? { kind: "failed", failure: turn.cancelFailure, disposition: "reusable" }
+            : classified;
         // A steer Droid has queued or is running natively belongs to this t3 turn, so a clean
         // completion of an earlier native turn does not end it. Any other outcome does.
         if (
@@ -2590,10 +2598,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       /**
-       * Ends a turn Droid is silently sitting out a long 429 wait on (read from its log) as a usage
-       * limit, so limit recovery resumes it. Killed, not kept: the terminal goes first, and a Droid
-       * whose interrupt failed would retry the turn at the reset beside the recovery's. Returns
-       * false when the turn is not due once the permit is won.
+       * Ends a turn silently waiting out a long 429 as a usage limit, so limit recovery resumes it.
+       * Droid's own retry must not run beside that, so Droid is killed. A kill takes background work
+       * along: with any listed, the turn ends only once Droid confirms a cancel. Returns whether it
+       * ended.
        */
       const expireRateLimitedTurn = Effect.fnUntraced(function* (
         state: DroidThreadState,
@@ -2605,7 +2613,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         // Read off the permit: the tail is megabytes, and Droid's events must not wait on it.
         const logText = yield* readDroidLogTail(fileSystem, droidLogPath(pathService, droidHome));
         if (logText === undefined) return false;
-        return yield* permit.withPermits(1)(
+        const waitingUntilMs = yield* permit.withPermits(1)(
           Effect.gen(function* () {
             if (state.activeTurn !== turn || ended || closing) return true;
             if (turn.lastActivityMs !== quietSince || awaitsQuietWork(state, turn)) return false;
@@ -2620,19 +2628,20 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             yield* logWarning(
               `${message} Droid scheduled a ${Math.round(wait.delayMs / 60_000)}-minute wait for session ${sessionId}.`,
             );
+            const failure = makeProviderFailure({
+              message,
+              class: "usage_limit",
+              code: "model_rate_limited",
+              retryable: false,
+              resetAt,
+            });
+            if (hasBackgroundWork(state)) {
+              turn.cancelFailure = failure;
+              return wait.retryAtMs;
+            }
             stopRequested = true;
             stopReason = message;
-            yield* settleTurn(state, turn, {
-              kind: "failed",
-              failure: makeProviderFailure({
-                message,
-                class: "usage_limit",
-                code: "model_rate_limited",
-                retryable: false,
-                resetAt,
-              }),
-              disposition: "broken",
-            });
+            yield* settleTurn(state, turn, { kind: "failed", failure, disposition: "broken" });
             yield* rpc
               .request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT })
               .pipe(Effect.ignore);
@@ -2640,6 +2649,22 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             return true;
           }),
         );
+        if (typeof waitingUntilMs === "boolean") return waitingUntilMs;
+        // Off the permit, so the completion that answers the cancel can settle the turn.
+        const cancelled = yield* rpc
+          .request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT })
+          .pipe(
+            Effect.andThen(Deferred.await(turn.finished)),
+            Effect.timeoutOption(WATCHDOG_INTERRUPT_TIMEOUT),
+            Effect.orElseSucceed(() => Option.none<void>()),
+          );
+        if (Option.isSome(cancelled)) return true;
+        yield* logWarning(
+          "Droid did not confirm the cancel, so it is left to retry the turn itself.",
+        );
+        // Its silence is expected until the retry, so the quiet window starts there.
+        turn.lastActivityMs = Math.max(turn.lastActivityMs, waitingUntilMs);
+        return false;
       });
 
       /**
@@ -2804,6 +2829,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             lastActivityMs: startedAtMs,
             startedAtMs,
             rateLimitCheckedAt: undefined,
+            cancelFailure: undefined,
             finished: yield* Deferred.make<void>(),
             activity: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
@@ -3396,6 +3422,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             lastActivityMs: startedAtMs,
             startedAtMs,
             rateLimitCheckedAt: undefined,
+            cancelFailure: undefined,
             finished: yield* Deferred.make<void>(),
             activity: yield* Deferred.make<void>(),
             queuedSteers: new Map(),
