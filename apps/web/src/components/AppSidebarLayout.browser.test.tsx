@@ -74,8 +74,8 @@ async function renderWithBrowserHistory(threadPage: ReactNode, startText = "Home
   };
 }
 
-/** Makes the current entry read as the first of its session, whatever earlier tests left behind. */
-function startSessionHere(path: string) {
+/** Makes the current entry read as the first of its page load, whatever earlier tests left behind. */
+function startSessionHere(path: string, behind: ReadonlyArray<{ sameDocument: boolean }> = []) {
   const startHref = window.location.href;
   window.history.replaceState(null, "", `#${path}`);
   const { navigation } = window;
@@ -83,7 +83,13 @@ function startSessionHere(path: string) {
   const earlier = new Set(navigation.entries().map((entry) => entry.key));
   const entries = () =>
     navigation.entries().filter(({ key }) => key === currentKey || !earlier.has(key));
-  const stub = stubGlobal("navigation", { entries });
+  const stub = stubGlobal("navigation", {
+    entries: () => [...behind, ...entries()],
+    get currentEntry() {
+      const { key } = navigation.currentEntry!;
+      return { index: behind.length + entries().findIndex((entry) => entry.key === key) };
+    },
+  });
   return {
     entries,
     [Symbol.dispose]() {
@@ -94,9 +100,12 @@ function startSessionHere(path: string) {
 }
 
 describe("back on a phone when the app opened straight into a thread", () => {
-  it("opens the sidebar after one interaction, then behaves as on any thread", async () => {
+  it.each([
+    { name: "nothing", behind: [] },
+    { name: "an earlier page load", behind: [{ sameDocument: false }] },
+  ])("with $name behind it, one interaction lets back open the sidebar", async ({ behind }) => {
     await page.viewport(414, 896);
-    using session = startSessionHere("/env-1/thread-1");
+    using session = startSessionHere("/env-1/thread-1", behind);
     let mounts = 0;
     function ThreadPage() {
       useState(() => (mounts += 1));
