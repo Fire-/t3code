@@ -78,6 +78,7 @@ import {
   ThreadPullRequestWatch,
   PullRequestWatchUntil,
 } from "./threadPullRequest.ts";
+import { ThreadUsageWatch, UsageWatchNoticeLine, UsageWatchWindow } from "./threadUsageWatch.ts";
 import {
   ProviderApprovalDecision,
   ProviderApprovalFullAccessOverride,
@@ -673,6 +674,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** The usage limits this thread's agent asked to be told about. Not on shells. */
+  usageWatch: Schema.optional(Schema.NullOr(ThreadUsageWatch)),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -1057,6 +1060,8 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
   ),
+  /** This attempt's prompt carried the waiting usage notices up to this one's time. */
+  usageNoticesToldAt: Schema.optional(Schema.DateTimeUtc),
 });
 export type OrchestrationV2RunAttempt = typeof OrchestrationV2RunAttempt.Type;
 
@@ -1760,6 +1765,12 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
     Schema.Struct({
       kind: Schema.Literal("system"),
       launchedThreadId: Schema.optional(ThreadId),
+      /** From the thread's usage watch. Left unread, it waits for the next turn. */
+      usageNotice: Schema.optional(Schema.Literal(true)),
+      /** What a usage notice tells, so an unread one goes back to waiting as it was. */
+      usageLines: Schema.optional(Schema.Array(UsageWatchNoticeLine)),
+      /** Unread, this notice starts no turn: the thread's model had no quota left. */
+      modelSpent: Schema.optional(Schema.Literal(true)),
     }),
   ],
   (kind) => Schema.Struct({ kind }),
@@ -3257,6 +3268,7 @@ export const OrchestrationV2RunAttemptJson = OrchestrationV2RunAttempt.mapFields
   ...fields,
   startedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   completedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  usageNoticesToldAt: Schema.optional(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2RunAttemptJson = typeof OrchestrationV2RunAttemptJson.Type;
 
@@ -4321,6 +4333,33 @@ const OrchestrationV2InternalCommand = Schema.Union([
         includesRemarks: Schema.optional(Schema.Boolean),
         /** With `others`, each pull request's own part, in the same order. */
         sections: Schema.optional(Schema.Array(PullRequestWakeSection)),
+      }),
+    ),
+  }),
+  /** An agent's usage watch: replaced whole, or removed with null. */
+  Schema.Struct({
+    type: Schema.Literal("thread.usage-watch.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    watch: Schema.NullOr(ThreadUsageWatch),
+  }),
+  /** Records what a usage watch told. Ignored once that watch was replaced or removed. */
+  Schema.Struct({
+    type: Schema.Literal("thread.usage-watch.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    startedAt: IsoDateTime,
+    windows: Schema.Array(UsageWatchWindow),
+    notice: Schema.optional(
+      Schema.Struct({
+        messageId: MessageId,
+        lines: Schema.Array(UsageWatchNoticeLine),
+        headroom: Schema.optional(Schema.String),
+        notification: OrchestrationV2Notification,
+        /** A window reset, which is worth waking a thread whose last turn ran out. */
+        reset: Schema.optional(Schema.Boolean),
+        /** The last readings leave the thread's model no quota, and nothing reset. */
+        modelSpent: Schema.optional(Schema.Boolean),
       }),
     ),
   }),

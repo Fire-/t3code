@@ -286,6 +286,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     options?: {
       readonly forceRefresh?: boolean;
       readonly deferFailure?: boolean;
+      /** Keeps a ready provider as it is when the check fails, and schedules no recheck. */
+      readonly discardFailure?: boolean;
       readonly deferPublish?: boolean;
     },
   ) {
@@ -327,8 +329,15 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     // A probe without usage must not erase a report published while its I/O was in flight.
     const usageBeforeProbe = (yield* Ref.get(snapshotStateRef)).snapshot.usageLimits;
     const probedSnapshot = yield* input.checkProvider.pipe(
-      Effect.provideService(DeferringFailedCheck, options?.deferFailure === true),
+      Effect.provideService(
+        DeferringFailedCheck,
+        options?.deferFailure === true || options?.discardFailure === true,
+      ),
     );
+    if (options?.discardFailure === true && probedSnapshot.status !== "ready") {
+      const { snapshot } = yield* Ref.get(snapshotStateRef);
+      if (snapshot.enabled && snapshot.status === "ready") return snapshot;
+    }
     // One failed periodic check over a ready provider is often transient; recheck before showing it.
     if (
       options?.deferFailure === true &&
@@ -642,21 +651,25 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     (typeof input.refreshOnInterval !== "function" || input.refreshOnInterval(snapshot));
 
   const refreshOnInterval = Effect.fn("ManagedServerProvider.refreshOnInterval")(function* (
-    deferFailure: boolean,
+    onFailure: "show" | "recheck" | "discard",
   ) {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (!snapshot.enabled) return;
     const usageRead = intervalUsageRead(snapshot);
     if (!usageRead) {
       if (needsProviderRefresh(snapshot)) {
-        yield* applySnapshotBase(yield* input.getSettings, { forceRefresh: true, deferFailure });
+        yield* applySnapshotBase(yield* input.getSettings, {
+          forceRefresh: true,
+          deferFailure: onFailure === "recheck",
+          discardFailure: onFailure === "discard",
+        });
       }
       return;
     }
     yield* usageRefreshSemaphore.withPermits(1)(applyUsageLimitsProbe(usageRead));
   });
 
-  const shouldRefreshOnInterval = Effect.gen(function* () {
+  const intervalDemand = Effect.gen(function* () {
     const state = yield* Ref.get(snapshotStateRef);
     // A disabled instance has nothing to probe; a periodic check would only
     // republish a snapshot that differs in checkedAt.
@@ -664,14 +677,16 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       !state.snapshot.enabled ||
       (!intervalUsageRead(state.snapshot) && !needsProviderRefresh(state.snapshot))
     ) {
-      return false;
+      return undefined;
     }
     const instanceId = state.snapshot.instanceId;
     const [genericDemand, instanceDemand] = yield* Effect.all([
       host.shouldRunBackgroundWork({ type: "provider-status" }),
       host.shouldRunBackgroundWork({ type: "provider-status", instanceId }),
     ]);
-    return genericDemand || instanceDemand;
+    if (genericDemand || instanceDemand) return "client" as const;
+    const watched = yield* host.shouldReadWatchedUsage?.(instanceId) ?? Effect.succeed(false);
+    return watched ? ("watch" as const) : undefined;
   });
 
   const getRefreshInterval =
@@ -723,16 +738,18 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         ).pipe(
           Effect.flatMap((intervalElapsed) =>
             intervalElapsed && Duration.toMillis(Duration.fromInputUnsafe(refreshInterval)) > 0
-              ? shouldRefreshOnInterval.pipe(
-                  Effect.flatMap((shouldRefresh) =>
-                    shouldRefresh
-                      ? Ref.set(recheckPendingRef, false).pipe(
-                          Effect.andThen(
-                            refreshSemaphore.withPermits(1)(refreshOnInterval(!recheckPending)),
-                          ),
-                        )
-                      : Effect.void,
-                  ),
+              ? intervalDemand.pipe(
+                  Effect.flatMap((demand) => {
+                    if (demand === undefined) return Effect.void;
+                    const settled = Ref.set(recheckPendingRef, false);
+                    // Only a client waits for the quick recheck; a watch keeps to the interval.
+                    if (demand === "watch" && recheckPending) return settled;
+                    const onFailure =
+                      demand === "watch" ? "discard" : recheckPending ? "show" : "recheck";
+                    return settled.pipe(
+                      Effect.andThen(refreshSemaphore.withPermits(1)(refreshOnInterval(onFailure))),
+                    );
+                  }),
                 )
               : Effect.void,
           ),

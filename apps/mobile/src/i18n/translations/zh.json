@@ -3400,6 +3400,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "other": ["尝试检查环境偏好设置 ", ["count"], " 次"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "other": ["已更新环境偏好设置 ", ["count"], " 次"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "other": ["尝试更新环境偏好设置 ", ["count"], " 次"] }]],
+  "311843e9a825e524": [["count", "plural", { "other": ["已检查用量限制 ", ["count"], " 次"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "other": ["尝试检查用量限制 ", ["count"], " 次"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "other": ["已检查主题 ", ["count"], " 次"] }]],
   "1b154eba05367b3e": [["count", "plural", { "other": ["尝试检查主题 ", ["count"], " 次"] }]],
   "bc21d23c12125114": [["count", "plural", { "other": ["已设置主题 ", ["count"], " 次"] }]],

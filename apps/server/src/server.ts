@@ -9,6 +9,9 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as AgentPullRequestEnds from "./orchestration-v2/AgentPullRequestEnds.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
+import * as UsageWatchReactor from "./orchestration-v2/UsageWatchReactor.ts";
+import * as UsageWatchDemand from "./usage/UsageWatchDemand.ts";
+import * as UsageWatchService from "./usage/UsageWatchService.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -360,6 +363,8 @@ const layerDesktopAppUpdate = DesktopAppUpdate.layer.pipe(
 
 const layerBackground = BackgroundPolicy.layer.pipe(
   Layer.provide(layerHostPowerMonitor),
+  // Beside the policy, so every provider and hub check that asks it also sees the watches.
+  Layer.provideMerge(UsageWatchDemand.layer),
   Layer.provideMerge(layerServerSettings),
 );
 
@@ -844,6 +849,16 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(PullRequestWatchReactor.layer),
     Layer.provide(AgentPullRequestEnds.layer),
     Layer.provide(layerPullRequestService),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const service = yield* UsageWatchReactor.UsageWatchReactor;
+      yield* service.start();
+    }),
+  ).pipe(
+    Layer.provide(UsageWatchReactor.layer),
+    Layer.provide(UsageWatchService.layer),
     Layer.provide(ProjectionStoreV2.layer),
   ),
   Layer.effectDiscard(
