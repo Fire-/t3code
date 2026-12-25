@@ -434,6 +434,7 @@ it.layer(layerTest)("DroidDriver", (it) => {
           "generateBranchName",
           "generateThreadTitle",
           "generateReviewGuide",
+          "generateMemorySummary",
           "generateTranscriptionPostProcessing",
         ]);
         yield* instance.textGeneration.generateThreadTitle({

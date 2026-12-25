@@ -284,7 +284,7 @@ it.layer(NodeServices.layer)("DroidTextGeneration", (it) => {
   );
 
   it.effect(
-    "[VAL-TXT-006] generateThreadTitle, generateCommitMessage, generatePrContent, and generateBranchName decode and sanitize the reply",
+    "[VAL-TXT-006] generateThreadTitle, generateCommitMessage, generatePrContent, generateBranchName, and generateMemorySummary decode and sanitize the reply",
     () =>
       Effect.gen(function* () {
         const selection = modelSelection("claude-haiku-5-5");
@@ -348,6 +348,21 @@ it.layer(NodeServices.layer)("DroidTextGeneration", (it) => {
           },
         );
         assert.deepEqual(title, { title: "Fix the login redirect" });
+
+        const summaryReply = yield* makeOneShotMockAgent(
+          replyWith({ summary: "\n Fixed the login redirect in login.ts; tests pass. " }),
+        );
+        const summary = yield* (yield* makeTextGeneration(
+          summaryReply.binaryPath,
+        )).generateMemorySummary({
+          cwd: summaryReply.projectDir,
+          kind: "thread",
+          content: "USER:\nFix the login redirect",
+          modelSelection: selection,
+        });
+        assert.deepEqual(summary, {
+          summary: "Fixed the login redirect in login.ts; tests pass.",
+        });
       }),
   );
 
@@ -380,6 +395,7 @@ it.layer(NodeServices.layer)("DroidTextGeneration", (it) => {
           "generateBranchName",
           "generateThreadTitle",
           "generateReviewGuide",
+          "generateMemorySummary",
           "generateTranscriptionPostProcessing",
         ]);
         const spawnsBefore = (yield* mock.readLog).length;
