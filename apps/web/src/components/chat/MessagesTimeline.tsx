@@ -125,6 +125,7 @@ import {
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
+  timelineRowIsOwnUserMessage,
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
@@ -585,8 +586,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     if (keyboardMayResizeList) listRef.current?.cancelScroll();
   }, [keyboardMayResizeList, listRef]);
   const [tapCite, setTapCite] = useState<{
-    /** Sending a message ends the mode; a new latest user message shows it was sent. */
-    readonly latestUserMessageId: MessageId | null;
+    /** When the newest message of that moment was written; null until the next render reads it. */
+    readonly since: string | null;
   } | null>(null);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
@@ -880,17 +881,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };
-  const latestUserRow = rows.findLast(
-    (row) => row.kind === "message" && row.message.role === "user",
-  );
-  const latestUserMessageId = latestUserRow?.kind === "message" ? latestUserRow.message.id : null;
+  // Sending a message ends the mode. Only a newer one counts: loading older history can bring
+  // an earlier message of the user's into the list.
+  if (tapCite !== null) {
+    if (tapCite.since === null) {
+      const newest = rows.findLast((row) => row.kind === "message");
+      setTapCite({ since: newest?.kind === "message" ? newest.message.createdAt : "" });
+    } else {
+      const own = rows.findLast(timelineRowIsOwnUserMessage);
+      if (own && own.message.createdAt > tapCite.since) setTapCite(null);
+    }
+  }
   const canTapCite =
     coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
-  const tapCiteOn =
-    !identityChanged &&
-    canTapCite &&
-    tapCite !== null &&
-    tapCite.latestUserMessageId === latestUserMessageId;
+  const tapCiteOn = !identityChanged && canTapCite && tapCite !== null;
   const tapCiteTarget = (target: EventTarget, point: TapPoint) => {
     if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
     // A long press selects text, which the Cite chip offers instead.
@@ -1606,9 +1610,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
     tapCiteOn,
-    onToggleTapCite: canTapCite
-      ? () => setTapCite(tapCiteOn ? null : { latestUserMessageId })
-      : undefined,
+    onToggleTapCite: canTapCite ? () => setTapCite(tapCiteOn ? null : { since: null }) : undefined,
   };
   const compactionAwaitingRow =
     isCompacting &&

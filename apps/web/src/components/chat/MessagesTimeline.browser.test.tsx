@@ -3703,7 +3703,10 @@ describe("MessagesTimeline tap to cite", () => {
     await screen.rerender(
       <MessagesTimeline
         {...screen.props}
-        timelineEntries={[...screen.entries, message("Answers", {}, "sent")]}
+        timelineEntries={[
+          ...screen.entries,
+          message("Answers", { createdAt: "2099-01-01T00:00:00.000Z" }, "sent"),
+        ]}
       />,
     );
 

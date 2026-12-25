@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
@@ -12,9 +13,12 @@ import { readComposerDraftPrompt } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
+  emitThreadEvent,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  isThreadSubscribed,
   threadWithHistory,
+  userItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
@@ -53,13 +57,12 @@ function tap(element: Element) {
   element.dispatchEvent(new MouseEvent("click", pointer));
 }
 
-async function openTapCiteThread(name: string) {
+async function openTapCiteThread(name: string, thread = threadWithHistory(name, 1)) {
   const realMatchMedia = window.matchMedia.bind(window);
   const touch = vi
     .spyOn(window, "matchMedia")
     .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
   await page.viewport(390, 844);
-  const thread = threadWithHistory(name, 1);
   const environment = installFakeEnvironment([thread]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -164,4 +167,47 @@ it("long-press selection on the user's own message cites it with the Cite chip",
   expect(thread.prompt()).toMatch(
     /^\[User quote\]\(t3-citation:\/\/v1\/.*text=tap-cite&.*&author=user\)/,
   );
+});
+
+it("stays on while other agents write and history loads, and ends when the user sends", async () => {
+  // The only loaded prompt is another agent's, as in a busy thread whose opening page
+  // holds none of the user's own messages.
+  const history = threadWithHistory("tap-cite-others", 1);
+  const runId = history.runs[0]!.id;
+  await using _thread = await openTapCiteThread("tap-cite-others", {
+    ...history,
+    items: [
+      { ...userItem(history.id, runId, "agent-prompt", 2, "Build it"), createdBy: "agent" },
+      { ...history.items[1]!, ordinal: 3 },
+    ],
+  });
+  const toggle = page.getByRole("button", { name: "Cite items" }).first();
+  const receive = async (
+    createdBy: "user" | "agent",
+    ordinal: number,
+    startedAt: string,
+    text: string,
+  ) => {
+    await act(() =>
+      emitThreadEvent(history.id, {
+        type: "turn-item.updated",
+        payload: {
+          ...userItem(history.id, runId, `message-${ordinal}`, ordinal, text),
+          createdBy,
+          startedAt: DateTime.makeUnsafe(startedAt),
+        },
+      }),
+    );
+    await expect.element(page.getByText(text, { exact: false }).first()).toBeVisible();
+  };
+  await vi.waitFor(() => expect(isThreadSubscribed(history.id)).toBe(true));
+
+  await receive("user", 0, "2026-03-17T18:00:00.000Z", "My older question");
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await receive("agent", 4, "2026-03-17T21:00:00.000Z", "Builder reply");
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await receive("user", 5, "2026-03-17T22:00:00.000Z", "My next question");
+  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
 });
