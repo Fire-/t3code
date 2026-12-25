@@ -7182,6 +7182,8 @@
   "8006e6f0f5eca085": ["Ouvrir le ticket ", ["key"]],
   "aa39617918698ec0": [["count", "plural", { "one": [["count"], " ticket associé"], "other": [["count"], " tickets associés"] }]],
   "44cce1ae2a0c6181": "Organiser les fils…",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "76381aba1fa60acd": "Essayez de copier à nouveau ce fil.",
   "898d04352debc06e": "Ouvre le fil",
   "a94f4f487f873c7c": "Brouillon",

@@ -1,3 +1,4 @@
+import { isLeadingPinTierKey } from "@t3tools/client-runtime/state/thread-sort";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -98,6 +99,7 @@ export function useThreadActionMenu(input: {
     unsnoozeThread,
     pinThread,
     confirmAndUnpinThread,
+    toggleTopPinTier,
     setThreadAutoSettle,
     archiveThread,
     deleteThread,
@@ -159,6 +161,7 @@ export function useThreadActionMenu(input: {
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
         isPinned: thread.pinnedAt != null,
+        isTopPinTier: isLeadingPinTierKey(thread.pinOrderKey),
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
@@ -305,6 +308,11 @@ export function useThreadActionMenu(input: {
           );
           return;
         }
+        case "pin-top":
+          await reportFailure(m(msg("Failed to reorder pinned threads")), () =>
+            toggleTopPinTier(threadRef),
+          );
+          return;
         case "auto-settle:enabled":
         case "auto-settle:disabled":
           await reportFailure(m(msg("Failed to update auto-settle")), () =>
