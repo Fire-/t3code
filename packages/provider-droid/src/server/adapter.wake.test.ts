@@ -810,6 +810,55 @@ describe("DroidAdapterV2 wake buffering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
+    it.effect.each(["task-completion", "execute-completion", "script-completion"] as const)(
+      "a wake (%s) Droid began before the message reached it: its completion ends the turn the message joined",
+      (source) =>
+        Effect.gen(function* () {
+          const { opened, thread, offers, process } = yield* idleRuntime();
+          yield* startTurn(opened.runtime, thread, { runtimeMode: "auto", text: "hello" });
+          yield* wakeStarts({ process }, { source });
+          yield* process.emit(userEcho("hello"));
+          yield* assistantSays(process, "reply-joined", "Both handled.");
+          yield* process.emit(wakeCompleted(WAKE, source));
+          const terminal = yield* opened.takeEvent(isTerminal);
+
+          assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
+          assert.deepStrictEqual(completedTexts(opened.all), ["Both handled."]);
+          assert.isTrue(Option.isNone(yield* Queue.poll(offers)), "the turn took the wake");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect(
+      "a wake Droid began before the message reached it, with the message run after: the message's completion ends the turn",
+      () =>
+        Effect.gen(function* () {
+          const { opened, thread, process } = yield* idleRuntime();
+          yield* startTurn(opened.runtime, thread, { runtimeMode: "auto", text: "hello" });
+          yield* wakeStarts({ process }, { reply: "Wake output.", complete: true });
+          yield* process.emit(userEcho("hello"));
+          yield* assistantSays(process, "reply-user", "Hi there.");
+          yield* assistantCompleted(opened, "Hi there.");
+          assert.strictEqual(terminals(opened.all).length, 0, "no premature terminal");
+
+          yield* process.emit(completed(1));
+          yield* opened.takeEvent(isTerminal);
+          assert.deepStrictEqual(completedTexts(opened.all), ["Wake output.", "Hi there."]);
+          assert.strictEqual(terminals(opened.all).length, 1);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a wake that joins the message's own turn leaves that turn to its completion", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto", text: "hello" });
+        yield* process.emit(userEcho("hello"));
+        yield* wakeStarts({ process }, { source: "script-completion", reply: "Both handled." });
+        yield* process.emit(completed(1));
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
     it.effect(
       "after the wake finished: the message goes out as an ordinary one and its own completion ends the turn",
       () =>

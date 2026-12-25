@@ -320,7 +320,9 @@ interface ActiveDroidTurn {
    * The native turn whose completion this turn waits for: the one its message started, or the wake
    * it took over. A compaction has none.
    */
-  readonly nativeTurnId: string | undefined;
+  nativeTurnId: string | undefined;
+  /** The message this turn sent, until Droid echoes it as started or a wake turns out to be ahead. */
+  unstarted: { readonly messageId: string; readonly text: string } | undefined;
   /** Droid completed the native turn this t3 turn started. */
   nativeSettled: boolean;
   /** When Droid last sent anything during this turn, or t3 last answered it. */
@@ -544,6 +546,23 @@ function classifyCompletion(
         disposition: "reusable",
       };
   }
+}
+
+/**
+ * Droid opens turns of its own for finished background work, one of them right after it loads a
+ * session whose Script was cut off. A message sent meanwhile queues behind that turn, and Droid may
+ * fold it in and complete only its own turn. So until the message starts, the t3 turn follows it.
+ */
+function followWakeAhead(turn: ActiveDroidTurn, notification: DroidNotification): void {
+  if (turn.unstarted === undefined) return;
+  const wakeId = droidWakeMessageId(notification);
+  if (wakeId !== undefined) {
+    turn.nativeTurnId = wakeId;
+    turn.queuedSteers.set(turn.unstarted.messageId, turn.unstarted.text);
+  } else if (field(notification["message"], "id") !== turn.unstarted.messageId) {
+    return;
+  }
+  turn.unstarted = undefined;
 }
 
 /** Droid's echo of a queued steer tells whether it joined the running native turn or began one. */
@@ -1691,6 +1710,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         const turn = state.activeTurn;
         if (notification.type === "create_message") {
+          if (turn !== null) followWakeAhead(turn, notification);
           // While idle the command stays listed until the wake it starts has a turn, which replays
           // this message: a thread that lists nothing in between can be settled under the wake.
           if (turn !== null) yield* releaseBackgroundCommand(state, notification);
@@ -1718,6 +1738,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             nativeTurnId === turn.nativeTurnId &&
             !turn.nativeSettled
           ) {
+            turn.nativeSettled = true;
+          } else if (Predicate.isString(nativeTurnId) && turn.queuedSteers.delete(nativeTurnId)) {
+            // A queued message runs only once the turn ahead of it is over, echoed or not.
             turn.nativeSettled = true;
           } else if (
             !Predicate.isString(nativeTurnId) ||
@@ -2776,6 +2799,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             errorMessage: undefined,
             usageLimit: undefined,
             nativeTurnId,
+            unstarted: undefined,
             nativeSettled: false,
             lastActivityMs: startedAtMs,
             startedAtMs,
@@ -2789,12 +2813,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           };
           // Installed before the request so nothing Droid sends right after the ack is lost.
           state.activeTurn = turn;
+          let unstarted: ActiveDroidTurn["unstarted"];
           if (payload !== undefined) {
             const sendsFeedbackLine = feedbackLine !== "" && state.feedbackLine !== feedbackLine;
             const text = sendsFeedbackLine
               ? `${payload.text}\n\n<system-reminder>${feedbackLine}</system-reminder>`
               : payload.text;
             if (behindWake) turn.queuedSteers.set(messageId, text);
+            else unstarted = { messageId, text };
             yield* request("droid.add_user_message", {
               text,
               messageId,
@@ -2828,6 +2854,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             // The wake this continuation was for is gone, and with it the work it stood for.
             yield* settleTurn(state, turn, { kind: "completed", disposition: "reusable" });
           }
+          // Set after the replay: a wake that already finished is not ahead of the message.
+          turn.unstarted = unstarted;
           if (state.activeTurn === turn) yield* watchTurn(state, turn).pipe(Effect.forkIn(scope));
         }).pipe(permit.withPermits(1));
       });
@@ -3363,6 +3391,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             usageLimit: undefined,
             // No native turn runs, so none owes a completion.
             nativeTurnId: undefined,
+            unstarted: undefined,
             nativeSettled: true,
             lastActivityMs: startedAtMs,
             startedAtMs,
