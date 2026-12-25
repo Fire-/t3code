@@ -417,6 +417,52 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "thread-identity-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked thread identity ${{ count }} time`,
+                other: part`Checked thread identity ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check thread identity ${{ count }} time`,
+                other: part`Tried to check thread identity ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "thread-identity-update": {
+      const count = countEntities(threadIds);
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Updated ${{ count }} thread identity`,
+                other: part`Updated ${{ count }} thread identities`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to update ${{ count }} thread identity`,
+                other: part`Tried to update ${{ count }} thread identities`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "queue-read": {
       const count = countEntities(entityIds("queuedRunId"));
       label = done
