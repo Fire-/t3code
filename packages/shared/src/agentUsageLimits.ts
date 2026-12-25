@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2";
+import { bytesToHex } from "@noble/hashes/utils";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProviderUsageWindow,
@@ -12,14 +14,15 @@ import { type ServerProvider, isProviderAvailable } from "@t3tools/contracts/ser
 import {
   collectProviderUsageLimits,
   exhaustedUsageWindow,
-  limitAccountKeys,
+  instanceHubs,
+  limitAccountIdentities,
   limitsNotice,
 } from "./usageLimits.ts";
 
 type ReportAccount = UsageLimitsReport["accounts"][number];
 
 export interface AgentLimitAccount {
-  /** Stays the same whichever login of an account was read last. Holds no e-mail. */
+  /** Stays the same whichever login of an account is there or was read last. Holds no e-mail. */
   readonly key: string;
   readonly driver: ServerProvider["driver"];
   readonly label: string;
@@ -100,6 +103,9 @@ function bindingWindow(
   return fullestFirst.find((_, index) => stops(fullestFirst.slice(0, index + 1)));
 }
 
+const accountKey = (identity: string) =>
+  bytesToHex(sha256(new TextEncoder().encode(identity)).slice(0, 12));
+
 const withoutEmails = (text: string) =>
   text
     .replace(/[^\s[\]()<>·]+@[^\s[\]()<>·]+/g, "")
@@ -121,6 +127,53 @@ function accountLabel(
     : `${name} [${account.instanceId}]`;
 }
 
+/** Whether an instance spends an account its usage report lists, which can be another login's. */
+function spendsAccount(
+  { providers, sources }: Pick<LimitReadings, "providers" | "sources">,
+  provider: ServerProvider,
+) {
+  const hubbed = instanceHubs(provider, sources).length > 0;
+  const identityOf = limitAccountIdentities(providers, sources);
+  const own = identityOf(provider.instanceId);
+  // A report lists another provider's account only when a hub routes the model to it.
+  return (account: Pick<ReportAccount, "id" | "driver">) =>
+    hubbed || account.driver !== provider.driver || identityOf(account.id) === own;
+}
+
+/** The rules an account's windows stop a model by: a hub account keeps those of its own provider. */
+const accountOwner = (
+  providers: readonly ServerProvider[],
+  account: Pick<ReportAccount, "instanceId" | "driver">,
+  selected: ServerProvider,
+): ServerProvider =>
+  providers.find((provider) => provider.instanceId === account.instanceId) ?? {
+    ...selected,
+    driver: account.driver,
+  };
+
+/** Whether the last readings leave the model no account to run on. An unread account may still work. */
+export function isModelSpent(
+  input: LimitReadings & { readonly instanceId: ProviderInstanceId; readonly model: string },
+): boolean {
+  const { providers, sources, now, model } = input;
+  const selected = providers.find((provider) => provider.instanceId === input.instanceId);
+  if (selected === undefined) return false;
+  const report = collectProviderUsageLimits(input.instanceId, providers, sources, now, model);
+  const accounts = (report?.accounts ?? []).filter(spendsAccount(input, selected));
+  return (
+    accounts.length > 0 &&
+    accounts.every(
+      (account) =>
+        limitsNotice(account.limits) === null &&
+        exhaustedUsageWindow(
+          { ...accountOwner(providers, account, selected), usageLimits: account.limits },
+          now,
+          model,
+        ) !== undefined,
+    )
+  );
+}
+
 /** Every readable account once. Those the thread's model spends come first, as the meter shows them. */
 export function collectAgentUsageLimits(
   input: LimitReadings & { readonly instanceId: ProviderInstanceId; readonly model: string },
@@ -128,7 +181,7 @@ export function collectAgentUsageLimits(
   const { providers, sources, now } = input;
   const reportOf = (instanceId: ProviderInstanceId, model: string | null) =>
     collectProviderUsageLimits(instanceId, providers, sources, now, model)?.accounts ?? [];
-  const keyOf = limitAccountKeys(providers, sources);
+  const identityOf = limitAccountIdentities(providers, sources);
   const hubAccounts = sources.flatMap((source) =>
     source.accounts.map((account) => ({
       id: `${source.id}:${account.id}`,
@@ -152,20 +205,17 @@ export function collectAgentUsageLimits(
       .flatMap((provider) => reportOf(provider.instanceId, null)),
     ...hubAccounts,
   ];
-  const currentKeys = new Set(current.map((account) => keyOf(account.id)));
+  const currentIdentities = new Set(current.map((account) => identityOf(account.id)));
   const selected = providers.find((provider) => provider.instanceId === input.instanceId);
   const accounts = new Map<string, AgentLimitAccount>();
   const labels = new Map<string, number>();
   for (const account of candidates) {
-    const key = keyOf(account.id);
-    if (accounts.has(key)) continue;
-    const isCurrent = currentKeys.has(key);
+    const identity = identityOf(account.id);
+    if (accounts.has(identity)) continue;
+    const isCurrent = currentIdentities.has(identity);
     const notice = limitsNotice(account.limits);
     if (notice !== null && !isCurrent) continue;
-    // A hub account runs the thread's model under its own provider's rules.
-    const owner =
-      providers.find((provider) => provider.instanceId === account.instanceId) ??
-      (selected && { ...selected, driver: account.driver });
+    const owner = selected && accountOwner(providers, account, selected);
     const limiting = new Set(
       isCurrent && owner !== undefined
         ? windowsLimitingModel(owner, account.limits.windows, input.model)
@@ -174,8 +224,8 @@ export function collectAgentUsageLimits(
     const label = accountLabel(account, hubById.get(account.id)?.sourceLabel);
     const seen = (labels.get(label) ?? 0) + 1;
     labels.set(label, seen);
-    accounts.set(key, {
-      key,
+    accounts.set(identity, {
+      key: accountKey(identity),
       driver: account.driver,
       label: seen === 1 ? label : `${label} #${seen}`,
       plan: account.plan === undefined ? undefined : withoutEmails(account.plan) || undefined,
@@ -185,7 +235,8 @@ export function collectAgentUsageLimits(
           ? account.limits.windows.map((window) => ({ window, limitsThread: limiting.has(window) }))
           : [],
       resetCredits: account.limits.resetCredits?.availableCount,
-      models: hubAccounts.find((hub) => keyOf(hub.id) === key && hub.models !== undefined)?.models,
+      models: hubAccounts.find((hub) => identityOf(hub.id) === identity && hub.models !== undefined)
+        ?.models,
       current: isCurrent,
       notice: notice === null ? null : withoutEmails(notice),
     });
@@ -205,7 +256,7 @@ export function collectModelHeadroom(
   },
 ): readonly ModelHeadroom[] {
   const { providers, sources, now, exclude } = input;
-  const keyOf = limitAccountKeys(providers, sources);
+  const identityOf = limitAccountIdentities(providers, sources);
   const sourceLabels = new Map<string, string>(
     sources.flatMap((source) =>
       source.accounts.map((account) => [`${source.id}:${account.id}`, source.label] as const),
@@ -215,6 +266,7 @@ export function collectModelHeadroom(
   for (const provider of providers) {
     if (!provider.enabled || !provider.installed || !isProviderAvailable(provider)) continue;
     if (provider.auth.status === "unauthenticated") continue;
+    const spends = spendsAccount(input, provider);
     for (const model of input.modelsOf(provider)) {
       if (provider.instanceId === exclude.instanceId && model === exclude.model) continue;
       const report = collectProviderUsageLimits(
@@ -228,19 +280,8 @@ export function collectModelHeadroom(
         | { readonly account: ReportAccount; readonly window: ServerProviderUsageWindow }
         | undefined;
       for (const account of report?.accounts ?? []) {
-        if (limitsNotice(account.limits) !== null) continue;
-        // Another login of the same provider does not serve this instance.
-        if (
-          account.instanceId !== undefined &&
-          account.instanceId !== provider.instanceId &&
-          report?.accounts.some((other) => other.instanceId === provider.instanceId)
-        ) {
-          continue;
-        }
-        const owner = providers.find((entry) => entry.instanceId === account.instanceId) ?? {
-          ...provider,
-          driver: account.driver,
-        };
+        if (limitsNotice(account.limits) !== null || !spends(account)) continue;
+        const owner = accountOwner(providers, account, provider);
         const window = bindingWindow(owner, account.limits.windows, model);
         if (window === undefined || window.usedPercent >= 100) continue;
         if (freest === undefined || window.usedPercent < freest.window.usedPercent) {
@@ -248,7 +289,7 @@ export function collectModelHeadroom(
         }
       }
       if (freest === undefined) continue;
-      const key = `${provider.instanceId} ${keyOf(freest.account.id)} ${freest.window.id}`;
+      const key = `${provider.instanceId} ${identityOf(freest.account.id)} ${freest.window.id}`;
       const entry = entries.get(key);
       if (entry) entry.models.push(model);
       else {

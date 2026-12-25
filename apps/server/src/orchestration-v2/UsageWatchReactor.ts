@@ -46,6 +46,12 @@ const threadOf = (event: OrchestrationV2DomainEvent): OrchestrationV2AppThread |
     ? event.payload
     : undefined;
 
+/** Older servers copied a parent's watch to its subagents. No watch starts before its own thread. */
+const inheritedWatch = ({ usageWatch, createdAt, lineage }: OrchestrationV2AppThread) =>
+  usageWatch != null &&
+  lineage.relationshipToParent === "subagent" &&
+  Date.parse(usageWatch.startedAt) < DateTime.toEpochMillis(createdAt);
+
 /** What makes a thread worth evaluating without a new reading: another watch or another model. */
 const watchedAs = ({ usageWatch, modelSelection }: OrchestrationV2AppThread) =>
   `${usageWatch?.startedAt} ${modelSelection.instanceId} ${modelSelection.model}`;
@@ -84,6 +90,11 @@ const make = Effect.gen(function* () {
       needed.delete(threadId);
       return;
     }
+    if (inheritedWatch(thread)) {
+      needed.delete(threadId);
+      yield* usage.unwatch(threadId);
+      return;
+    }
     needed.set(threadId, yield* usage.sources(thread, watch.scope));
     // The move must not lose a notice; whoever holds the thread afterwards sends it.
     if (thread.handoff?.state === "departing") return;
@@ -92,6 +103,9 @@ const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const uuid = yield* random.uuidV4();
     const crossed = report.changes.some((change) => change.kind === "crossed");
+    const reset = report.changes.some((change) => change.kind === "reset");
+    const modelSpent = !reset && (yield* usage.modelSpent(thread));
+    const lines = usageNoticeLines(report.changes, now);
     yield* engine.dispatch({
       type: "thread.usage-watch.sync",
       commandId: CommandId.make(`server:usage-watch:${threadId}:${uuid}`),
@@ -103,11 +117,13 @@ const make = Effect.gen(function* () {
         : {
             notice: {
               messageId: MessageId.make(`message:usage-watch:${uuid}`),
-              lines: usageNoticeLines(report.changes, now),
+              lines,
+              reset,
+              modelSpent,
               ...(crossed
                 ? { headroom: headroomText(yield* usage.headroom(thread), watch.thresholds[0]!) }
                 : {}),
-              notification: usageNoticeNotification(report.changes),
+              notification: usageNoticeNotification(report.changes, lines, modelSpent),
             },
           }),
     });

@@ -40,9 +40,11 @@ export function usageNoticeDelivery(input: {
   readonly wakeIdle: boolean;
   /** Settled or snoozed: the user put the thread away. */
   readonly dormant: boolean;
+  /** A turn started now would stop on the thread's usage limit. */
+  readonly spent: boolean;
 }): UsageWatchDelivery {
   if (input.steerable) return "steer";
-  return input.wakeIdle && !input.dormant ? "turn" : "next-turn";
+  return input.wakeIdle && !input.dormant && !input.spent ? "turn" : "next-turn";
 }
 
 function hasReset(
@@ -185,10 +187,17 @@ export function usageNoticeText(
 
 export function usageNoticeNotification(
   changes: ReadonlyArray<UsageWatchChange>,
+  usageLines: ReadonlyArray<UsageWatchNoticeLine>,
+  modelSpent: boolean,
 ): OrchestrationV2Notification {
   const [first] = changes;
   return {
-    source: { kind: "system", usageNotice: true },
+    source: {
+      kind: "system",
+      usageNotice: true,
+      usageLines,
+      ...(modelSpent ? { modelSpent } : {}),
+    },
     outcome: "updated",
     summary:
       first === undefined
@@ -199,13 +208,24 @@ export function usageNoticeNotification(
   };
 }
 
-/** Newer news on a window replaces what no turn has carried yet. */
+/**
+ * Newer news on a window replaces what no turn has carried yet. Lines are stamped as they are saved:
+ * a turn counts as told up to the newest line it carried, so a later save must not look older.
+ */
 export function withPendingNotices(
   watch: ThreadUsageWatch,
   lines: ReadonlyArray<UsageWatchNoticeLine>,
+  /** `takenBack`: from a turn that never read them, so what was saved since is newer. */
+  saved: { readonly at: string; readonly takenBack?: true },
 ): ReadonlyArray<UsageWatchNoticeLine> {
-  const replaced = new Set(lines.map((line) => line.key));
-  return [...(watch.pending ?? []).filter((line) => !replaced.has(line.key)), ...lines];
+  const held = new Map((watch.pending ?? []).map((line) => [line.key, line]));
+  for (const line of lines) {
+    const heldAt = Date.parse(held.get(line.key)?.at ?? "");
+    if (saved.takenBack && heldAt > Date.parse(line.at)) continue;
+    held.delete(line.key);
+    held.set(line.key, { ...line, at: saved.at });
+  }
+  return [...held.values()];
 }
 
 /** Pending notices until a turn whose prompt carried them completes, on any provider thread. */

@@ -338,10 +338,11 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
 }
 
 /**
- * Names each account of `collectProviderUsageLimits` by the first login or hub entry that reports
- * it, because the entry it is listed under changes with whichever was read last.
+ * Tells which logins and hub entries of `collectProviderUsageLimits` are one account, because the
+ * entry an account is listed under changes with whichever was read last. An entry that names no
+ * account is its own. Can hold an e-mail.
  */
-export function limitAccountKeys(
+export function limitAccountIdentities(
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
 ): (accountId: string) => string {
@@ -350,19 +351,17 @@ export function limitAccountKeys(
     ...enabled.map(nativeReport),
     ...sources.flatMap((source) => source.accounts),
   ]);
-  const firstIds = new Map<string, string>();
-  const keys = new Map<string, string>();
-  const add = (id: string, account: AccountReport) => {
-    const resolved = resolveKey(account);
-    const first = resolved === null ? id : (firstIds.get(resolved) ?? id);
-    if (resolved !== null) firstIds.set(resolved, first);
-    keys.set(id, first);
-  };
-  for (const provider of enabled) add(provider.instanceId, nativeReport(provider));
-  for (const source of sources) {
-    for (const account of source.accounts) add(`${source.id}:${account.id}`, account);
+  const identities = new Map<string, string>();
+  for (const provider of enabled) {
+    identities.set(provider.instanceId, resolveKey(nativeReport(provider)) ?? provider.instanceId);
   }
-  return (accountId) => keys.get(accountId) ?? accountId;
+  for (const source of sources) {
+    for (const account of source.accounts) {
+      const id = `${source.id}:${account.id}`;
+      identities.set(id, resolveKey(account) ?? id);
+    }
+  }
+  return (accountId) => identities.get(accountId) ?? accountId;
 }
 
 const hubAccountName = (account: { readonly id: string }) => account.id.replace(/\.json$/i, "");

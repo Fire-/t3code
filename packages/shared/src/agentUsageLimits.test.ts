@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   collectAgentUsageLimits,
   collectModelHeadroom,
+  isModelSpent,
   watchedLimitSources,
 } from "./agentUsageLimits.ts";
 import { collectProviderUsageLimits } from "./usageLimits.ts";
@@ -122,6 +123,28 @@ describe("collectAgentUsageLimits", () => {
         .map((account) => account.key);
     expect(keys("2026-09-03T10:00:00.000Z")).toEqual(keys("2026-09-03T11:30:00.000Z"));
   });
+
+  it("keeps a hub account's key when the same native login goes away, and holds no e-mail", () => {
+    const native = provider(claude, {
+      auth: { status: "authenticated", email: "fire@example.com" },
+    });
+    const keys = (
+      providers: ReadonlyArray<ServerProvider>,
+      sources: UsageLimitSourceSnapshots = [hub],
+    ) =>
+      collectAgentUsageLimits({
+        providers: [...providers, { ...hubbed, instanceId: ProviderInstanceId.make("ember") }],
+        sources,
+        now,
+        instanceId: ProviderInstanceId.make("ember"),
+        model: "claude-opus-5-5",
+      }).map((account) => account.key);
+    expect(keys([native])).toEqual(keys([{ ...native, enabled: false }]));
+    const { email: _email, ...unnamed } = hub.accounts[0]!;
+    const all = [...keys([native]), ...keys([], [{ ...hub, accounts: [unnamed] }])];
+    expect(new Set(all).size).toBe(3);
+    expect(all.join()).not.toMatch(/@|fire/);
+  });
 });
 
 describe("collectModelHeadroom", () => {
@@ -170,8 +193,79 @@ describe("collectModelHeadroom", () => {
     });
     expect(headroom.map((entry) => entry.window.id)).toEqual(["apiPercentUsed"]);
   });
+
+  it("offers a direct login only on its own account's quota", () => {
+    const direct = provider(claude, {
+      auth: { status: "authenticated", email: "other@example.com" },
+      usageLimits: { checkedAt, windows: [window("seven_day", 100)] },
+    });
+    const offered = (accounts: typeof hub.accounts) =>
+      collectModelHeadroom({
+        providers: [direct],
+        sources: [{ ...hub, accounts }],
+        now,
+        modelsOf: () => ["claude-opus-5-5"],
+        exclude: { instanceId: ProviderInstanceId.make(codex), model: "gpt-6.1-sol" },
+      }).map((entry) => entry.window.usedPercent);
+    expect(offered(hub.accounts)).toEqual([]);
+    // The hub reads the same account, later than the login did.
+    const own = {
+      ...hub.accounts[0]!,
+      email: "other@example.com",
+      usageLimits: {
+        checkedAt: "2026-09-03T11:30:00.000Z",
+        windows: [window("seven_day", 20)],
+        resetCredits: { availableCount: 0 },
+      },
+    };
+    const unread = { ...direct, usageLimits: undefined };
+    expect(
+      collectModelHeadroom({
+        providers: [unread],
+        sources: [{ ...hub, accounts: [own] }],
+        now,
+        modelsOf: () => ["claude-opus-5-5"],
+        exclude: { instanceId: ProviderInstanceId.make(codex), model: "gpt-6.1-sol" },
+      }).map((entry) => entry.window.usedPercent),
+    ).toEqual([20]);
+  });
 });
 
+describe("isModelSpent", () => {
+  it("is true only once every account the thread can use is out", () => {
+    const model = "claude-opus-5-5";
+    const used = (usedPercent: number, email: string) => ({
+      ...hub.accounts[0]!,
+      id: email,
+      email,
+      usageLimits: {
+        checkedAt,
+        windows: [window("seven_day", usedPercent)],
+        resetCredits: { availableCount: 0 },
+      },
+    });
+    const spent = (
+      instance: ServerProvider,
+      ...accounts: UsageLimitSourceSnapshots[number]["accounts"]
+    ) =>
+      isModelSpent({
+        providers: [instance],
+        sources: [{ ...hub, accounts }],
+        now,
+        instanceId: instance.instanceId,
+        model,
+      });
+    expect(spent(hubbed, used(100, "a@example.com"))).toBe(true);
+    expect(spent(hubbed, used(100, "a@example.com"), used(20, "b@example.com"))).toBe(false);
+    expect(spent(hubbed)).toBe(false);
+    // A direct login cannot fall back on another account's quota.
+    const direct = provider(claude, {
+      auth: { status: "authenticated", email: "a@example.com" },
+      usageLimits: { checkedAt, windows: [window("seven_day", 100)] },
+    });
+    expect(spent(direct, used(20, "b@example.com"))).toBe(true);
+  });
+});
 describe("watchedLimitSources", () => {
   const native = provider(codex);
   const read = (

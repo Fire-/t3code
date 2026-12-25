@@ -8,6 +8,7 @@ import {
   usageNoticeDelivery,
   usageNoticeLines,
   usageNoticeText,
+  withPendingNotices,
 } from "./usageWatch.ts";
 
 const RESETS_AT = "2026-12-25T18:00:00.000Z";
@@ -92,10 +93,27 @@ describe("usage notices", () => {
 
   it("only an agent that asked is woken, and never in a thread the user put away", () => {
     const deliver = (steerable: boolean, wakeIdle: boolean, dormant: boolean) =>
-      usageNoticeDelivery({ steerable, wakeIdle, dormant });
+      usageNoticeDelivery({ steerable, wakeIdle, dormant, spent: false });
     expect(deliver(true, false, false)).toBe("steer");
     expect(deliver(false, false, false)).toBe("next-turn");
     expect(deliver(false, true, false)).toBe("turn");
     expect(deliver(false, true, true)).toBe("next-turn");
+  });
+
+  it("stamps waiting lines as they are saved, and only a line taken back yields to newer news", () => {
+    const line = (at: string, text: string) => ({ key: "hub:claude seven_day", at, text });
+    const early = line("2026-12-24T12:00:00.000Z", "85%");
+    const late = line("2026-12-24T13:00:00.000Z", "96%");
+    const at = "2026-12-24T14:00:00.000Z";
+    const held = (pending: ReadonlyArray<typeof early>) => ({
+      ...watch,
+      wakeIdle: false,
+      startedAt: "2026-12-24T11:00:00.000Z",
+      pending,
+    });
+    const takenBack = { at, takenBack: true } as const;
+    expect(withPendingNotices(held([early]), [late], takenBack)).toEqual([{ ...late, at }]);
+    expect(withPendingNotices(held([late]), [early], takenBack)).toEqual([late]);
+    expect(withPendingNotices(held([late]), [early], { at })).toEqual([{ ...early, at }]);
   });
 });

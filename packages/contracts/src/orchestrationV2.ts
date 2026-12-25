@@ -1058,7 +1058,7 @@ export const OrchestrationV2RunAttempt = Schema.Struct({
   startedModes: Schema.optional(
     Schema.Struct({ runtimeMode: RuntimeMode, interactionMode: ProviderInteractionMode }),
   ),
-  /** This attempt's prompt carried the usage notices waiting at this time. */
+  /** This attempt's prompt carried the waiting usage notices up to this one's time. */
   usageNoticesToldAt: Schema.optional(Schema.DateTimeUtc),
 });
 export type OrchestrationV2RunAttempt = typeof OrchestrationV2RunAttempt.Type;
@@ -1743,6 +1743,10 @@ export const OrchestrationV2NotificationSource = kindUnionWithFallback(
       launchedThreadId: Schema.optional(ThreadId),
       /** From the thread's usage watch. Left unread, it waits for the next turn. */
       usageNotice: Schema.optional(Schema.Literal(true)),
+      /** What a usage notice tells, so an unread one goes back to waiting as it was. */
+      usageLines: Schema.optional(Schema.Array(UsageWatchNoticeLine)),
+      /** Unread, this notice starts no turn: the thread's model had no quota left. */
+      modelSpent: Schema.optional(Schema.Literal(true)),
     }),
   ],
   (kind) => Schema.Struct({ kind }),
@@ -4328,6 +4332,10 @@ const OrchestrationV2InternalCommand = Schema.Union([
         lines: Schema.Array(UsageWatchNoticeLine),
         headroom: Schema.optional(Schema.String),
         notification: OrchestrationV2Notification,
+        /** A window reset, which is worth waking a thread whose last turn ran out. */
+        reset: Schema.optional(Schema.Boolean),
+        /** The last readings leave the thread's model no quota, and nothing reset. */
+        modelSpent: Schema.optional(Schema.Boolean),
       }),
     ),
   }),

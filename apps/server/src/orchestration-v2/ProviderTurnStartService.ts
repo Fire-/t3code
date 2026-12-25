@@ -2078,9 +2078,9 @@ export const layer: Layer.Layer<
         untoldUsageNotices({
           ...records,
           watch: projection.thread.usageWatch,
-          now: DateTime.toEpochMillis(usageNoticesToldAt),
+          now: usageReadAt,
         });
-      const usageNoticesToldAt = yield* DateTime.now;
+      const usageReadAt = DateTime.toEpochMillis(yield* DateTime.now);
       const waitingUsage = compactionMessageIds().has(run.userMessageId)
         ? []
         : untoldUsage(projection);
@@ -3181,7 +3181,14 @@ export const layer: Layer.Layer<
           runtimeMode: projection.thread.runtimeMode,
           interactionMode: projection.thread.interactionMode,
         },
-        ...(usageNotices.length === 0 ? {} : { usageNoticesToldAt }),
+        // Not the time now: a notice saved since the prompt was put together still has to be told.
+        ...(usageNotices.length === 0
+          ? {}
+          : {
+              usageNoticesToldAt: DateTime.makeUnsafe(
+                Math.max(...usageNotices.map((line) => Date.parse(line.at))),
+              ),
+            }),
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {
         ...rootNode,

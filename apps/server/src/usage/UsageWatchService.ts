@@ -9,6 +9,7 @@ import type {
 import {
   collectAgentUsageLimits,
   collectModelHeadroom,
+  isModelSpent,
   type AgentLimitAccount,
   type ModelHeadroom,
   type WatchedLimitSources,
@@ -51,6 +52,8 @@ export class UsageWatchService extends Context.Service<
     /** The limits T3 Code last read, from memory. Never asks a provider or hub. */
     readonly accounts: (thread: WatchedThread) => Effect.Effect<ReadonlyArray<AgentLimitAccount>>;
     readonly headroom: (thread: WatchedThread) => Effect.Effect<ReadonlyArray<ModelHeadroom>>;
+    /** Whether a turn on the thread's model would stop on its usage limit, by the last readings. */
+    readonly modelSpent: (thread: WatchedThread) => Effect.Effect<boolean>;
     readonly sources: (
       thread: WatchedThread,
       scope: UsageWatchScope,
@@ -139,6 +142,9 @@ const make = Effect.gen(function* () {
   return UsageWatchService.of({
     accounts,
     headroom,
+    modelSpent: Effect.fn("UsageWatchService.modelSpent")(function* (thread) {
+      return isModelSpent({ ...(yield* readings), ...thread.modelSelection });
+    }),
     sources: Effect.fn("UsageWatchService.sources")(function* (thread, scope) {
       return watchedLimitSources({ ...(yield* readings), ...thread.modelSelection, scope });
     }),

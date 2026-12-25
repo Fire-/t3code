@@ -1374,6 +1374,22 @@ function usageLimitHoldsQueue(
   return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(now);
 }
 
+/** The thread's last turn stopped on the usage limit of the model it still has, and that limit holds. */
+function modelOutSinceLastTurn(
+  { runs, turnItems, thread }: OrchestrationV2ThreadProjection,
+  now: DateTime.Utc,
+): boolean {
+  const limited = usageLimitBlockedRun(runs, turnItems, null);
+  if (
+    limited?.modelSelection.instanceId !== thread.modelSelection.instanceId ||
+    limited.modelSelection.model !== thread.modelSelection.model
+  ) {
+    return false;
+  }
+  const resetAt = latestRootProviderFailure(limited, turnItems)?.resetAt;
+  return resetAt == null || !(Date.parse(resetAt) <= DateTime.toEpochMillis(now));
+}
+
 function pullRequestSnapshotEndsWatch(
   snapshot: ThreadPullRequestLink["snapshot"],
   watchStartedAt: ThreadPullRequestWatch["startedAt"],
@@ -5431,11 +5447,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         thread.settledOverride === "settled" ||
         thread.settledAt !== null ||
         (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now)),
+      spent:
+        notice.modelSpent === true ||
+        (notice.reset !== true && modelOutSinceLastTurn(projection, now)),
     });
     const text = usageNoticeText(notice.lines, notice.headroom);
     yield* saveWatch({
       lastNotice: { at: DateTime.formatIso(now), text, delivery },
-      ...(delivery === "next-turn" ? { pending: withPendingNotices(watch, notice.lines) } : {}),
+      ...(delivery === "next-turn"
+        ? { pending: withPendingNotices(watch, notice.lines, { at: DateTime.formatIso(now) }) }
+        : {}),
     });
     if (delivery === "next-turn") return;
     yield* dispatchMessage(
@@ -8923,11 +8944,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       stoppedFollowUp =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
-      // A turn can end before it reads a usage notice. Unless its agent asked to be woken, the
-      // notice waits for the next turn instead of starting one.
+      // A turn can end before it reads a usage notice. Unless its agent asked to be woken and the
+      // model can run, the notice waits for the next turn instead of starting one.
       const usageWatch = projection.thread.usageWatch;
-      if (isUsageNotice(command) && (usageWatch?.wakeIdle !== true || stoppedFollowUp)) {
-        const now = yield* DateTime.now;
+      const now = yield* DateTime.now;
+      const notice =
+        isUsageNotice(command) && command.notification?.source.kind === "system"
+          ? command.notification.source
+          : undefined;
+      if (
+        notice !== undefined &&
+        (usageWatch?.wakeIdle !== true ||
+          stoppedFollowUp ||
+          notice.modelSpent === true ||
+          modelOutSinceLastTurn(projection, now))
+      ) {
         const unread = yield* projectionStore
           .getTurnItem({
             threadId: command.threadId,
@@ -8963,13 +8994,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ...projection.thread,
                   usageWatch: {
                     ...usageWatch,
-                    pending: withPendingNotices(usageWatch, [
-                      {
-                        key: command.messageId,
-                        at: DateTime.formatIso(now),
-                        text: command.text,
-                      },
-                    ]),
+                    pending: withPendingNotices(
+                      usageWatch,
+                      notice.usageLines ?? [
+                        {
+                          key: command.messageId,
+                          at: DateTime.formatIso(now),
+                          text: command.text,
+                        },
+                      ],
+                      { at: DateTime.formatIso(now), takenBack: true },
+                    ),
                   },
                 },
         });
