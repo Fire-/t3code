@@ -865,6 +865,18 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("notification sound alert completion input approval desktop")],
   },
   {
+    id: "push-notifications",
+    title: msg("Push notifications on this device"),
+    to: "/settings/general",
+    searchTerms: [msg("web push background closed phone alert permission notification")],
+  },
+  {
+    id: "notification-scope",
+    title: msg("Notify for"),
+    to: "/settings/general",
+    searchTerms: [msg("follow bell mute followed threads all off notification")],
+  },
+  {
     id: "notifications-only-when-needed",
     title: msg("Only when a thread needs you"),
     to: "/settings/general",

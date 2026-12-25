@@ -1,6 +1,8 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
 const openMenu = vi.hoisted(() => vi.fn());
@@ -8,6 +10,10 @@ vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
   useEnvironmentScope: () => true,
   readEnvironmentScope: () => true,
+}));
+vi.mock(import("../../state/entities"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useQuietThreadShell: (() => ({ lineage: { relationshipToParent: null } })) as never,
 }));
 vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -22,6 +28,8 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 }));
 
 import { render } from "../../../test/render";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { ToastProvider } from "../ui/toast";
 import { ChatHeader } from "./ChatHeader";
 
 function header(title: string) {
@@ -86,3 +94,25 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("follows on this device and offers to notify for followed threads only", async () => {
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  const key = threadKey({
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make("thread"),
+  });
+  await using screen = await render(<ToastProvider>{header("Fix login")}</ToastProvider>);
+  const bell = screen.getByRole("button", { name: "Follow on this device" });
+  await expect.element(bell).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(bell);
+  await expect.element(bell).toHaveAttribute("aria-pressed", "true");
+  expect(getClientSettings().followedThreadKeys).toEqual([key]);
+  expect(getClientSettings().notificationScope).toBe("all");
+
+  await userEvent.click(page.getByRole("button", { name: "Notify for followed only" }));
+  await vi.waitFor(() => expect(getClientSettings().notificationScope).toBe("followed"));
+
+  await userEvent.click(bell);
+  await expect.element(bell).toHaveAttribute("aria-pressed", "false");
+  expect(getClientSettings().followedThreadKeys).toEqual([]);
+});

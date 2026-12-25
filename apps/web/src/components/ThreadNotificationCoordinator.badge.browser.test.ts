@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -13,6 +14,9 @@ const state = vi.hoisted(() => ({
   mode: "notifications",
   inApp: false,
   onlyWhenNeeded: false,
+  scope: "all",
+  follows: [] as string[],
+  pushActive: false,
   toast: vi.fn(),
   closeToast: vi.fn(),
   shells: null as unknown as { set: (id: string, value: unknown) => void },
@@ -91,9 +95,15 @@ vi.mock(import("../hooks/useSettings"), async (original) => ({
     notificationMode: state.mode,
     inAppNotificationsEnabled: state.inApp,
     notificationsOnlyWhenNeeded: state.onlyWhenNeeded,
+    notificationScope: state.scope,
+    followedThreadKeys: state.follows,
     sidebarProjectGroupingMode: "repository",
     sidebarProjectGroupingOverrides: {},
   })) as never,
+}));
+vi.mock(import("../webPush"), async (original) => ({
+  ...(await original()),
+  isWebPushActive: () => state.pushActive,
 }));
 vi.mock(import("../threadNotifications"), async (original) => ({
   ...(await original()),
@@ -231,6 +241,9 @@ function setup() {
   state.mode = "notifications";
   state.inApp = false;
   state.onlyWhenNeeded = false;
+  state.scope = "all";
+  state.follows = [];
+  state.pushActive = false;
   state.settingsListeners.clear();
   useUiStateStore.setState({ sidebarProjectScopeKeys: [] });
   stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
@@ -637,4 +650,44 @@ it("notifies when a side chat finishes", async () => {
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
   });
+});
+
+it("alerts only for followed threads, and for none when the scope is off", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  state.scope = "followed";
+  state.follows = [
+    threadKey({ environmentId: EnvironmentId.make("two"), threadId: ThreadId.make("thread") }),
+  ];
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  state.shells.set("two", shell({ hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Input needed");
+  expect(state.sound).toHaveBeenCalledTimes(1);
+
+  state.scope = "off";
+  app.changeSettings();
+  state.shells.set("two", shell({ hasPendingUserInput: true, pendingRequestId: "request-2" }));
+  state.scope = "all";
+  app.changeSettings();
+  state.shells.set("two", shell({ hasPendingUserInput: true, pendingRequestId: "request-3" }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+});
+
+it("leaves alerts to push while the page is hidden, and still counts them", async () => {
+  await using app = setup();
+  state.mode = "notifications-and-sound";
+  state.pushActive = true;
+  visibility = "hidden";
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(state.badge).toHaveBeenLastCalledWith(1));
+  expect(TestNotification.sent).toEqual([]);
+  expect(state.sound).not.toHaveBeenCalled();
+
+  // The service worker stays silent for a visible window, so the page alerts itself.
+  visibility = "visible";
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
 });

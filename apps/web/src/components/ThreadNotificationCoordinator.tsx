@@ -6,6 +6,7 @@ import {
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import { threadAlertsClient } from "@t3tools/client-runtime/state/thread-follows";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -57,6 +58,7 @@ import {
   resolveSidebarProjectScope,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
+import { isWebPushActive } from "../webPush";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -76,6 +78,15 @@ const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new 
   "interrupted",
   "cancelled",
   "rolled_back",
+]);
+
+// What the server pushes too. A usage limit reaches the phone as a failed thread.
+const PUSHED_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
+  "approval",
+  "input",
+  "action",
+  "failed",
+  "limited",
 ]);
 
 /** No run is working or queued, and no background work holds the last run's completion. */
@@ -248,15 +259,21 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    const settings = getClientSettings();
     if (
+      !threadAlertsClient(settings, environmentId, thread.source) ||
       !inProjectScope(environmentId, thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
-      getClientSettings();
+    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } = settings;
+    // The service worker shows the same alert, with its own sound, while no window is visible.
+    const pushed =
+      document.visibilityState === "hidden" &&
+      isWebPushActive(environmentId) &&
+      (kind === "completion" || PUSHED_STATUSES.has(status));
     // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
     const mode =
       kind === "completion" &&
@@ -275,7 +292,7 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode)) {
+    if (hasNotificationSound(mode) && !pushed) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
@@ -335,6 +352,11 @@ export function startThreadNotifications(
       Notification.permission !== "granted"
     )
       return;
+    if (pushed) {
+      // The tab still counts it until the thread is read.
+      trackNotification(environmentId, thread, { close: () => undefined });
+      return;
+    }
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     const notification = showSystemNotification({
@@ -515,8 +537,9 @@ export function startThreadNotifications(
   };
 
   const syncEnvironments = () => {
-    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
+    const { notificationMode, notificationScope, inAppNotificationsEnabled } = getClientSettings();
+    const enabled =
+      notificationScope !== "off" && (notificationMode !== "off" || inAppNotificationsEnabled);
     if (!enabled) closeToasts(() => true);
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);

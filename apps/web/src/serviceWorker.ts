@@ -14,16 +14,20 @@ function isTurnedOff(): boolean {
   }
 }
 
-/** Installs public/sw.js, which receives Android shares and notification taps and caches nothing. */
-export function startServiceWorker(router: AnyRouter): void {
+export const serviceWorkerSupported = (): boolean =>
   // Electron serves the app from a file-backed shell that has no worker scope.
+  !isElectron && window.isSecureContext && "serviceWorker" in navigator && !isTurnedOff();
+
+export const registerServiceWorker = (scope = "/"): Promise<ServiceWorkerRegistration> =>
+  // Bypassing the HTTP cache lets a deploy replace the worker on the next page load.
+  navigator.serviceWorker.register("/sw.js", { scope, updateViaCache: "none" });
+
+/** Installs public/sw.js, which receives Android shares, pushes and notification taps and caches nothing. */
+export function startServiceWorker(router: AnyRouter): void {
   if (isElectron || !window.isSecureContext || !("serviceWorker" in navigator)) return;
   navigator.serviceWorker.addEventListener("message", (event) => {
     handleNotificationTap(event.data, (path) => router.history.push(path));
   });
   if (isTurnedOff()) return;
-  // Bypassing the HTTP cache lets a deploy replace the worker on the next page load.
-  navigator.serviceWorker
-    .register("/sw.js", { updateViaCache: "none" })
-    .then(setNotificationWorker, () => undefined);
+  registerServiceWorker().then(setNotificationWorker, () => undefined);
 }

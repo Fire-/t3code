@@ -203,6 +203,8 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { canFollowThread } from "@t3tools/client-runtime/state/thread-follows";
+import { isThreadFollowed, setThreadFollowed } from "../threadFollows";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -3416,6 +3418,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 branch: thread.branch ?? null,
                 isPinned,
+                ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
@@ -3547,6 +3550,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "follow":
+          case "unfollow":
+            void setThreadFollowed(threadRef, clicked.value === "follow");
             return;
           case "copy-path":
             if (!threadWorkspacePath) {

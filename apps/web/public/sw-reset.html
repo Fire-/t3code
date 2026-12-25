@@ -35,9 +35,9 @@
     <main>
       <h1>Sharing worker</h1>
       <p>
-        A small background script lets Android share into T3 Code and opens threads from
-        notifications. Turn it off here if it misbehaves. You stay paired, and drafts and waiting
-        shares are kept.
+        A small background script lets Android share into T3 Code, shows push notifications and
+        opens threads from notifications. Turn it off here if it misbehaves. You stay paired, and
+        drafts and waiting shares are kept.
       </p>
       <p id="status" role="status"></p>
       <button id="off" type="button">Turn off</button>
@@ -54,7 +54,7 @@
         const off = localStorage.getItem(KEY) !== null;
         status.textContent = off
           ? registrations.length === 0
-            ? "Off. Sharing into T3 Code will not work until you turn it on."
+            ? "Off. Sharing into T3 Code and push notifications will not work until you turn it on."
             : "Turning off. Close other T3 Code windows to finish."
           : registrations.length === 0
             ? "On. It installs the next time T3 Code opens."

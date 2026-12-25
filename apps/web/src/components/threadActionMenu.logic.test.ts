@@ -85,9 +85,10 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
-  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+  it("keeps following, guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,
+      isFollowed: false,
       canOperate: false,
       canTriage: true,
       grouped: false,
@@ -102,6 +103,7 @@ describe("buildSidebarThreadMenuItems", () => {
         ...(item.disabled ? [item.id] : []),
         ...disabled(item.children ?? []),
       ]);
+    expect(items.find((item) => item.id === "follow")?.label).toBe("Follow on this device");
     expect(disabled(items)).toEqual([
       "pin",
       "rename",

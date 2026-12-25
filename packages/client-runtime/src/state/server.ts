@@ -1697,6 +1697,14 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 5 * 60_000,
     }),
+    webPushPublicKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:web-push-public-key",
+      tag: WS_METHODS.webPushPublicKey,
+    }),
+    webPushSyncClient: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:web-push-sync-client",
+      tag: WS_METHODS.webPushSyncClient,
+    }),
     /** What a web page says about itself, read by the environment. */
     linkPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:link-preview",
