@@ -11,6 +11,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 import { providerAutoRetryContinuationCommand } from "./providerAutoRetry.ts";
+import { runProviderAutoRetryMigrations } from "./ProviderAutoRetryMigrations.ts";
 
 const affectsAutoRetry = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("thread.") ||
@@ -57,8 +58,18 @@ const makeSweep = Effect.gen(function* () {
   });
 });
 
+/** Depends on the migrated T3 database. A failed migration stops automatic retries, never the server. */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
+    const migrated = yield* runProviderAutoRetryMigrations.pipe(
+      Effect.as(true),
+      Effect.catchCause((cause) =>
+        Effect.logError("Automatic retries are off: their database migration failed.", cause).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    if (!migrated) return;
     const sweep = yield* makeSweep;
     const scheduler = yield* Scheduler.Scheduler;
     yield* scheduler.register("provider-auto-retry", sweep());

@@ -518,7 +518,6 @@ const migrationEntries = [
     () => import("./Migrations/180_ScopedMessageSearchThreadTriggers.ts"),
   ],
   [181, "RefreshEscapeSearchText", () => import("./Migrations/181_RefreshEscapeSearchText.ts")],
-  [182, "ProviderAutoRetryIndex", () => import("./Migrations/182_ProviderAutoRetryIndex.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -602,12 +601,18 @@ const manifestNames = new Map<number, string>(migrationManifest);
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 type MigrationRow = { readonly id: number; readonly name: string };
 
+// Earlier builds recorded automatic retry's index under an id upstream then used itself.
+const RETIRED_MIGRATION: MigrationRow = { id: 182, name: "ProviderAutoRetryIndex" };
+const isRetired = ({ id, name }: MigrationRow) =>
+  id === RETIRED_MIGRATION.id && name === RETIRED_MIGRATION.name;
+
 // A track switch is safe only when this build knows the recorded V2 history. Older
 // databases can have site-local migrations before V2, so those remain warnings.
 export function checkMigrationHistory(
-  recorded: ReadonlyArray<MigrationRow>,
+  allRecorded: ReadonlyArray<MigrationRow>,
   throughId = BUILD_MIGRATION_HEAD,
 ) {
+  const recorded = allRecorded.filter((row) => !isRetired(row));
   const unknown = recorded.findLast(
     ({ id }) => id >= FIRST_V2_MIGRATION_ID && !manifestNames.has(id),
   );
@@ -645,7 +650,7 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  if (tables.length === 0) return { latest: 0, preview: false };
+  if (tables.length === 0) return { latest: 0, preview: false, retired: false };
   const recorded = yield* sql<MigrationRow>`
     SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
@@ -662,7 +667,11 @@ export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId
       "Database migration history diverges from this build; recorded migration ids are skipped, not reconciled by name.",
     ).pipe(Effect.annotateLogs({ divergent }));
   }
-  return { latest: result.latest, preview: result.preview };
+  return {
+    latest: result.latest,
+    preview: result.preview,
+    retired: recorded.some(isRetired),
+  };
 });
 
 export const isDatabaseBusy = (cause: unknown) =>
@@ -698,7 +707,19 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   toMigrationInclusive,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
-  const { latest: latestRecordedId, preview } = yield* checkMigrations(toMigrationInclusive);
+  const {
+    latest: latestRecordedId,
+    preview,
+    retired,
+  } = yield* checkMigrations(toMigrationInclusive);
+  if (retired) {
+    const sql = yield* SqlClient.SqlClient;
+    // The migrator resumes after the highest recorded id, so this row would hide upstream's 182.
+    yield* sql`
+      DELETE FROM effect_sql_migrations
+      WHERE migration_id = ${RETIRED_MIGRATION.id} AND name = ${RETIRED_MIGRATION.name}
+    `;
+  }
   // The desktop waits past its readiness budget until the finished line follows this one.
   if (preview || latestRecordedId < (toMigrationInclusive ?? BUILD_MIGRATION_HEAD)) {
     yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
