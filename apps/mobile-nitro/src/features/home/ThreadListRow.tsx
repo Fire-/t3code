@@ -523,6 +523,13 @@ const STATUS_BY_STATUS: Partial<Record<ThreadListStatus, StatusEntry>> = {
     icon: "exclamationmark.circle.fill",
     color: (theme) => theme.warningForeground,
   },
+  retrying: {
+    label: msg({
+      context: "thread status, a failed run will be retried automatically",
+    })`Retrying`,
+    icon: "exclamationmark.circle.fill",
+    color: (theme) => theme.warningForeground,
+  },
 };
 const GOAL_STATUS: StatusEntry = {
   label: msg({ context: "thread status, working toward a goal" })`Goal`,
@@ -810,13 +817,13 @@ function threadCardError(
 ) {
   const rawStatus = resolveThreadListStatus(thread);
   const text = thread.runtime?.lastError;
-  return (rawStatus === "failed" || rawStatus === "limited") && text
+  return (rawStatus === "failed" || rawStatus === "limited" || rawStatus === "retrying") && text
     ? {
         text,
         color:
           tone.status !== null
             ? tone.muted
-            : status === "limited"
+            : status === "limited" || status === "retrying"
               ? theme.warningForeground
               : theme.danger,
       }

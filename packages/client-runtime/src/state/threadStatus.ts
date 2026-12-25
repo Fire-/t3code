@@ -14,6 +14,7 @@ export type ThreadListStatus =
   | "waiting"
   | "failed"
   | "limited"
+  | "retrying"
   | "ready";
 
 export type ThreadListStatusInput = Pick<
@@ -26,6 +27,7 @@ export type ThreadListStatusInput = Pick<
   | "blockedOnThreadWait"
   | "connectionPhase"
   | "remoteWorking"
+  | "autoRetry"
 > & {
   readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
   readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
@@ -82,6 +84,13 @@ export function resolveThreadRequest(thread: ThreadListStatusInput) {
   return null;
 }
 
+/** The automatic retry a failed thread waits on, or null when nothing will retry it. */
+export function threadPendingAutoRetry(
+  thread: Pick<EnvironmentThreadShell, "autoRetry" | "runtime">,
+) {
+  return thread.runtime?.status === "failed" ? (thread.autoRetry ?? null) : null;
+}
+
 export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadListStatus {
   const request = resolveThreadRequest(thread);
   if (request) return request;
@@ -103,6 +112,7 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
     return "waiting";
   }
   if (thread.remoteWorking) return "working";
+  if (threadPendingAutoRetry(thread) !== null) return "retrying";
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
