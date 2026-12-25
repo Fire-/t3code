@@ -1298,7 +1298,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (processGone) state.backgroundCommands.clear();
         // Droid drops queued steers on an interrupt, and a dead process takes them along. Its
         // discard notice can trail Stop's reply, and an idle session has nothing to match it to.
-        if (outcome.kind === "interrupted" || turn.cancelFailure !== undefined || processGone) {
+        const cancelled =
+          outcome.kind === "interrupted" ||
+          (outcome.kind === "failed" && outcome.failure === turn.cancelFailure);
+        if (cancelled || processGone) {
           yield* reportDiscardedSteers(turn, [...turn.queuedSteers.keys()]);
           turn.queuedSteers.clear();
         }
@@ -2553,15 +2556,28 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         );
 
       /**
-       * Ends a turn Droid has gone silent on: the turn fails, the thread is broken, and the
-       * process is interrupted and killed so it cannot go on unwatched. Returns false when the
-       * turn turned out not to be due after all, which it can be once the permit is won.
+       * Asks Droid to cancel the turn, and tells whether the turn ended in time. Run it off the
+       * permit: the completion that answers needs it. Droid acts on an interrupt it reads late too,
+       * so `cancelFailure` stays set.
+       */
+      const cancelTurn = (turn: ActiveDroidTurn) =>
+        rpc.request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT }).pipe(
+          Effect.andThen(Deferred.await(turn.finished)),
+          Effect.timeoutOption(WATCHDOG_INTERRUPT_TIMEOUT),
+          Effect.map(Option.isSome),
+          Effect.orElseSucceed(() => false),
+        );
+
+      /**
+       * Ends a turn Droid has gone silent on as failed. A kill takes background work along, so with
+       * any listed Droid is first asked, once, to cancel just the turn. Otherwise the thread is
+       * broken and Droid killed, so it cannot go on unwatched. Returns whether the turn ended.
        */
       const expireTurn = Effect.fnUntraced(function* (
         state: DroidThreadState,
         turn: ActiveDroidTurn,
       ) {
-        return yield* permit.withPermits(1)(
+        const expire = permit.withPermits(1)(
           Effect.gen(function* () {
             if (state.activeTurn !== turn || ended || closing) return true;
             const now = yield* Clock.currentTimeMillis;
@@ -2575,19 +2591,20 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             yield* logWarning(
               `${message} It had been silent for ${Math.round((now - turn.lastActivityMs) / 60_000)} minutes.`,
             );
+            const failure = makeProviderFailure({
+              message,
+              class: "transport_error",
+              code: "inactivity_timeout",
+              retryable: false,
+            });
+            if (hasBackgroundWork(state) && turn.cancelFailure?.code !== failure.code) {
+              turn.cancelFailure = failure;
+              return "cancel" as const;
+            }
             stopRequested = true;
             stopReason = message;
             // The terminal goes out first: the process end that follows the kill finds no turn.
-            yield* settleTurn(state, turn, {
-              kind: "failed",
-              failure: makeProviderFailure({
-                message,
-                class: "transport_error",
-                code: "inactivity_timeout",
-                retryable: false,
-              }),
-              disposition: "broken",
-            });
+            yield* settleTurn(state, turn, { kind: "failed", failure, disposition: "broken" });
             yield* rpc
               .request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT })
               .pipe(Effect.ignore);
@@ -2595,6 +2612,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             return true;
           }),
         );
+        const expired = yield* expire;
+        if (expired !== "cancel") return expired;
+        return (yield* cancelTurn(turn)) || (yield* expire) === true;
       });
 
       /**
@@ -2650,15 +2670,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           }),
         );
         if (typeof waitingUntilMs === "boolean") return waitingUntilMs;
-        // Off the permit, so the completion that answers the cancel can settle the turn.
-        const cancelled = yield* rpc
-          .request("droid.interrupt_session", {}, { timeout: WATCHDOG_INTERRUPT_TIMEOUT })
-          .pipe(
-            Effect.andThen(Deferred.await(turn.finished)),
-            Effect.timeoutOption(WATCHDOG_INTERRUPT_TIMEOUT),
-            Effect.orElseSucceed(() => Option.none<void>()),
-          );
-        if (Option.isSome(cancelled)) return true;
+        if (yield* cancelTurn(turn)) return true;
         yield* logWarning(
           "Droid did not confirm the cancel, so it is left to retry the turn itself.",
         );
