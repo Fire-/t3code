@@ -16,7 +16,7 @@ import type {
   PreparedConnection,
 } from "@t3tools/client-runtime/connection";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CLOUD_SPEECH_LABELS,
   type EnvironmentSpeechModel,
@@ -123,6 +123,10 @@ type HookInput = {
   /** The draft's project: its vocabulary on that environment and its name become recognition hints. */
   readonly projectId?: ProjectId | null | undefined;
   readonly projectName?: string | null | undefined;
+  /** The draft's thread on that environment, whose recent names and jargon guide dictation. */
+  readonly threadId?: ThreadId | null | undefined;
+  /** The passage a citation comment is about; cleanup reads it for names and terms. */
+  readonly citedText?: string | undefined;
   readonly ownerKey: string;
   readonly disabled?: boolean | undefined;
   /**
@@ -420,6 +424,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
           readEnvironmentSettings(current.input.environmentId),
           current.input.projectId ?? null,
         ).settings.speechProjectCustomWords,
+        conversation: {
+          ...(current.input.threadId ? { threadId: current.input.threadId } : {}),
+          ...(current.input.projectId ? { projectId: current.input.projectId } : {}),
+        },
+        citedText: current.input.citedText,
         clientSettings: getClientSettings(),
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
