@@ -533,6 +533,10 @@ const launchesThread = McpToolAccess.startsThreads(
           workspaceStrategy?.type === "existing_worktree"
             ? workspaceStrategy.worktreePath
             : project?.workspaceRoot;
+        const { providerModelPreferences } = yield* ServerSettings.ServerSettingsService.pipe(
+          Effect.flatMap((settings) => settings.getSettings),
+          Effect.mapError(unavailable),
+        );
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -558,6 +562,15 @@ const launchesThread = McpToolAccess.startsThreads(
           if (optionCatalogModel === undefined) {
             yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
           }
+          yield* OrchestrationMcp.refuseHiddenModel({
+            provider,
+            model,
+            preferences: providerModelPreferences?.[instanceId],
+            held:
+              caller?.modelSelection.instanceId === instanceId
+                ? caller.modelSelection.model
+                : undefined,
+          });
           // A task delegated over a link takes this environment's saved options, as a local one does.
           const savedOptions =
             requestedSelection.options === undefined &&
