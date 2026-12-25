@@ -37,6 +37,7 @@ import * as EventStore from "./EventStore.ts";
 import * as MemoryRuntimePolicy from "../memory/MemoryRuntimePolicy.ts";
 import * as MemorySnapshots from "../memory/MemorySnapshots.ts";
 import * as MemoryStore from "../memory/MemoryStore.ts";
+import * as MemoryTimeline from "../memory/MemoryTimeline.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -89,7 +90,12 @@ const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
 
 const layerRuntimePolicyProvided = MemoryRuntimePolicy.layer.pipe(
   Layer.provide(RuntimePolicy.layerFromProjectStore),
-  Layer.provide(MemorySnapshots.layer.pipe(Layer.provideMerge(MemoryStore.layer))),
+  Layer.provide(
+    MemorySnapshots.layer.pipe(
+      Layer.provideMerge(MemoryTimeline.layer),
+      Layer.provideMerge(MemoryStore.layer),
+    ),
+  ),
   Layer.provide(layerWorkspaceFoldersProvided),
   Layer.provide(AgentSourceControlEnvironment.layer),
   Layer.provide(ProjectStore.layer),

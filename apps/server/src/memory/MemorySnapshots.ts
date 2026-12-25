@@ -68,6 +68,7 @@ export class MemorySnapshots extends Context.Service<
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* MemoryStore.MemoryStore;
+  const timeline = yield* MemoryTimeline.MemoryTimeline;
   const projects = yield* ProjectStore.ProjectStoreV2;
 
   const failed = (operation: string) => (cause: unknown) =>
@@ -83,6 +84,24 @@ const make = Effect.gen(function* () {
     return row;
   });
 
+  const timelineFor = Effect.fnUntraced(function* (projectId: ProjectId | null) {
+    const shown = yield* store.timelineProjects();
+    if (!shown.some((project) => project.projectId === projectId) || projectId === null) {
+      return { leafCount: 0, nodes: [], otherProjects: [] };
+    }
+    const titles = new Map(shown.map((project) => [project.projectId, project.title]));
+    titles.delete(projectId);
+    const latest = yield* timeline.latestLeaves([...titles.keys()]);
+    return {
+      ...(yield* timeline.nearby(projectId)),
+      otherProjects: latest.map((leaf) => ({
+        projectNo: leaf.projectNo,
+        name: titles.get(leaf.projectId) ?? "",
+        latest: leaf,
+      })),
+    };
+  });
+
   const preview: MemorySnapshots["Service"]["preview"] = Effect.fn("MemorySnapshots.preview")(
     function* (projectId) {
       const project =
@@ -95,9 +114,7 @@ const make = Effect.gen(function* () {
         projectName: Option.match(project, { onNone: () => "", onSome: ({ title }) => title }),
         globalFacts: yield* store.activeFacts(null),
         projectFacts: projectId === null ? [] : yield* store.activeFacts(projectId),
-        leafCount: 0,
-        nodes: [],
-        otherProjects: [],
+        ...(yield* timelineFor(projectId)),
       });
     },
   );

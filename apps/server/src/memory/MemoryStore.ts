@@ -117,6 +117,11 @@ export class MemoryStore extends Context.Service<
     readonly available: boolean;
     /** The project's memory setting, with its override applied. */
     readonly mode: (projectId: ProjectId) => Effect.Effect<AgentMemoryMode, MemoryStoreError>;
+    /** Projects that keep a timeline: not deleted, and with memory set to `full`. */
+    readonly timelineProjects: () => Effect.Effect<
+      ReadonlyArray<{ readonly projectId: ProjectId; readonly title: string }>,
+      MemoryStoreError
+    >;
     /** Every fact in every status, newest first. */
     readonly listFacts: () => Effect.Effect<ReadonlyArray<MemoryFact>, ReadError>;
     readonly subscribeFacts: () => Stream.Stream<ReadonlyArray<MemoryFact>, ReadError>;
@@ -336,12 +341,17 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
     },
   );
 
-  /** Projects a search may reach: not deleted, and with memory on. */
-  const searchableProjects = Effect.fnUntraced(function* () {
+  const projectsIn = Effect.fnUntraced(function* (modes: ReadonlyArray<AgentMemoryMode>) {
     const settings = yield* serverSettings.getSettings;
-    return (yield* projects.list())
-      .map(({ projectId }) => projectId)
-      .filter((id) => resolveProjectSettings(settings, id).settings.agentMemory !== "off");
+    return (yield* projects.list()).filter(({ projectId }) =>
+      modes.includes(resolveProjectSettings(settings, projectId).settings.agentMemory),
+    );
+  });
+
+  const timelineProjects = Effect.fn("MemoryStore.timelineProjects")(function* () {
+    return yield* projectsIn(["full"]).pipe(
+      Effect.mapError((cause) => new MemoryStoreError({ operation: "timelineProjects", cause })),
+    );
   });
 
   const search: MemoryStore["Service"]["search"] = Effect.fn("MemoryStore.search")(function* ({
@@ -356,7 +366,8 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
     const reachable =
       scope === "global"
         ? []
-        : yield* searchableProjects().pipe(
+        : yield* projectsIn(["facts", "full"]).pipe(
+            Effect.map((rows) => rows.map(({ projectId: id }) => id)),
             Effect.mapError((cause) => new MemoryStoreError({ operation: "search", cause })),
           );
     const visible = sql`(f.scope = 'global' OR ${sql.in(
@@ -596,6 +607,7 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
   return MemoryStore.of({
     available,
     mode: readMode,
+    timelineProjects,
     listFacts,
     subscribeFacts,
     activeFacts,

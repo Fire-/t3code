@@ -23,6 +23,7 @@ import type * as Tool from "effect/ai/Tool";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import * as MemorySnapshots from "../../../memory/MemorySnapshots.ts";
 import * as MemoryStore from "../../../memory/MemoryStore.ts";
+import * as MemoryTimeline from "../../../memory/MemoryTimeline.ts";
 import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -56,7 +57,12 @@ const layer = Layer.mergeAll(
   McpToolAccess.HandlersLayer.layer(MemoryHandlers.layer),
   seedProjects,
 ).pipe(
-  Layer.provideMerge(MemorySnapshots.layer.pipe(Layer.provideMerge(MemoryStore.layer))),
+  Layer.provideMerge(
+    MemorySnapshots.layer.pipe(
+      Layer.provideMerge(MemoryTimeline.layer),
+      Layer.provideMerge(MemoryStore.layer),
+    ),
+  ),
   Layer.provideMerge(
     McpToolkitSupport.makeMcpTestBaseLayer({ prefix: "t3-mcp-memory-", name: "mcp-memory" }),
   ),

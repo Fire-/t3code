@@ -150,6 +150,7 @@ import * as HomeWidgets from "./homeWidgets.ts";
 import * as MemorySnapshots from "./memory/MemorySnapshots.ts";
 import * as MemoryStore from "./memory/MemoryStore.ts";
 import * as MemoryTimeline from "./memory/MemoryTimeline.ts";
+import * as MemoryTimelineWorker from "./memory/MemoryTimelineWorker.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
@@ -764,6 +765,15 @@ const layerMemoryCleanupWorker = Layer.effectDiscard(
     );
   }),
 );
+
+const layerMemoryTimelineWorker = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* OrchestratorV2;
+    const worker = yield* MemoryTimelineWorker.make;
+    yield* worker.start(orchestrator.streamReactorEvents("lifecycle"));
+  }),
+).pipe(Layer.provide(ProjectionStoreV2.layer));
+
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -831,6 +841,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   layerMemoryCleanupWorker,
+  layerMemoryTimelineWorker,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;
