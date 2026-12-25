@@ -119,9 +119,9 @@ export interface ThreadActionMenuState {
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
-  readonly isPinned: boolean;
   /** Whether this client follows the thread. Omitted where following does nothing. */
   readonly isFollowed?: boolean;
+  readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;

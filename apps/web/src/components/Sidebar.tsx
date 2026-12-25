@@ -3417,8 +3417,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ? { grouped: !!thread.group }
                   : {}),
                 branch: thread.branch ?? null,
-                isPinned,
                 ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
+                isPinned,
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
