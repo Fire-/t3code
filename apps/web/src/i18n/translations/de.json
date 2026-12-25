@@ -4711,6 +4711,7 @@
   "6e389393e0a32fda": "Deine nächste Nachricht startet eine neue Sitzung",
   "e037b5138d879a2a": "Der Agent sieht frühere Nachrichten in diesem Thread nicht.",
   "47d48991411b7be7": "Aktuelle Sitzung behalten",
+  "45c49aa3e3662fe7": [["count", "plural", { "one": ["Agent hat ", ["count"], " Frage gestellt · Öffnen"], "other": ["Agent hat ", ["count"], " Fragen gestellt · Öffnen"] }]],
   "fb0ed973eddc882d": "Zum Abbrechen bearbeiten oder Esc drücken",
   "00a790e096f9fa31": [["count", "plural", { "one": "Wird gesendet, sobald das Bild bereit ist", "other": ["Wird gesendet, sobald ", ["count"], " Bilder bereit sind"] }]],
   "1f7eedafdb6423d7": "Nachricht wird gesendet",

@@ -51,6 +51,10 @@ Shortcuts while a turn is running:
 
 Slash commands (such as `/compact` or `/context`) wait for the current turn to finish rather than steering into it. [Goal](#goals) commands are the exception.
 
+## Questions while you are writing
+
+On web and desktop, a question from the agent does not replace a message you are writing or dictating. A bar above the composer shows how many questions are waiting. Select **Open** to answer; your draft comes back afterwards. The questions also open when you send your message or clear the draft.
+
 ## Queue messages offline on mobile
 
 Mobile keeps local copies of draft attachments so you can preview them and queue messages offline. Uploads resume on reconnect, and drafts/queued messages survive app restarts and T3 Connect sign-out (restored when signing back into the same account).
