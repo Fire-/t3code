@@ -1819,11 +1819,11 @@ describe("rendered Markdown cite", () => {
     expect(draftReviewComments()).toEqual([]);
   });
 
-  // Each paragraph is about 80 characters, so the file is over 4 KB and splits into two pieces.
+  // Each paragraph is about 130 characters, so the file is over 8 KB and splits into two pieces.
   const longParagraphs = Array.from(
     { length: 60 },
     (_, index) =>
-      `Paragraph ${index + 1} holds filler text that keeps each block about forty characters.`,
+      `Paragraph ${index + 1} holds filler text that keeps each block long enough that sixty of them pass eight kilobytes, so the rendered file splits.`,
   );
   const longContents = longParagraphs.join("\n\n");
   /** The 1-based line of a paragraph in the file. */
@@ -1899,9 +1899,10 @@ describe("rendered Markdown cite", () => {
     };
     const pieces = markdownPieces(longContents, false);
     expect(pieces).toHaveLength(2);
-    const lastOfFirst = pieces[0]!.source
-      .split("\n")
-      .filter((line) => line.startsWith("Paragraph ")).length;
+    // A piece's `source` covers only what Words positioned, so count its rendered paragraphs.
+    const lastOfFirst = pieces[0]!.tree.children.filter(
+      (node) => node.type === "element" && node.tagName === "p",
+    ).length;
     await using screen = await render(longPreview());
     const scroller = markdownScroller(screen.container);
     // Both pieces around the boundary must be rendered for the selection to span them.

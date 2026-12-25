@@ -381,6 +381,8 @@ export function ChunkedMarkdown(props: {
             {item.plainText === undefined ? (
               <FileMarkdownPreview
                 piece={item}
+                previous={pieces[index - 1]}
+                fileText={text}
                 cwd={props.cwd}
                 relativePath={props.relativePath}
                 threadRef={props.threadRef}
