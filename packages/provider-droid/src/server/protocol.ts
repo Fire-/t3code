@@ -53,6 +53,7 @@ export const DROID_NOTIFICATION_TYPES = [
   "error",
   "llm_retry",
   "queued_messages_discarded",
+  "background_processes_changed",
   "agent_turn_completed",
   "spec_handoff_session_created",
 ] as const;
@@ -353,6 +354,8 @@ export function droidTaskResultReport(content: unknown): string | undefined {
 /** Droid's id prefixes for the messages background Task and Execute completions arrive as. */
 const DROID_TASK_COMPLETION_ID_PREFIX = "task-completion:";
 const DROID_EXECUTE_COMPLETION_ID_PREFIX = "execute-completion:";
+/** Followed by the session id and the Script's tool use id, twice. */
+const DROID_SCRIPT_COMPLETION_ID_PREFIX = "script-completion:";
 
 export interface DroidTaskCompletion {
   readonly taskId: string;
@@ -386,9 +389,9 @@ function droidMessageIdOf(notification: Readonly<Record<string, unknown>>): stri
 }
 
 /**
- * The id of the `create_message` Droid opens a turn of its own with when a background Task or
- * Execute command ends, whatever the text says: the native turn that follows carries this id as
- * its `turnId`.
+ * The id of the `create_message` Droid opens a turn of its own with when a background Task,
+ * Execute command or Script ends, whatever the text says: the native turn that follows carries
+ * this id as its `turnId`.
  */
 export function droidWakeMessageId(
   notification: Readonly<Record<string, unknown>>,
@@ -396,16 +399,18 @@ export function droidWakeMessageId(
   const id = droidMessageIdOf(notification);
   return id !== undefined &&
     (id.startsWith(DROID_TASK_COMPLETION_ID_PREFIX) ||
-      id.startsWith(DROID_EXECUTE_COMPLETION_ID_PREFIX))
+      id.startsWith(DROID_EXECUTE_COMPLETION_ID_PREFIX) ||
+      id.startsWith(DROID_SCRIPT_COMPLETION_ID_PREFIX))
     ? id
     : undefined;
 }
 
-/** The tool use id of the background Execute command whose end a `create_message` reports. */
+/** The tool use id of the background command or Script whose end a `create_message` reports. */
 export function droidBackgroundCommandEnded(
   notification: Readonly<Record<string, unknown>>,
 ): string | undefined {
   const id = droidMessageIdOf(notification);
+  if (id?.startsWith(DROID_SCRIPT_COMPLETION_ID_PREFIX)) return id.slice(id.lastIndexOf(":") + 1);
   return id?.startsWith(DROID_EXECUTE_COMPLETION_ID_PREFIX)
     ? id.slice(DROID_EXECUTE_COMPLETION_ID_PREFIX.length)
     : undefined;

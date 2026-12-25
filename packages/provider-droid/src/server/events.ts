@@ -1350,6 +1350,45 @@ function mapToolResult(
   });
 }
 
+/** The tool use ids of everything Droid says runs in the background: Scripts and commands. */
+export function droidBackgroundProcessIds(
+  notification: DroidNotification,
+): ReadonlySet<string> | undefined {
+  const processes = notification["processes"];
+  if (notification.type !== "background_processes_changed" || !Array.isArray(processes)) {
+    return undefined;
+  }
+  return new Set(
+    processes.flatMap((process) => {
+      const id = Predicate.isObject(process) ? asTrimmed(process["toolUseId"]) : undefined;
+      return id === undefined ? [] : [id];
+    }),
+  );
+}
+
+/**
+ * A Script among Droid's background processes. Droid lists one once its call has returned
+ * "running", and it runs on after the turn until its `script-completion:` message.
+ */
+export function droidBackgroundScript(
+  state: DroidMapperState,
+  ctx: DroidEventContext,
+  toolUseId: string,
+): OrchestrationV2PendingBackgroundTask | undefined {
+  const nativeItemId = toolNativeItemId(ctx, toolUseId);
+  const tool = state.tools.get(nativeItemId);
+  if (tool?.name !== "Script") return undefined;
+  const code = Predicate.isObject(tool.input) ? asString(tool.input["script"]) : undefined;
+  return {
+    taskId: toolUseId,
+    kind: "background_task",
+    nativeItemId,
+    ...(ctx.runId === null ? {} : { runId: ctx.runId }),
+    description: code === undefined ? "Script" : droidScriptTitle(code),
+    awaited: true,
+  };
+}
+
 /**
  * The `fireAndForget` Execute command a tool result reports as started. It runs on after the turn,
  * until Droid's `execute-completion:` message or the end of its process. Droid always resumes the

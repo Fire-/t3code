@@ -67,6 +67,8 @@ import {
   createDroidTurnState,
   DROID_ZERO_COUNTS,
   droidBackgroundCommandStarted,
+  droidBackgroundProcessIds,
+  droidBackgroundScript,
   droidCompactionEvents,
   droidScriptCalls,
   droidTodoSteps,
@@ -384,7 +386,7 @@ interface DroidThreadState {
    * derived from the running background ones, so the two cannot disagree.
    */
   readonly subagents: Map<string, DroidSubagent>;
-  /** The `fireAndForget` Execute commands the roster lists, by tool use id. */
+  /** The Scripts and `fireAndForget` Execute commands the roster lists, by tool use id. */
   readonly backgroundCommands: Map<string, OrchestrationV2PendingBackgroundTask>;
 }
 
@@ -1727,6 +1729,25 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         if (notification.type === "queued_messages_discarded") {
           return yield* handleDiscardedSteers(state, turn, notification);
+        }
+        const backgroundIds = droidBackgroundProcessIds(notification);
+        if (backgroundIds !== undefined) {
+          let changed = false;
+          for (const [taskId, task] of state.backgroundCommands) {
+            // A Script that was waited on or stopped ends without a message of its own.
+            if (task.kind === "background_task" && !backgroundIds.has(taskId)) {
+              changed = state.backgroundCommands.delete(taskId) || changed;
+            }
+          }
+          for (const id of backgroundIds) {
+            if (state.backgroundCommands.has(id)) continue;
+            const script = droidBackgroundScript(turn.mapper, eventContext(state, turn), id);
+            if (script === undefined) continue;
+            state.backgroundCommands.set(id, script);
+            changed = true;
+          }
+          if (changed) yield* updateProviderThread(state, {});
+          return;
         }
         if (yield* handleSubagentFrame(state, turn, notification)) return;
         if (notification.type === "create_message") {

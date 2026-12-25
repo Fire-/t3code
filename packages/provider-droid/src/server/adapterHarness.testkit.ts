@@ -416,8 +416,8 @@ export const makeOfferQueue = Effect.fnUntraced(function* () {
   return { offers, continuationRequests };
 });
 
-/** What ended in the background: a Task subagent or an Execute command. */
-export type WakeSource = "task-completion" | "execute-completion";
+/** What ended in the background: a Task subagent, an Execute command or a Script. */
+export type WakeSource = "task-completion" | "execute-completion" | "script-completion";
 
 /** The message Droid starts a turn of its own with when a background task or command ends. */
 export const wakeMessage = (wakeId: string, source: WakeSource = "task-completion") => ({

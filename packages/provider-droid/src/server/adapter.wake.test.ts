@@ -418,6 +418,79 @@ describe("DroidAdapterV2 wake buffering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
+    const SCRIPT = "tool-script";
+    const scriptReturnsRunning = Effect.fnUntraced(function* (process: FakeDroidProcess) {
+      yield* process.emit({
+        type: "tool_call",
+        toolUse: { type: "tool_use", id: SCRIPT, name: "Script", input: { script: "// Build\n" } },
+      });
+      yield* process.emit({
+        type: "background_processes_changed",
+        processes: [{ id: SCRIPT, toolUseId: SCRIPT, command: "// Build", pid: 1 }],
+      });
+      yield* process.emit({
+        type: "tool_result",
+        toolUseId: SCRIPT,
+        content: `{"toolCallId":"${SCRIPT}","status":"running"}`,
+        isError: false,
+      });
+    });
+
+    it.effect("a Script that runs on after its turn is listed until its wake has a turn", () =>
+      Effect.gen(function* () {
+        const { opened, thread, offers, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* scriptReturnsRunning(process);
+        yield* process.emit(completed(1));
+        const terminal = yield* opened.takeEvent(isTerminal);
+        const beforeTerminal = opened.all.slice(0, opened.all.indexOf(terminal));
+        assert.deepStrictEqual(listedIds(beforeTerminal), [SCRIPT]);
+        assert.isTrue(backgroundWorkHoldsCompletion(rosterOf(beforeTerminal)));
+        assert.deepStrictEqual(yield* pending(opened, thread), [true, true]);
+
+        yield* wakeStarts(
+          { process },
+          {
+            id: `session:${SCRIPT}:${SCRIPT}`,
+            source: "script-completion",
+            reply: "Built.",
+            complete: true,
+          },
+        );
+        yield* process.emit({ type: "background_processes_changed", processes: [] });
+        yield* Queue.take(offers);
+        assert.isTrue(backgroundWorkHoldsCompletion(rosterOf(opened.all)));
+
+        yield* startTurn(opened.runtime, thread, {
+          runOrdinal: 2,
+          continuation: true,
+          runtimeMode: "auto",
+        });
+        yield* opened.takeEvent(isTerminal);
+        assert.deepStrictEqual(completedTexts(opened.all), ["Built."]);
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("a Script waited on in its own turn does not hold the thread", () =>
+      Effect.gen(function* () {
+        const { opened, thread, process } = yield* idleRuntime();
+        yield* startTurn(opened.runtime, thread, { runtimeMode: "auto" });
+        yield* scriptReturnsRunning(process);
+        yield* process.emit({ type: "background_processes_changed", processes: [] });
+        yield* process.emit(completed(1));
+        yield* opened.takeEvent(isTerminal);
+        assert.isTrue(
+          providerThreadUpdates(opened.all).some(
+            (update) => update.pendingBackgroundTasks?.[0]?.taskId === SCRIPT,
+          ),
+        );
+        assert.deepStrictEqual(rosterOf(opened.all), []);
+        assert.deepStrictEqual(yield* pending(opened, thread), [false, false]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
     it.effect("a command that ends while a turn is open leaves the list without a wake", () =>
       Effect.gen(function* () {
         const { opened, thread, offers, process } = yield* idleRuntime();
