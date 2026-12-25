@@ -559,8 +559,9 @@ const make = Effect.fn("MemoryStore.make")(function* (available: boolean) {
 
   const archiveFact: MemoryStore["Service"]["archiveFact"] = Effect.fn("MemoryStore.archiveFact")(
     function* (input) {
-      const reason = clipBytes(singleLine(input.reason ?? ""), REASON_MAX_BYTES);
-      if (looksSecret(reason)) return yield* new MemoryFactSecretError();
+      const whole = singleLine(input.reason ?? "");
+      if (looksSecret(whole)) return yield* new MemoryFactSecretError();
+      const reason = clipBytes(whole, REASON_MAX_BYTES);
       return yield* commit(
         Effect.gen(function* () {
           const old = yield* findFact(factNo(input.id), input.projectId);

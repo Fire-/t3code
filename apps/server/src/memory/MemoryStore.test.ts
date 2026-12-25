@@ -352,6 +352,10 @@ describe("MemoryStore", () => {
         allowSecret: true,
       });
       assert.strictEqual(saved.text, text);
+      // The length limit would cut this key to a part too short to recognize.
+      const reason = ["x".repeat(185), " ghp", "_0123456789abcdefghij"].join("");
+      const kept = yield* store.archiveFact({ id: saved.id, reason }).pipe(Effect.flip);
+      assert.strictEqual(kept._tag, "MemoryFactSecretError");
     }).pipe(Effect.provide(layerWith())),
   );
 
@@ -388,8 +392,29 @@ describe("looksSecret", () => {
     ["AKIA", "IOSFODNN7EXAMPLE", true],
     ["eyJhbGciOiJIUzI1NiJ9", ".eyJzdWIiOiIxIn0.sig", true],
     ["PASSWORD", " = 'hunter2'", true],
+    ["The staging password", ": hunter2", true],
+    ['{"password"', ': "hunter2"}', true],
+    ["postgres", "://user:pass@host/db", true],
+    ["Cache is at redis", "://:s3cret@10.0.0.4:6379", true],
+    ["Authorization: Bearer ", "0123456789abcdef0123", true],
+    ["sk_live", "_0123456789abcdefghij", true],
+    ["rk_live", "_0123456789abcdefghij", true],
+    ["AIza", "SyA0123456789abcdefghijklmnopqrstuv", true],
+    ["api_key", "=0123456789abcdef0123", true],
+    ["The X-API-Key", ": `3f2b1c4d-0000-4000-8000-000000000000`", true],
     ["Pass the key as ", "token=$TOKEN or password=<yours>", false],
+    ["Set `token=`, ", "and check token === null first", false],
     ["The task-runner-configuration-file ", "is in the token folder", false],
+    ["Password: ", "kept in 1Password, 12 characters at least", false],
+    ["password: ", "argon2id hashes; password: 1Password vault", false],
+    ["Design token: ", "color-sidebar-primary-500", false],
+    ["Use bearer ", "tokens; Authorization: Bearer $API_TOKEN", false],
+    ["api_key=", "process.env.OPENAI_API_KEY, apiKey: string", false],
+    ["Dev runs at http", "://localhost:3000/@fire and http://localhost:3000?to=a@b.co", false],
+    ["Clone ssh", "://git@github.com/acme/app or git@github.com:acme/app.git", false],
+    ["postgres", "://user:$PGPASSWORD@host or postgres://user:<password>@host", false],
+    ["Fixed in 3fcb64ee501, ", "3fcb64ee501a2b3c4d5e6f708192a3b4c5d6e7f8", false],
+    ["sha256:", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", false],
   ])("%s", (prefix, rest, expected) => {
     assert.strictEqual(looksSecret(prefix + rest), expected);
   });
