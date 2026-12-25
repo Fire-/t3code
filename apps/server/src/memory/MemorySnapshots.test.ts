@@ -17,6 +17,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as MemoryRuntimePolicy from "./MemoryRuntimePolicy.ts";
 import * as MemorySnapshots from "./MemorySnapshots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
+import * as MemoryTimeline from "./MemoryTimeline.ts";
 
 const project = ProjectId.make("project");
 const other = ProjectId.make("other");
@@ -39,6 +40,7 @@ const seedProjects = Layer.effectDiscard(
 );
 
 const layer = MemorySnapshots.layer.pipe(
+  Layer.provideMerge(MemoryTimeline.layer),
   Layer.provideMerge(MemoryStore.layer),
   Layer.provideMerge(Layer.merge(ProjectStore.layer, ServerSettings.layerTest())),
   Layer.provideMerge(seedProjects),

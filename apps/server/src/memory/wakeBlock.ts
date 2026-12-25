@@ -2,6 +2,7 @@ import { MEMORY_BLOCK_MAX_BYTES } from "@t3tools/contracts/memory";
 import { byteLength, singleLine } from "@t3tools/shared/memoryText";
 
 import { clipBytes } from "./memoryText.ts";
+import { topRanges } from "./timelineTree.ts";
 
 const GLOBAL_MAX_BYTES = 700;
 const PROJECT_MAX_BYTES = 900;
@@ -119,13 +120,7 @@ export function chooseCover(
     return [...expand(start, half), ...expand(start + half, half)];
   };
 
-  let cover: Array<WakeNode> = [];
-  let start = 0;
-  for (let span = 2 ** Math.floor(Math.log2(Math.max(leafCount, 1))); span >= 1; span /= 2) {
-    if (start + span > leafCount) continue;
-    cover.push(...expand(start, span));
-    start += span;
-  }
+  let cover = topRanges(leafCount).flatMap(({ start, span }) => expand(start, span));
   let used = total(cover);
   while (used > max) {
     const oldest = cover.shift();

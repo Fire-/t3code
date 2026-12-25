@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 
 import facts from "./migrations/001_MemoryFacts.ts";
+import timeline from "./migrations/002_MemoryTimeline.ts";
 
 const run = Migrator.make({});
 
@@ -12,5 +13,8 @@ const run = Migrator.make({});
  */
 export const runMemoryMigrations = run({
   table: "t3_memory_migrations",
-  loader: Effect.succeed([[1, "MemoryFacts", Effect.succeed(facts)]]),
+  loader: Effect.succeed([
+    [1, "MemoryFacts", Effect.succeed(facts)],
+    [2, "MemoryTimeline", Effect.succeed(timeline)],
+  ]),
 });

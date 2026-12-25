@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as MemoryStore from "./MemoryStore.ts";
+import * as MemoryTimeline from "./MemoryTimeline.ts";
 import { renderWakeBlock } from "./wakeBlock.ts";
 
 type OmittedReason = "disabled" | "linked" | "guest-share" | "existing-thread" | "too-large";
@@ -196,14 +197,15 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(MemorySnapshots, make);
 
 /**
- * Deletes the stored blocks of deleted threads: those deleted before this start, then each one
- * `events` reports.
+ * Deletes the stored blocks and timeline entries of deleted threads: those deleted before this
+ * start, then each one `events` reports.
  */
 export const forgetDeletedThreads = Effect.fn("MemorySnapshots.forgetDeletedThreads")(function* <E>(
   events: Stream.Stream<Pick<OrchestrationV2DomainEvent, "type">, E>,
 ) {
   const sql = yield* SqlClient.SqlClient;
   const store = yield* MemoryStore.MemoryStore;
+  const timeline = yield* MemoryTimeline.MemoryTimeline;
   if (!store.available) return;
   const sweep = sql`
     DELETE FROM memory_snapshot WHERE NOT EXISTS (
@@ -211,6 +213,7 @@ export const forgetDeletedThreads = Effect.fn("MemorySnapshots.forgetDeletedThre
       WHERE thread.thread_id = memory_snapshot.thread_id AND thread.deleted_at IS NULL
     )
   `.pipe(
+    Effect.andThen(timeline.forgetDeletedThreads()),
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not delete the memory of deleted threads.", cause),
     ),

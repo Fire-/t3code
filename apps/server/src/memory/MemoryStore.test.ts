@@ -78,7 +78,7 @@ describe("MemoryStore", () => {
       const ledger = yield* sql<{ name: string }>`SELECT name FROM t3_memory_migrations`;
       assert.deepStrictEqual(
         ledger.map(({ name }) => name),
-        ["MemoryFacts"],
+        ["MemoryFacts", "MemoryTimeline"],
       );
       const main = yield* sql`SELECT 1 FROM effect_sql_migrations WHERE name LIKE 'Memory%'`;
       assert.strictEqual(main.length, 0);
