@@ -21,6 +21,13 @@ import {
 } from "./upgrade-droid.mjs";
 import { refreshCheckout, staleCheckout } from "./upgrade-holder.mjs";
 import { afterMet, splitAfter, waitsOn } from "./upgrade-inbox.mjs";
+import {
+  fingerprint,
+  formatProblems,
+  readReviewed,
+  reviewedFile,
+  verifyMerges,
+} from "./upgrade-merges.mjs";
 import { badTestFiles, newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
 import { readState, saveState, withLock, writeJson } from "./upgrade-state.mjs";
 import { showsMessageInPage, threadUrl } from "./upgrade-ui.mjs";
@@ -808,7 +815,16 @@ function refetch(state) {
   state.upstream = { before, after, commits: commitsBetween(before, after), ref: PIN };
   forecast(state);
   for (const o of Object.values(state.overlays)) delete o.check;
-  invalidate(state, "intent", "rebuild", "check-local", "rehearse", "ui", "publish");
+  invalidate(
+    state,
+    "intent",
+    "rebuild",
+    "verify-merges",
+    "check-local",
+    "rehearse",
+    "ui",
+    "publish",
+  );
   state.notes.push({
     at: now(),
     subject: "upstream",
@@ -1034,7 +1050,7 @@ function fixed([b, ...args]) {
   o.fixes = [...(o.fixes ?? []), ...commits];
   o.after = rev(b);
   delete o.check;
-  invalidate(state, "intent", "rebuild", "check-local");
+  invalidate(state, "intent", "rebuild", "verify-merges", "check-local");
   state.notes.push({ at: now(), subject: `fix ${b}`, text: `${note} (${commits.join("; ")})` });
   save(state);
   console.log(
@@ -1278,7 +1294,53 @@ function rebuild() {
     save(state);
   }
   record(state, "rebuild", "ok", { note: `local ${short(state.build.commit)}` });
+  checkMerges(state);
   console.log("Next: check local");
+}
+
+// After the build, so that accepting a reviewed report needs no second rebuild.
+function checkMerges(state) {
+  const log = NodePath.join(runDir(state.id), "logs", "verify-merges.log");
+  const started = Date.now();
+  let status = "failed";
+  let note;
+  let report;
+  try {
+    const result = verifyMerges(MAIN, upstreamRef(state), "local", readReviewed(UPGRADES));
+    state.mergeProblems = result.problems.map((p) => ({
+      fingerprint: fingerprint(p),
+      what: `${p.overlay}: ${p.path}`,
+    }));
+    report = formatProblems(result);
+    if (!result.problems.length) status = "ok";
+    note = report.split("\n")[0];
+  } catch (error) {
+    state.mergeProblems = [];
+    note = "could not check the merges";
+    report = `verify-merges could not run: ${error.message}\n`;
+  }
+  NodeFS.mkdirSync(NodePath.dirname(log), { recursive: true });
+  NodeFS.writeFileSync(log, report);
+  const seconds = Math.round((Date.now() - started) / 1000);
+  record(state, "verify-merges", status, { note, log, seconds });
+  if (status === "ok") return console.log(report.trimEnd());
+  die(
+    `${report}\nReview each merge. Fix a bad resolution and rebuild, or, if nothing is lost: accept verify-merges --note "<what you checked>"`,
+  );
+}
+
+function rememberReviewed(state, note) {
+  const reviewed = readReviewed(UPGRADES);
+  for (const p of state.mergeProblems ?? [])
+    reviewed[p.fingerprint] = { what: p.what, run: state.id, note };
+  writeJson(reviewedFile(UPGRADES), reviewed);
+}
+
+function verifyMergesStep() {
+  const state = requireRun("running");
+  requireSteps(state, "rebuild");
+  if (rev("local") !== state.build.commit) die("local moved since the build; rebuild first.");
+  checkMerges(state);
 }
 
 function accept([name, ...args]) {
@@ -1291,6 +1353,7 @@ function accept([name, ...args]) {
   const target = state.overlays[name] ? state.overlays[name].check : state.steps[name];
   if (target?.status !== "failed") die(`'${name}' has not failed.`);
   target.status = "accepted";
+  if (name === "verify-merges") rememberReviewed(state, note);
   state.notes.push({ at: now(), subject: `accept ${name}`, text: note });
   save(state);
   console.log(`Accepted ${name}.`);
@@ -1298,7 +1361,7 @@ function accept([name, ...args]) {
 
 async function rehearse() {
   const state = requireRun("running");
-  requireSteps(state, "rebuild");
+  requireSteps(state, "rebuild", "verify-merges");
   if (state.rehearsal?.pid && pidAlive(state.rehearsal.pid))
     die("A rehearsal server is already running; rehearse-stop first.");
   // migrate-dev-db prunes even with huge limits, so new migrations also run on an exact copy.
@@ -1585,7 +1648,7 @@ async function rehearseStop() {
 
 function publish() {
   const state = requireRun("running");
-  requireSteps(state, "rebuild", "check-local", "rehearse", "ui");
+  requireSteps(state, "rebuild", "verify-merges", "check-local", "rehearse", "ui");
   if (state.rehearsal?.pid && pidAlive(state.rehearsal.pid))
     die("Stop the rehearsal server first: rehearse-stop");
   for (const [b, o] of Object.entries(state.overlays)) {
@@ -1922,7 +1985,7 @@ function retire([name, ...args]) {
   state.retired = { ...state.retired, [b]: { tag, archive, base, tip, forkTip, at: now() } };
   delete state.overlays[b];
   state.notes.push({ at: now(), subject: `retire ${b}`, text: note });
-  invalidate(state, "rebuild", "check-local", "rehearse", "ui", "publish");
+  invalidate(state, "rebuild", "verify-merges", "check-local", "rehearse", "ui", "publish");
   save(state);
   console.log(
     `Retired ${b} as tag ${tag} at ${short(archive)} (its last change, on origin/main ${short(base)}).\npublish pushes the tag and a ${tag} branch to ${FORK} and deletes ${FORK}'s ${b}.`,
@@ -1969,6 +2032,7 @@ const steps = {
   baseline,
   test,
   rebuild,
+  "verify-merges": verifyMergesStep,
   accept,
   rehearse,
   ui,

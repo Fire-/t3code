@@ -25,7 +25,7 @@ Upstream stays fixed for the whole run. `preflight` pins the commit it fetched a
 4. For each conflicting overlay: `resolve <overlay>`. Fix the conflicts in `~/vendor/t3code-worktrees/upgrade`, `git add` the files, and finish with `bash ~/code/git-overlay/git-overlay --continue` from that worktree. Then `resolved <overlay> --note "<what conflicted, what you kept from each side, and why>"`. Follow the [conflict rules](#conflict-rules).
 5. `intent`. Compares each overlay's change before and after the sync, ignoring line numbers. Read every intent diff it lists. A diff from upstream moving code around is fine. A diff that changes what the overlay does needs a reason. Record what you found: `note <overlay> "<text>"`.
 6. `check --flagged`. Runs `vp run check:changed upgrade/main` on every overlay that was hand-merged, hand-fixed, or changed in intent.
-7. `rebuild`. Rebuilds `local`, installs, builds, smoke-tests, and checks for leftover conflict markers.
+7. `rebuild`. Rebuilds `local`, installs, builds, smoke-tests, checks for leftover conflict markers, and then checks that no overlay merge dropped a side. See [Dropped lines](#dropped-lines).
 8. `check local`. The same checks on the combined build. This catches overlays that merged cleanly but broke against the new upstream.
 9. `rehearse`. If upstream added migrations, it first runs them on an exact copy of the live database. Then it copies recent projects and threads into the run folder and starts the new build on them, on a port in 3790-3799.
 10. `ui`. Opens the rehearsal server in a headless browser, checks that the sidebar lists a thread, that a thread with tool calls shows one of its own messages (matched by message id), and that no page error goes uncaught, and saves screenshots. Open the screenshots and look at them: a page can pass the checks and still be broken.
@@ -88,7 +88,18 @@ Overlays are merged into `local` one at a time (alphabetically), so two overlays
 
 While it merges, `rebuild` installs dependencies whenever the merged lockfile or manifests changed, so the commit hook sees the versions the code needs. A warning about a failed install between two merges matters only if the commit after it fails too.
 
+A conflict in `apps/server/src/provider/agentContextBudget.json` does not stop `rebuild`: its numbers must be what `AgentContextBudget.test.ts` measures, so never pick a side by hand. The merge takes both sides' changes (ours + theirs - base), and after the last merge `rebuild` runs the test and, if the sum is off, commits the measured values as `chore(agents): measure the context budget after overlay merges` on `local`.
+
 `rebuild` ends by regenerating the i18n catalogs from the merged source. When they changed, it commits `chore(i18n): regenerate catalogs after overlay merges` on `local`, and that commit is expected.
+
+### Dropped lines
+
+A wrong conflict resolution can silently lose one overlay's work, and rerere replays it on every later run. So after the build, `rebuild` checks every merge on `local`: each line either side added must still be in the merge, unless the other side deleted or changed the line it replaced. It reports the overlay, the file, and the lines, and records the `verify-merges` step as failed; `rehearse` and `publish` refuse until it passes. Read each one with `git show --remerge-diff <merge> -- <file>`, which shows what the resolution changed.
+
+- Work was lost: rerere remembers the bad resolution, so `git rerere forget <file>` while the conflict is open again (merge the same two commits), resolve it properly, and `rebuild`.
+- Nothing was lost (the resolution rewrote the lines, for example to use the other side's new name): `accept verify-merges --note "<what you checked>"`. Those exact dropped lines are remembered in `~/.t3/code/upgrades/reviewed-merges.json` and do not stop later runs.
+
+`node scripts/upgrade.mjs verify-merges` repeats the check in a run. `node scripts/upgrade-merges.mjs [base] [tip]` runs it by hand, with no run.
 
 ## Toolchain
 

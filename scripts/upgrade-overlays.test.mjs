@@ -538,6 +538,45 @@ esac`;
   });
 });
 
+describe("verify-merges in a run", () => {
+  it("stops on a dropped side until it is accepted, and remembers that next time", () => {
+    const { path } = withOverlays();
+    commitTo("refs/heads/overlay/a", "a.txt", "from a\n");
+    commitTo("refs/heads/overlay/b", "b.txt", "from b\n");
+    git("checkout", "--quiet", "local");
+    git("merge", "--quiet", "--no-ff", "-m", "a", "overlay/a");
+    git("merge", "--quiet", "--no-ff", "--no-commit", "overlay/b");
+    git("rm", "--quiet", "--force", "a.txt");
+    git("commit", "--quiet", "-m", "b");
+    const built = () => {
+      const state = readState();
+      state.steps.rebuild = { status: "ok" };
+      // The report prints the bundle's hash.
+      state.build = { commit: sha("local"), sha256: "0".repeat(64) };
+      NodeFS.writeFileSync(
+        NodePath.join(root, "upgrades", RUN, "state.json"),
+        JSON.stringify(state),
+      );
+    };
+    const run = (...args) => upgrade(args, { ...path, ...isolated() });
+    writeRun({});
+    built();
+
+    const failed = run("verify-merges");
+    expect(failed.code, failed.err).toBe(1);
+    expect(failed.err).toContain("a.txt\n  1 line(s) dropped from local before it (overlay/a)");
+    expect(readState().steps["verify-merges"].status).toBe("failed");
+    expect(run("rehearse").err).toContain("Step 'verify-merges' has not passed (failed)");
+
+    expect(run("accept", "verify-merges", "--note", "a.txt is meant to go").code).toBe(0);
+    built();
+    const again = run("verify-merges");
+    expect(again.code, again.err).toBe(0);
+    expect(again.out).toContain("no new side dropped, 1 drop(s) reviewed earlier");
+    expect(readState().steps["verify-merges"].status).toBe("ok");
+  });
+});
+
 describe("rebuild when rebuild-local stops mid-merge", () => {
   const stoppedMerge = (finish) => {
     const { stub, path } = withOverlays();
