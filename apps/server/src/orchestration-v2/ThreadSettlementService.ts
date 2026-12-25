@@ -267,6 +267,31 @@ export function isAutoSettlementCandidate(
 export const isSnoozed = ProjectionStore.isSnoozed;
 
 /**
+ * An agent launched this thread to do its own work. Delegated tasks and workflow steps belong to
+ * their run, and a conversation moved from another machine carries the same provenance.
+ */
+function settlesWhenDone(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "createdBy" | "creationSource" | "historyOrigin" | "lineage" | "settleWhenDone"
+  >,
+  settings: Pick<
+    import("@t3tools/contracts/settings").ServerSettings,
+    "sidebarAutoSettleAgentThreads"
+  >,
+): boolean {
+  return (
+    thread.createdBy === "agent" &&
+    thread.creationSource === "mcp" &&
+    thread.historyOrigin == null &&
+    thread.lineage.parentThreadId === null &&
+    thread.lineage.workflowStep !== true &&
+    !isDelegatedAppThread(thread) &&
+    (thread.settleWhenDone ?? settings.sidebarAutoSettleAgentThreads)
+  );
+}
+
+/**
  * Another open thread in the worktree may still need what a settle script tears down, so only the
  * last one to leave runs it. Children that leave cleanup to a parent there, archived or not, don't
  * hold it back.
@@ -449,6 +474,9 @@ export const make = Effect.gen(function* () {
   // A run seen completing, kept only until the thread's next targeted sweep. A quiet check settles
   // its thread then or never, so a guard lifted later or a restart does not settle it.
   const completedRunIds = new Map<ThreadId, RunId>();
+  // Launched threads whose finished run still waits for background work, a terminal program or a
+  // retry. A thread that is pinned, asks something or runs again leaves this map.
+  const heldRunIds = new Map<ThreadId, RunId>();
 
   const sweep = Effect.fn("ThreadSettlementServiceV2.sweep")(function* (
     mergedPullRequest: PullRequestService.PullRequestMergeEvent | null,
@@ -456,16 +484,38 @@ export const make = Effect.gen(function* () {
   ) {
     // Consume before any yield; a completion that arrives during this sweep queues a rerun.
     const completedRunId = threadId === undefined ? undefined : completedRunIds.get(threadId);
-    if (threadId !== undefined) completedRunIds.delete(threadId);
-    const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
-      isDelegatedAppThread(thread) ||
-      (thread.latestRunQuiet === true && thread.latestRunId === completedRunId);
+    const finishedRunId =
+      threadId === undefined ? undefined : (completedRunId ?? heldRunIds.get(threadId));
+    if (threadId !== undefined) {
+      completedRunIds.delete(threadId);
+      heldRunIds.delete(threadId);
+    }
     // A thread that is not a candidate now (still running) must not keep a merged PR's quiet entry.
     if (mergedPullRequest !== null) yield* pauseQuietReads();
     const settings = yield* settingsService.getSettings;
+    // A queued run is the latest run, so it stops this until it ends.
+    const finishedLaunch = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
+      finishedRunId !== undefined &&
+      thread.latestRunId === finishedRunId &&
+      thread.status === "completed" &&
+      settlesWhenDone(thread, resolveProjectSettings(settings, thread.projectId).settings);
+    const settlesWithoutTimer = (thread: ProjectionStore.ProjectionSettlementCandidate) =>
+      isDelegatedAppThread(thread) ||
+      (thread.latestRunQuiet === true && thread.latestRunId === completedRunId) ||
+      finishedLaunch(thread);
+    const holdFinishedLaunch = (thread: ProjectionStore.ProjectionSettlementCandidate) => {
+      if (finishedRunId !== undefined && finishedLaunch(thread)) {
+        heldRunIds.set(thread.id, finishedRunId);
+      }
+    };
     const automaticSettlementEnabled = autoSettlementConfigured(settings);
     const threads = yield* projections.getSettlementCandidates(threadId);
     if (threads.length === 0) return;
+    for (const thread of threads) {
+      if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) {
+        holdFinishedLaunch(thread);
+      }
+    }
     let projectShells = threadId === undefined ? yield* projectStore.listShells() : [];
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     for (const [key, readAtMs] of quietOpenReadAt) {
@@ -483,17 +533,25 @@ export const make = Effect.gen(function* () {
       function* (thread: (typeof candidates)[number], pullRequest: SettlementPullRequest | null) {
         if (settlesWithoutTimer(thread)) {
           if (isSnoozed(thread, nowMs)) return null;
-          if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
+          if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) {
+            holdFinishedLaunch(thread);
+            return null;
+          }
           // The store returns a subagent once its parent is done, or once its own run ended and
           // the parent holds its result. A task delegated from a linked environment has no parent
           // here, so it settles once its own work is done. Neither runs its own lookup.
           const uuid = yield* random.uuidV4();
-          yield* orchestrator.dispatch({
-            type: "thread.auto-settle",
-            commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
-            threadId: thread.id,
-            snapshotAt: thread.updatedAt,
-          });
+          yield* (
+            orchestrator
+              .dispatch({
+                type: "thread.auto-settle",
+                commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
+                threadId: thread.id,
+                snapshotAt: thread.updatedAt,
+              })
+              // A write between the read and this dispatch, such as a checkpoint, rejects it.
+              .pipe(Effect.tapError(() => Effect.sync(() => holdFinishedLaunch(thread))))
+          );
           return null;
         }
         // thread.auto-settle does not recheck settings, so read them per decision; reads are cached.
@@ -1204,6 +1262,7 @@ export const make = Effect.gen(function* () {
     );
     yield* forkParked(
       Effect.gen(function* () {
+        yield* Effect.forEach([...heldRunIds.keys()], enqueueThread, { discard: true });
         yield* enqueueFullSweep();
         yield* fullSweeps.drain;
       }).pipe(Effect.repeat(Schedule.spaced("1 minute")), Effect.asVoid),

@@ -1809,6 +1809,8 @@
   "a2311e0445c5d648": "Snooza trådar tills deras användningsgränser återställs. Aktivera automatisk återupptagning för att fortsätta agenten efter återställningen.",
   "c3f360650bc87130": "Markera som klar automatiskt",
   "b30df6c651944a20": "Markera mergade trådar som klara automatiskt",
+  "cf095d64865e20dd": "Markera trådar som agenter startat som klara när de är färdiga",
+  "bfcfcffc106d3154": "Trådar som dina agenter startar markeras som klara när en körning slutförs och inget väntar på dig. Misslyckade och stoppade körningar ligger kvar i sidofältet, och ett nytt meddelande tar tillbaka tråden.",
   "2cbe9321e5d8acd4": "Markera inaktiva trådar som klara automatiskt",
   "0aa9a814847ee5cd": "Inactive days",
   "330452831840724c": "Mellan miljöer",
