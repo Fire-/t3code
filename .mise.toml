@@ -324,15 +324,24 @@ echo "stable pinned from bak"
 description = "(Re)generate ~/.t3/code runner shim, AGENTS.md, and tier scaffold"
 run = "bash {{config_root}}/scripts/generate-runtime.sh"
 
+# For the manual update and upgrade tasks, which fire runs when T3 is broken: a dropped side is
+# reported, never fatal. upgrade.mjs runs its own check, which does stop.
+[tasks.warn-merges]
+description = "Warn when an overlay merge on local dropped a side; never fails"
+run = '''
+report=$(node scripts/upgrade-merges.mjs "${T3_UPSTREAM_REF:-origin/main}" 2>&1) ||
+  printf '%s\n\nWARNING: the merge check did not pass; continuing. Read each "see:" command above. The next upgrade run stops on the same drops; if nothing is lost, accept them there:\n  node scripts/upgrade.mjs accept verify-merges --note "<what you checked>"\n' "$report"
+'''
+
 # --frozen-lockfile: a plain install rewrites one alchemy peer hash in
 # pnpm-lock.yaml, and the dirty file then blocks the next rebuild-local.
 [tasks.update]
 description = "Rebuild main, install deps, build, smoke-test, swap to runtime"
-run = "mise run rebuild-local && pnpm install --frozen-lockfile && mise run build && mise run smoke-test && mise run swap"
+run = "mise run rebuild-local && mise run warn-merges && pnpm install --frozen-lockfile && mise run build && mise run smoke-test && mise run swap"
 
 [tasks.upgrade]
 description = "Full upstream sync: fetch, re-overlay, rebuild main, install deps, build, smoke-test, swap"
-run = "mise run sync && mise run rebuild-local && pnpm install --frozen-lockfile && mise run build && mise run smoke-test && mise run swap"
+run = "mise run sync && mise run rebuild-local && mise run warn-merges && pnpm install --frozen-lockfile && mise run build && mise run smoke-test && mise run swap"
 
 [tasks.serve]
 description = "Run the built server from the vendor tree (dev mode; runtime uses bin/t3)"

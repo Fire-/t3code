@@ -67,6 +67,8 @@ const conflict = (first, second, resolution) => {
 beforeEach(() => {
   repo = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "upgrade-merges-test-"));
   git("init", "--quiet", "-b", "main");
+  // Keeps the checks off the real list of reviewed drops.
+  env.T3_UPGRADE_DIR = NodePath.join(repo, ".git", "upgrades");
   git("config", "user.name", "t");
   git("config", "user.email", "t@example.com");
   write("code.txt", BASE);
@@ -175,5 +177,40 @@ describe("upgrade-merges", () => {
   it("exits 2 when it cannot run", () => {
     git("branch", "--quiet", "-D", "local");
     expect(verify().code).toBe(2);
+  });
+});
+
+// The warn-only task that `mise run update` and `mise run upgrade` run after rebuild-local.
+describe("warn-merges task", () => {
+  const MISE = NodeFS.readFileSync(NodePath.join(import.meta.dirname, "../.mise.toml"), "utf8");
+  const task = (name) => MISE.slice(MISE.indexOf(`[tasks.${name}]`));
+  const warn = () => {
+    NodeFS.mkdirSync(NodePath.join(repo, "scripts"), { recursive: true });
+    NodeFS.copyFileSync(SCRIPT, NodePath.join(repo, "scripts/upgrade-merges.mjs"));
+    git("update-ref", "refs/remotes/origin/main", "main");
+    const run = task("warn-merges").split("run = '''\n")[1].split("\n'''")[0];
+    const r = NodeChildProcess.spawnSync("sh", ["-c", run], { cwd: repo, encoding: "utf8", env });
+    return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it("says nothing when no side was dropped", () => {
+    overlay("aaa", () => write("code.txt", replace(1, "TWO")));
+    merge("aaa");
+    expect(warn()).toEqual({ code: 0, out: "" });
+  });
+
+  it("prints the report and how to accept it, and still succeeds", () => {
+    conflict(insert(4, "from aaa"), insert(4, "from bbb"), insert(4, "from aaa"));
+    const r = warn();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("1 line(s) dropped from overlay/bbb");
+    expect(r.out).toContain("accept verify-merges --note");
+  });
+
+  it("runs right after rebuild-local in update and upgrade", () => {
+    for (const name of ["update", "upgrade"])
+      expect(task(name).split("\n[tasks.")[0]).toContain(
+        "mise run rebuild-local && mise run warn-merges && ",
+      );
   });
 });
