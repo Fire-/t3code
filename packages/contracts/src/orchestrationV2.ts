@@ -50,6 +50,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
+import { ThreadBackgroundJob } from "./backgroundJobs.ts";
 import { AssetImageDimensions } from "./assets.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
@@ -626,6 +627,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */
   issues: Schema.optional(Schema.Array(ThreadIssueLink)),
+  /** The background jobs still running; `BackgroundJobs` on the server owns them. */
+  backgroundJobs: Schema.optional(Schema.Array(ThreadBackgroundJob)),
   activeProviderThreadId: Schema.NullOr(ProviderThreadId),
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
@@ -1370,6 +1373,8 @@ const PendingBackgroundTaskFields = {
   sourceThreadId: Schema.optional(ThreadId),
   taskId: TrimmedNonEmptyString,
   description: Schema.optional(TrimmedNonEmptyString),
+  /** Set for work that no turn item times. */
+  startedAt: Schema.optional(IsoDateTime),
   /** The subagent task that started this work and waits on it. */
   parentTaskId: Schema.optional(TrimmedNonEmptyString),
   /** Native id of the turn item that started this work, when it is not `taskId`. */
@@ -4281,6 +4286,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     /** A push may change the head. A CI rerun keeps it. */
     afterPush: Schema.optional(Schema.Literal(true)),
+  }),
+  /** Replaces the thread's list of running background jobs. */
+  Schema.Struct({
+    type: Schema.Literal("thread.background-jobs.sync"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    jobs: Schema.Array(ThreadBackgroundJob),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request-watch.sync"),

@@ -1252,6 +1252,75 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "job-start": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Started ${{ count }} background job`,
+                other: part`Started ${{ count }} background jobs`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to start ${{ count }} background job`,
+                other: part`Tried to start ${{ count }} background jobs`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "job-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked background jobs ${{ count }} time`,
+                other: part`Checked background jobs ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check background jobs ${{ count }} time`,
+                other: part`Tried to check background jobs ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "job-stop": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Stopped ${{ count }} background job`,
+                other: part`Stopped ${{ count }} background jobs`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to stop ${{ count }} background job`,
+                other: part`Tried to stop ${{ count }} background jobs`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "background-wait": {
       const count = selected.length;
       label = done

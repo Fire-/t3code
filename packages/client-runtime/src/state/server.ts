@@ -2201,6 +2201,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
     }),
+    stopBackgroundJob: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:background-jobs:stop",
+      tag: WS_METHODS.backgroundJobsStop,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.jobId]),
+      },
+    }),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.
     answerSecretRequest: createEnvironmentRpcCommand(runtime, {

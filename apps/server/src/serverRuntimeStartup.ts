@@ -31,6 +31,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as BackgroundJobs from "./backgroundJobs/BackgroundJobs.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -541,6 +542,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const backgroundJobs = yield* BackgroundJobs.BackgroundJobs;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const devices = yield* DeviceService.DeviceService;
   const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;
@@ -714,6 +716,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       Effect.andThen(autoPullOnFetchInterval),
       forkParked,
     );
+
+    yield* forkParked(backgroundJobs.adopt);
 
     const importPendingTranscripts = legacyV1ThreadImporter.importPendingTranscripts.pipe(
       Effect.tap((summary) =>

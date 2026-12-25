@@ -1,3 +1,4 @@
+import { BackgroundJobId, type ThreadBackgroundJob } from "@t3tools/contracts/backgroundJobs";
 import { type ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
 import {
   type OrchestrationV2PendingBackgroundTask,
@@ -121,6 +122,14 @@ const PULL_REQUEST_WATCH_TASK_ID = "pull-request-watch:";
 
 export const isPullRequestWatchTask = (task: Pick<PendingBackgroundWorkTask, "taskId">) =>
   task.taskId.startsWith(PULL_REQUEST_WATCH_TASK_ID);
+
+const BACKGROUND_JOB_TASK_ID = "background-job:";
+
+/** The job's id when the task is a background job, which has a Stop of its own. */
+export const backgroundJobIdOfTask = (task: Pick<PendingBackgroundWorkTask, "taskId">) =>
+  task.taskId.startsWith(BACKGROUND_JOB_TASK_ID)
+    ? BackgroundJobId.make(task.taskId.slice(BACKGROUND_JOB_TASK_ID.length))
+    : null;
 
 /**
  * A monitor wakes the agent once per line, so a progress wake run's completion waits for the
@@ -277,6 +286,7 @@ export function derivePendingBackgroundWork(input: {
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
   readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
   readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
+  readonly backgroundJobs?: ReadonlyArray<ThreadBackgroundJob> | undefined;
 }): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
@@ -287,9 +297,9 @@ export function derivePendingBackgroundWork(input: {
   if (hasActiveRun) {
     return [];
   }
-  // A rewind leaves the thread's pull request watches in place.
+  // A rewind leaves the thread's pull request watches and background jobs in place.
   if (input.latestRun == null || input.latestRun.status === "rolled_back") {
-    return pullRequestWatchTasks(input.pullRequests);
+    return threadOwnedTasks(input);
   }
   if (!SETTLED_FOR_BACKGROUND_WAIT_RUN_STATUSES.has(input.latestRun.status)) {
     return [];
@@ -361,7 +371,7 @@ export function derivePendingBackgroundWork(input: {
     }
   }
 
-  for (const task of pullRequestWatchTasks(input.pullRequests)) byTaskId.set(task.taskId, task);
+  for (const task of threadOwnedTasks(input)) byTaskId.set(task.taskId, task);
 
   // Follow-up tasks can share a child thread; the pending list counts agents, not messages.
   const childKeys = new Set<string>();
@@ -436,6 +446,22 @@ export function pullRequestWatchTaskId(
   link: Pick<ThreadPullRequestLink, "host" | "repository" | "number">,
 ) {
   return `${PULL_REQUEST_WATCH_TASK_ID}${link.host.toLowerCase()}/${link.repository.toLowerCase()}#${link.number}`;
+}
+
+function threadOwnedTasks(input: {
+  readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
+  readonly backgroundJobs?: ReadonlyArray<ThreadBackgroundJob> | undefined;
+}): Array<PendingBackgroundWorkTask> {
+  return [
+    ...pullRequestWatchTasks(input.pullRequests),
+    ...(input.backgroundJobs ?? []).map((job) => ({
+      taskId: `${BACKGROUND_JOB_TASK_ID}${job.id}`,
+      description: job.title,
+      command: job.command,
+      startedAt: job.startedAt,
+      kind: "command" as const,
+    })),
+  ];
 }
 
 function pullRequestWatchTasks(
