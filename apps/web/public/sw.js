@@ -71,29 +71,60 @@ function openInbox() {
   });
 }
 
-async function saveShare(share) {
+async function withStore(use) {
   const db = await openInbox();
   try {
-    await new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE, "readwrite");
-      const store = transaction.objectStore(STORE);
-      store.put(share);
-      let kept = 0;
-      store.index("createdAt").openCursor(null, "prev").onsuccess = (event) => {
-        const cursor = event.target.result;
-        if (cursor === null) return;
-        kept += 1;
-        if (kept > MAX_SHARES || share.createdAt - cursor.value.createdAt > MAX_AGE_MS) {
-          cursor.delete();
-        }
-        cursor.continue();
-      };
-      transaction.oncomplete = () => resolve();
+      const request = use(transaction.objectStore(STORE));
+      transaction.oncomplete = () => resolve(request?.result);
       transaction.onabort = () => reject(transaction.error);
     });
   } finally {
     db.close();
   }
+}
+
+function saveShare(share) {
+  return withStore((store) => {
+    store.put(share);
+    let kept = 0;
+    store.index("createdAt").openCursor(null, "prev").onsuccess = (event) => {
+      const cursor = event.target.result;
+      if (cursor === null) return;
+      kept += 1;
+      if (kept > MAX_SHARES || share.createdAt - cursor.value.createdAt > MAX_AGE_MS) {
+        cursor.delete();
+      }
+      cursor.continue();
+    };
+  });
+}
+
+// Present once the installed app has opened here. It has no createdAt, so the share index skips it.
+const INSTALLED_APP = "installed-app";
+
+// A Client does not expose its display mode, so each page reports its own.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "t3:app-window") return;
+  event.waitUntil(recordAppWindow(event.source.id, event.data.state));
+});
+
+async function recordAppWindow(windowId, state) {
+  const open = new Set((await appPages()).map((client) => client.id));
+  await withStore((store) => {
+    if (state === "uninstalled") {
+      store.delete(INSTALLED_APP);
+      return;
+    }
+    store.get(INSTALLED_APP).onsuccess = (event) => {
+      const app = event.target.result;
+      if (app === undefined && state !== "app") return;
+      const others = (app?.windowIds ?? []).filter((id) => id !== windowId && open.has(id));
+      const windowIds = state === "app" ? [...others, windowId] : others;
+      store.put({ id: INSTALLED_APP, windowIds });
+    };
+  });
 }
 
 // The server sends only a thread title and its status. The page alerts by itself while it is visible.
@@ -130,10 +161,22 @@ self.addEventListener("notificationclick", (event) => {
 });
 
 async function openPath(url, notificationId) {
-  const pages = await appPages();
-  const open = pages.find((client) => client.focused) ?? pages[0];
+  const [pages, app] = await Promise.all([
+    appPages(),
+    withStore((store) => store.get(INSTALLED_APP)).catch(() => undefined),
+  ]);
+  const appWindows = pages.filter((client) => app?.windowIds.includes(client.id));
+  // Chrome on Android opens this URL in the installed app. Elsewhere it would be one more tab.
+  const canLaunchApp = app !== undefined && /Android.*Chrome\//.test(self.navigator.userAgent);
+  const candidates = appWindows.length > 0 || canLaunchApp ? appWindows : pages;
+  const open = candidates.find((client) => client.focused) ?? candidates[0];
   if (open === undefined) {
-    await self.clients.openWindow(url.href);
+    // Chrome on Android never settles this when it opens the installed app, and an unfinished event
+    // keeps a newer worker from taking over.
+    await Promise.race([
+      self.clients.openWindow(url.href),
+      new Promise((resolve) => setTimeout(resolve, 10_000)),
+    ]);
     return;
   }
   // The page routes itself, so an unsent draft survives.

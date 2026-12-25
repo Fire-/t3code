@@ -5,7 +5,11 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const source = NodeFS.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
+const ANDROID = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 Chrome/159.0.0.0 Mobile";
+const DESKTOP = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/159.0.0.0";
+
 interface FakeClient {
+  readonly id?: string;
   readonly url: string;
   readonly visibilityState: "visible" | "hidden";
   readonly focused?: boolean;
@@ -13,8 +17,37 @@ interface FakeClient {
   readonly focus?: () => Promise<void>;
 }
 
+/** As much of IndexedDB as sw.js uses to remember the installed app. */
+function fakeIndexedDb() {
+  const records = new Map<string, { readonly id: string }>();
+  const later = (run: () => void) => void Promise.resolve().then(run);
+  const store = {
+    get: (id: string) => {
+      const request = { result: records.get(id), onsuccess: (_event: unknown) => {} };
+      later(() => request.onsuccess({ target: request }));
+      return request;
+    },
+    put: (record: { readonly id: string }) => records.set(record.id, record),
+    delete: (id: string) => records.delete(id),
+  };
+  const database = {
+    close: () => {},
+    transaction: () => {
+      const transaction = { objectStore: () => store, oncomplete: () => {} };
+      later(() => later(() => transaction.oncomplete()));
+      return transaction;
+    },
+  };
+  return {
+    open: () => {
+      const request = { result: database, onsuccess: () => {} };
+      later(() => request.onsuccess());
+      return request;
+    },
+  };
+}
 /** Runs sw.js against a fake worker scope, and dispatches the events a browser would. */
-function startWorker(windows: ReadonlyArray<FakeClient>) {
+function startWorker(windows: ReadonlyArray<FakeClient>, userAgent = DESKTOP) {
   const listeners = new Map<string, (event: unknown) => void>();
   const showNotification = vi.fn(async (_title: string, _options: NotificationOptions) => {});
   const openWindow = vi.fn(async (_url: string) => {});
@@ -24,8 +57,9 @@ function startWorker(windows: ReadonlyArray<FakeClient>) {
       listeners.set(type, listener),
     clients: { matchAll: async () => windows, openWindow },
     registration: { showNotification },
+    navigator: { userAgent },
   };
-  new Function("self", source)(scope);
+  new Function("self", "indexedDB", source)(scope, fakeIndexedDb());
   const dispatch = async (type: string, event: object) => {
     let work: Promise<unknown> = Promise.resolve();
     listeners.get(type)!({ ...event, waitUntil: (promise: Promise<unknown>) => (work = promise) });
@@ -79,5 +113,30 @@ describe("sw.js", () => {
     });
     expect(open.focus).toHaveBeenCalled();
     expect(running.openWindow).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { name: "prefers an open app window", device: ANDROID, app: "open", opens: "app" },
+    { name: "launches a closed app on Android", device: ANDROID, app: "closed", opens: "launch" },
+    { name: "keeps to the tab on a computer", device: DESKTOP, app: "closed", opens: "tab" },
+    { name: "keeps to the tab after uninstalling", device: ANDROID, app: "gone", opens: "tab" },
+  ])("with the app installed, a tap $name", async ({ device, app, opens }) => {
+    const tab = { ...page("hidden"), id: "tab", focused: true };
+    const appWindow = { ...page("hidden"), id: "app" };
+    const windows = [tab, appWindow];
+    const worker = startWorker(windows, device);
+    const report = (source: FakeClient, state: string) =>
+      worker.dispatch("message", { source, data: { type: "t3:app-window", state } });
+    await report(appWindow, "app");
+    await report(tab, app === "gone" ? "uninstalled" : "tab");
+    if (app !== "open") windows.pop();
+
+    const notification = { close: vi.fn(), data: { path: payload.path } };
+    await worker.dispatch("notificationclick", { notification });
+    expect({
+      app: appWindow.postMessage.mock.calls.length,
+      tab: tab.postMessage.mock.calls.length,
+      launch: worker.openWindow.mock.calls.length,
+    }).toEqual({ app: 0, tab: 0, launch: 0, [opens]: 1 });
   });
 });

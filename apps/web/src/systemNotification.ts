@@ -4,6 +4,11 @@ export interface SystemNotification {
   readonly close: () => void;
 }
 
+interface TapOptions {
+  /** The page it opens takes the current history entry's place. */
+  readonly replace: boolean;
+}
+
 interface SystemNotificationInput {
   readonly title: string;
   readonly body: string;
@@ -11,14 +16,15 @@ interface SystemNotificationInput {
   /** Where a tap goes when the page that showed the notification is gone. */
   readonly path: () => string;
   readonly requireInteraction?: boolean;
-  readonly onClick: () => void;
+  /** A tap on a worker notification says how to navigate. */
+  readonly onClick: (options?: TapOptions) => void;
   /** Only the page's own notifications report this; a service worker's do not. */
   readonly onClose?: () => void;
 }
 
 let workerRegistration: ServiceWorkerRegistration | null = null;
 // Taps on worker notifications arrive as messages, so the page keeps what each one opens.
-const tapHandlers = new Map<string, () => void>();
+const tapHandlers = new Map<string, SystemNotificationInput["onClick"]>();
 
 export function setNotificationWorker(registration: ServiceWorkerRegistration | null): void {
   workerRegistration = registration;
@@ -34,7 +40,7 @@ export function showSystemNotification(input: SystemNotificationInput): SystemNo
   if (workerRegistration?.active) return showWithWorker(workerRegistration, input, options);
   try {
     const notification = new Notification(title, options);
-    notification.addEventListener("click", input.onClick);
+    notification.addEventListener("click", () => input.onClick());
     if (input.onClose) notification.addEventListener("close", input.onClose);
     return { close: () => notification.close() };
   } catch {
@@ -71,12 +77,15 @@ function showWithWorker(
 }
 
 /** Handles the worker's message for a tapped notification. */
-export function handleNotificationTap(message: unknown, navigate: (path: string) => void): void {
+export function handleNotificationTap(
+  message: unknown,
+  tap: TapOptions & { readonly navigate: (path: string, options: TapOptions) => void },
+): void {
   if (typeof message !== "object" || message === null) return;
   const { type, path, notificationId } = message as Record<string, unknown>;
   if (type !== "t3:navigate" || typeof path !== "string") return;
   const onClick = typeof notificationId === "string" ? tapHandlers.get(notificationId) : undefined;
-  if (onClick) onClick();
+  if (onClick) onClick({ replace: tap.replace });
   // Another window showed it, or this page was reloaded since.
-  else if (path.startsWith("/") && !path.startsWith("//")) navigate(path);
+  else if (path.startsWith("/") && !path.startsWith("//")) tap.navigate(path, tap);
 }

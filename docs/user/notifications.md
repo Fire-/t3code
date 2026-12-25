@@ -19,6 +19,7 @@ Turn on **Push notifications on this device** in **Settings → General → Noti
 - The computer that runs your threads must be on and online. It sends the alert through your browser maker's push service, encrypted, with only the thread title and its status.
 - While a T3 Code window is visible, that window alerts you instead of push.
 - Push ignores the sidebar's project filter and hidden tags.
+- On Android, tapping an alert opens the installed web app instead of a browser tab, once you have opened that app at least once.
 
 Signing a device out also stops its push notifications.
 

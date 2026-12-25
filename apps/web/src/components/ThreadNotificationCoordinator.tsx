@@ -301,7 +301,8 @@ export function startThreadNotifications(
       to: "/$environmentId/$threadId",
       params: resolveThreadOpenRoute(threadRef, thread, false),
     });
-    const openThread = () => void router.navigate(threadLocation());
+    const openThread = (options?: { readonly replace: boolean }) =>
+      void router.navigate({ ...threadLocation(), ...options });
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
@@ -364,7 +365,7 @@ export function startThreadNotifications(
       path: () => router.buildLocation(threadLocation()).href,
       // Windows drops clicks after a toast moves into Notification Center.
       requireInteraction: kind === "completion" && windows,
-      onClick: () => {
+      onClick: (options) => {
         if (notification) {
           notification.close();
           forgetNotification(tag, notification);
@@ -372,7 +373,7 @@ export function startThreadNotifications(
         if (revealThreadPopout(threadRef)) return;
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        openThread();
+        openThread(options);
       },
       onClose: () => {
         if (macDesktop && notification) forgetNotification(tag, notification);

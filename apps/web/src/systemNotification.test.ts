@@ -32,7 +32,7 @@ function fakeWorker() {
   return () => shown;
 }
 
-const show = (onClick: () => void) =>
+const show = (onClick: Parameters<typeof showSystemNotification>[0]["onClick"]) =>
   showSystemNotification({
     title: "Thread completed",
     body: "Fix the build",
@@ -59,15 +59,15 @@ it("closing a replaced worker notification leaves its replacement on screen", as
 it("a tap runs the page's own action, or opens the path when the page no longer has it", async () => {
   const shown = fakeWorker();
   const onClick = vi.fn();
-  const navigate = vi.fn();
+  const tap = { replace: true, navigate: vi.fn() };
   show(onClick);
   await vi.waitFor(() => expect(shown()).toHaveLength(1));
   const { id, path } = shown()[0]!.data;
 
-  handleNotificationTap({ type: "t3:navigate", path, notificationId: id }, navigate);
-  expect(onClick).toHaveBeenCalledOnce();
-  expect(navigate).not.toHaveBeenCalled();
+  handleNotificationTap({ type: "t3:navigate", path, notificationId: id }, tap);
+  expect(onClick).toHaveBeenCalledExactlyOnceWith({ replace: true });
+  expect(tap.navigate).not.toHaveBeenCalled();
 
-  handleNotificationTap({ type: "t3:navigate", path, notificationId: "reloaded" }, navigate);
-  expect(navigate).toHaveBeenCalledExactlyOnceWith("/env/thread-1");
+  handleNotificationTap({ type: "t3:navigate", path, notificationId: "reloaded" }, tap);
+  expect(tap.navigate).toHaveBeenCalledExactlyOnceWith("/env/thread-1", tap);
 });
