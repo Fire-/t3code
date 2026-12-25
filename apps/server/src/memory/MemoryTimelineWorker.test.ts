@@ -470,6 +470,32 @@ describe("MemoryTimelineWorker", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("writes with the memory model when one is picked, and retries on that one", () =>
+    Effect.gen(function* () {
+      const { runs, leaves, calls, model } = yield* setup();
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const works = model.reply;
+      const { textGenerationModelSelection } = yield* settings.getSettings;
+      yield* runs(1);
+      yield* TestClock.adjust("10 minutes");
+      yield* leaves;
+      const memoryModel = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "picked" };
+      yield* settings.updateSettings({
+        projectSettingsOverrides: { [project]: { agentMemoryModelSelection: memoryModel } },
+      });
+      model.reply = () => Effect.fail(failure);
+      yield* runs(2, 6);
+      yield* TestClock.adjust("10 minutes");
+      yield* leaves;
+      model.reply = works;
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual((yield* leaves).length, 2);
+      assert.deepStrictEqual(
+        calls.filter(({ kind }) => kind === "thread").map(({ modelSelection }) => modelSelection),
+        [textGenerationModelSelection, memoryModel, memoryModel],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
   it.effect("keeps retrying a merge daily, and new notes use its two halves meanwhile", () =>
     Effect.gen(function* () {
       const { runs, thread, leaves, calls, model } = yield* setup();

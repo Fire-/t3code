@@ -37,7 +37,7 @@ Changing the setting deletes nothing, and open threads keep the note they starte
 ## Privacy
 
 - Facts and the timeline are stored in T3 Code's database on the environment that runs your threads. Memory does not sync between environments.
-- To write the timeline, T3 Code sends parts of your chats to the model that writes thread titles, set in **Settings → Threads → [Text generation model](./text-generation.md)**. If that model fails, T3 Code tries it again later instead of sending the chat to another one. If you turn that model off, the timeline moves to the new text generation model like every other text task. Choose **Facts** for projects where that is not acceptable.
+- To write the timeline, T3 Code sends parts of your chats to the **Memory model**. By default that is the model that writes thread titles, set in **Settings → Threads → [Text generation model](./text-generation.md)**, and it follows that setting when it changes. To keep summaries on one model, such as a local one, pick it in **Settings → Memory → Memory model**. If the model fails, T3 Code tries it again later instead of sending the chat to another one. Choose **Facts** for projects where that is not acceptable.
 - The note goes to whichever provider runs the thread. **What a Claude thread learned can be sent to OpenAI or any other provider you use.** Turn memory off for projects where that is not acceptable.
 - Threads shared with a [guest link](./guest-links.md), threads started by a linked environment, and outside MCP clients get no note and no memory tools. Memory results already shown in a thread are visible to guests, like any other tool result.
 - Threads shared with a guest link or started by a linked environment are not summarized either.

@@ -428,6 +428,9 @@ export function makeManagedProviders(
       )
         ? settings.speechPostProcessingModelSelection
         : null,
+      agentMemoryModelSelection: allowedSelection(settings, settings.agentMemoryModelSelection)
+        ? settings.agentMemoryModelSelection
+        : null,
     };
     cache.set(settings, result);
     return result;

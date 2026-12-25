@@ -202,6 +202,8 @@ export const make = Effect.gen(function* () {
   }) {
     const project = yield* projects.get(input.projectId);
     const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, input.projectId);
+    const modelSelection =
+      settings.agentMemoryModelSelection ?? settings.textGenerationModelSelection;
     // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
     const worktree =
       input.worktreePath !== null &&
@@ -215,7 +217,7 @@ export const make = Effect.gen(function* () {
           kind: input.kind,
           content: input.content,
           rejectedBytes,
-          modelSelection: settings.textGenerationModelSelection,
+          modelSelection,
           projectId: input.projectId,
         })
         .pipe(
@@ -232,7 +234,7 @@ export const make = Effect.gen(function* () {
     if (text === "") return yield* new EmptySummaryError();
     return {
       text: clipBytes(text, SUMMARY_MAX_BYTES),
-      writtenBy: settings.textGenerationModelSelection.model,
+      writtenBy: modelSelection.model,
     };
   });
 

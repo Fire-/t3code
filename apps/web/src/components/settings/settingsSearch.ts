@@ -1350,6 +1350,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("remember forget facts notes past threads privacy turn off project")],
   },
   {
+    id: "memory-model",
+    title: msg("Memory model"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("memory summaries timeline text generation provider local privacy")],
+  },
+  {
     id: "memory-facts",
     title: msg("Saved facts"),
     to: "/settings/memory",

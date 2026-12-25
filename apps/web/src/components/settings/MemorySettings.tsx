@@ -65,6 +65,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { MemoryModelRow } from "./MemoryModelRow";
 import { MemoryTimelineSection } from "./MemoryTimelineSection";
 import {
   SettingResetButton,
@@ -147,7 +148,7 @@ const MODE_DESCRIPTIONS: Record<AgentMemoryMode, string> = {
     "Agents save short facts, and each new thread starts with a note of them. A fact learned with one provider can be sent to any other provider you use.",
   ),
   full: msg(
-    "Agents save short facts, and T3 Code sums up finished work in a timeline. Each new thread starts with a note of both. The text generation provider receives parts of your chats to write the summaries, and any provider you use can receive the note.",
+    "Agents save short facts, and T3 Code sums up finished work in a timeline. Each new thread starts with a note of both. The memory model receives parts of your chats to write the summaries, and any provider you use can receive the note.",
   ),
 };
 
@@ -203,6 +204,7 @@ function MemoryModeSection() {
           </Select>
         }
       />
+      <MemoryModelRow />
     </SettingsSection>
   );
 }

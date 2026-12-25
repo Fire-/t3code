@@ -1344,6 +1344,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "mcpServers",
   "disabledSkills",
   "agentMemory",
+  "agentMemoryModelSelection",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1389,6 +1390,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   agentMemory: ForwardCompatibleOptional(AgentMemoryMode),
+  agentMemoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1416,6 +1418,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
   "reviewGuideModelSelection",
   "pullRequestMergeMethod",
   "sidebarAutoSettleAfterDays",
+  "agentMemoryModelSelection",
 ]);
 
 /** Free bytes from which a database is worth reclaiming, offline or by faster automatic shrinking. */
@@ -1562,6 +1565,10 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),
   agentMemory: AgentMemoryMode.pipe(Schema.withDecodingDefault(Effect.succeed("full" as const))),
+  // Null follows textGenerationModelSelection. A picked model is never swapped for another one.
+  agentMemoryModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(
       Schema.withDecodingDefaultKey(Effect.succeed("on-request" as const)),
@@ -2388,6 +2395,7 @@ export const ServerSettingsPatch = Schema.Struct({
   deleteOldToolCalls: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
   agentMemory: Schema.optionalKey(AgentMemoryMode),
+  agentMemoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   telemetryTier: Schema.optionalKey(TelemetryTier),
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),
