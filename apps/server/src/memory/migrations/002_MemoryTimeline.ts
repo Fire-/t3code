@@ -46,9 +46,11 @@ export default Effect.gen(function* () {
       UNIQUE (project_no, span, start_leaf)
     )
   `;
+  // Deleted leaves stay as markers. A thread imported again after its deletion has the same id and
+  // counts its runs from 1 again, so a marker must not claim them.
   yield* sql`
     CREATE UNIQUE INDEX memory_node_thread_range_idx
-    ON memory_node (thread_id, last_run) WHERE span = 1
+    ON memory_node (thread_id, last_run) WHERE span = 1 AND state = 'ready'
   `;
   yield* sql`
     CREATE INDEX memory_node_pending_idx

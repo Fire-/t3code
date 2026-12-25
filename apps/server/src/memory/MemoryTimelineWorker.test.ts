@@ -12,12 +12,15 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type AgentMemoryMode } from "@t3tools/contracts/settings";
 import type { MemorySummaryGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -496,6 +499,170 @@ describe("MemoryTimelineWorker", () => {
       );
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("waits while the local model is off or gone, and asks no other one", () =>
+    Effect.gen(function* () {
+      const { runs, leaves, calls, worker } = yield* setup();
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const local = { instanceId: ProviderInstanceId.make("local-model"), model: "qwen" };
+      const generator = {
+        kind: "openaiCompatible",
+        baseUrl: "http://127.0.0.1:8080/v1",
+        apiKey: "",
+        enabled: true,
+      } as const;
+      const setGenerator = (value: Partial<typeof generator> | null) =>
+        settings.updateSettings({ textGenerators: { [local.instanceId]: value } } as never);
+      yield* setGenerator(generator);
+      yield* settings.updateSettings({ textGenerationModelSelection: local });
+      yield* setGenerator({ ...generator, enabled: false } as never);
+      yield* runs(1);
+      yield* TestClock.adjust("2 days");
+      assert.deepStrictEqual(yield* leaves, []);
+      yield* setGenerator(null);
+      yield* TestClock.adjust("2 days");
+      assert.deepStrictEqual(yield* leaves, []);
+      assert.deepStrictEqual(calls, []);
+
+      // Nothing was given up meanwhile, and the settings change alone starts the work.
+      yield* worker.start(Stream.never);
+      yield* TestClock.adjust("1 second");
+      yield* setGenerator(generator);
+      yield* TestClock.adjust("1 second");
+      assert.deepStrictEqual(
+        calls.map(({ modelSelection }) => modelSelection),
+        [local],
+      );
+      assert.deepStrictEqual(yield* leaves, ["Task 1"]);
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("writes an entry for a thread that was deleted and imported again", () =>
+    Effect.gen(function* () {
+      const { runs, thread, leaves, calls } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const timeline = yield* MemoryTimeline.MemoryTimeline;
+      yield* runs(1);
+      yield* TestClock.adjust("10 minutes");
+      yield* leaves;
+      yield* thread(main, { deletedAt: yield* DateTime.now }, "thread.deleted");
+      yield* timeline.forgetDeletedThreads();
+      // The purge that follows a deletion.
+      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE thread_id = ${main}`;
+      yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE thread_id = ${main}`;
+      yield* thread(main, { deletedAt: null, historyOrigin: "v1_import" });
+      yield* runs(1);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* leaves, ["deleted", "Task 1"]);
+      assert.strictEqual(calls.length, 2);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("gives up on an entry it cannot save, and gets on with the rest meanwhile", () =>
+    Effect.gen(function* () {
+      const { runs, thread, leaves, calls, worker } = yield* setup();
+      const sql = yield* SqlClient.SqlClient;
+      const timeline = yield* MemoryTimeline.MemoryTimeline;
+      const [second, third] = [ThreadId.make("second"), ThreadId.make("third")];
+      yield* thread(second);
+      yield* thread(third);
+      yield* sql`
+        CREATE TRIGGER broken_leaf BEFORE INSERT ON memory_node WHEN NEW.thread_id = 'main'
+        BEGIN SELECT RAISE(ABORT, 'broken'); END
+      `;
+      yield* sql`
+        CREATE TRIGGER broken_merge BEFORE UPDATE OF text ON memory_node WHEN NEW.span = 2
+        BEGIN SELECT RAISE(ABORT, 'broken'); END
+      `;
+      yield* runs(1);
+      yield* runs(2, 2, second);
+      yield* runs(3, 3, third);
+      yield* worker.start(Stream.never);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* leaves, ["Task 2", "Task 3"]);
+      for (let minute = 0; minute < 24 * 60; minute += 10) yield* TestClock.adjust("10 minutes");
+      const asked = (kind: string, text: string) =>
+        calls.filter((call) => call.kind === kind && call.content.includes(text)).length;
+      assert.strictEqual(asked("thread", "Task 1"), 4);
+      assert.strictEqual(asked("merge", "Task 2"), 4);
+      const { dueAt, coveredThrough } = (yield* timeline.thread(main))!;
+      assert.deepStrictEqual({ dueAt, coveredThrough }, { dueAt: null, coveredThrough: 1 });
+
+      yield* sql`DROP TRIGGER broken_leaf`;
+      yield* runs(2);
+      yield* TestClock.adjust("10 minutes");
+      assert.strictEqual((yield* leaves).at(-1), "Task 2");
+    }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect("keeps the running turn when a message queued behind it is cancelled", () =>
+    Effect.gen(function* () {
+      const { startRun, setRun, leaves } = yield* setup();
+      yield* startRun(1);
+      yield* setRun(2, "queued", main, "run.created");
+      yield* setRun(2, "cancelled");
+      yield* setRun(1, "completed");
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* leaves, ["Task 1"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("finds a secret that the length limit would cut", () =>
+    Effect.gen(function* () {
+      const long = `${"x".repeat(176)} key ghp_${"A1b2C3d4E5f6".repeat(3)}`;
+      const { runs, thread, leaves } = yield* setup(() => Effect.succeed({ summary: long }));
+      const second = ThreadId.make("second");
+      yield* thread(second, { title: long });
+      yield* runs(1);
+      yield* TestClock.adjust("1 minute");
+      yield* runs(1, 1, second);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* leaves, ["Title of main", "Summary withheld"]);
+    }).pipe(Effect.provide(layer)),
+  );
+
+  it.effect("keeps a model's malformed answer out of the traces", () =>
+    Effect.gen(function* () {
+      const answer = "Moved the billing job";
+      const { runs, thread, leaves, model } = yield* setup();
+      const second = ThreadId.make("second");
+      yield* thread(second);
+      yield* runs(1);
+      yield* runs(2, 2, second);
+      yield* TestClock.adjust("10 minutes");
+      const works = model.reply;
+      const broken: Reply = () =>
+        Effect.fail(
+          new TextGenerationError({
+            operation: "generateMemorySummary",
+            detail: `Droid CLI returned invalid structured output: ${answer}`,
+          }),
+        );
+      const spans: Array<string> = [];
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (time, exit) => {
+            spans.push(`${span.name} ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "ok"}`);
+            end(time, exit);
+          };
+          return span;
+        },
+      });
+      model.reply = broken;
+      yield* leaves.pipe(Effect.withTracer(tracer));
+      model.reply = (input) => (input.kind === "merge" ? broken(input) : works(input));
+      yield* TestClock.adjust("1 minute");
+      yield* leaves.pipe(Effect.withTracer(tracer));
+      assert.isTrue(spans.some((span) => span.includes("writeMerge")));
+      assert.deepStrictEqual(
+        spans.filter((span) => span.includes(answer)),
+        [],
+      );
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("keeps retrying a merge daily, and new notes use its two halves meanwhile", () =>
     Effect.gen(function* () {
       const { runs, thread, leaves, calls, model } = yield* setup();

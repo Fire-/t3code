@@ -41,6 +41,8 @@ const IDLE = Duration.minutes(10);
 const IDLE_FEW_RUNS = Duration.hours(24);
 const RETRY_AFTER = [Duration.minutes(1), Duration.minutes(10), Duration.hours(1)];
 const RETRY_MERGE_DAILY = Duration.hours(24);
+/** For an entry that cannot be saved, or a thread that cannot be read. */
+const RETRY_SAVE_AFTER = Duration.hours(1);
 /** Runners set their own limits; this one keeps a stuck call from ending the timeline for good. */
 const SUMMARY_TIMEOUT = "5 minutes";
 
@@ -59,6 +61,10 @@ const ENDED: ReadonlySet<OrchestrationV2RunStatus> = new Set([
 
 // Causes and details can quote a conversation or a summary, so only an error's kind is logged.
 class EmptySummaryError extends Schema.TaggedError<EmptySummaryError>()("EmptySummaryError", {}) {}
+class MemoryModelOffError extends Schema.TaggedError<MemoryModelOffError>()(
+  "MemoryModelOffError",
+  {},
+) {}
 
 type ThreadEvent = Pick<OrchestrationV2DomainEvent, "type" | "threadId" | "payload">;
 
@@ -71,6 +77,21 @@ interface RunRow {
 }
 
 const later = (left: string, right: string) => (left > right ? left : right);
+
+const fromNow = (wait: Duration.Duration) =>
+  DateTime.now.pipe(Effect.map((now) => DateTime.formatIso(DateTime.addDuration(now, wait))));
+
+const survives = <A, E, R>(what: string, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.asVoid,
+    Effect.catchCause((cause) =>
+      Cause.hasInterruptsOnly(cause)
+        ? Effect.interrupt
+        : Effect.logWarning(`The memory timeline could not ${what}.`).pipe(
+            Effect.annotateLogs({ error: errorTag(cause) }),
+          ),
+    ),
+  );
 
 /**
  * Turns finished work into timeline entries once a thread has been quiet for a while, one model
@@ -128,8 +149,10 @@ export const make = Effect.gen(function* () {
     }
     const ended = runs.filter(({ status }) => ENDED.has(status));
     if (ended.length === 0) {
-      // Only cancelled and rolled back runs, which leave nothing to say. A held prompt stays.
-      const last = runs.findLast(({ status }) => !LIVE.has(status));
+      // Only cancelled and rolled back runs, which leave nothing to say. A live run still owes its
+      // entry, also when a message queued behind it was cancelled.
+      const live = runs.findIndex(({ status }) => LIVE.has(status));
+      const last = (live === -1 ? runs : runs.slice(0, live)).at(-1);
       yield* timeline.skipThrough(threadId, last?.ordinal ?? 0);
       return undefined;
     }
@@ -194,16 +217,16 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const summarize = Effect.fn("MemoryTimelineWorker.summarize")(function* (input: {
+  /** Untraced, like its callers' own steps: an error here can quote the chat or the summary. */
+  const summarize = Effect.fnUntraced(function* (input: {
     readonly projectId: ProjectId;
     readonly worktreePath: string | null;
     readonly kind: "thread" | "merge";
     readonly content: string;
   }) {
     const project = yield* projects.get(input.projectId);
-    const { settings } = resolveProjectSettings(yield* serverSettings.getSettings, input.projectId);
-    const modelSelection =
-      settings.agentMemoryModelSelection ?? settings.textGenerationModelSelection;
+    const modelSelection = yield* serverSettings.getMemoryModel(input.projectId);
+    if (modelSelection === undefined) return yield* new MemoryModelOffError();
     // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
     const worktree =
       input.worktreePath !== null &&
@@ -223,7 +246,6 @@ export const make = Effect.gen(function* () {
         .pipe(
           timeoutResponse({ operation: "generateMemorySummary", responseTimeout: SUMMARY_TIMEOUT }),
           Effect.map(({ summary }) => singleLine(summary)),
-          // A provider error can quote the model's answer, and a span would keep it in the traces.
           Effect.withTracerEnabled(false),
         );
     let text = yield* ask();
@@ -232,22 +254,20 @@ export const make = Effect.gen(function* () {
       text = yield* ask(byteLength(long)).pipe(Effect.orElseSucceed(() => long));
     }
     if (text === "") return yield* new EmptySummaryError();
-    return {
-      text: clipBytes(text, SUMMARY_MAX_BYTES),
-      writtenBy: modelSelection.model,
-    };
+    return { text: clipUnlessSecret(text), writtenBy: modelSelection.model };
   });
 
-  const titleOf = (thread: OrchestrationV2AppThread) => {
-    const title = clipBytes(singleLine(thread.title), SUMMARY_MAX_BYTES);
-    return { text: looksSecret(title) ? "Summary withheld" : title, writtenBy: "title" };
-  };
+  const titleOf = (thread: OrchestrationV2AppThread) => ({
+    text: clipUnlessSecret(singleLine(thread.title)) ?? "Summary withheld",
+    writtenBy: "title",
+  });
 
-  const writeLeaf = Effect.fn("MemoryTimelineWorker.writeLeaf")(function* (threadId: ThreadId) {
-    // Looks again first: the thread may have become busy since this was scheduled.
-    const work = yield* look(threadId);
-    if (work === undefined) return;
-    const { thread, followed, runs } = work;
+  const saveLeaf = Effect.fnUntraced(function* ({
+    thread,
+    followed,
+    runs,
+  }: NonNullable<Effect.Success<ReturnType<typeof look>>>) {
+    const threadId = thread.id;
     const first = runs[0]!;
     const last = runs.at(-1)!;
     const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
@@ -262,26 +282,24 @@ export const make = Effect.gen(function* () {
       yield* look(threadId);
       return;
     }
-    const written = yield* summarize({
-      projectId: thread.projectId,
-      worktreePath: thread.worktreePath,
-      kind: "thread",
-      content,
-    }).pipe(
-      Effect.map((summary) => (looksSecret(summary.text) ? titleOf(thread) : summary)),
-      Effect.catchCause((cause) =>
-        Effect.gen(function* () {
-          if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
-          yield* logFailure("thread", followed.attempts, cause);
-          const wait = RETRY_AFTER[followed.attempts];
-          if (wait === undefined) return titleOf(thread);
-          const dueAt = DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, wait));
-          yield* timeline.schedule({ threadId, dueAt, attempts: followed.attempts + 1 });
-          return undefined;
-        }),
-      ),
-    );
-    if (written === undefined) return;
+    const written =
+      followed.attempts > RETRY_AFTER.length
+        ? titleOf(thread)
+        : yield* summarize({
+            projectId: thread.projectId,
+            worktreePath: thread.worktreePath,
+            kind: "thread",
+            content,
+          }).pipe(
+            Effect.map(({ text, writtenBy }) =>
+              text === null ? titleOf(thread) : { text, writtenBy },
+            ),
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause) && followed.attempts >= RETRY_AFTER.length,
+              (cause) =>
+                logFailure("thread", followed.attempts, cause).pipe(Effect.as(titleOf(thread))),
+            ),
+          );
     const zone = DateTime.zoneMakeLocal();
     const localDate = (iso: string) =>
       DateTime.formatIsoDate(DateTime.setZone(DateTime.makeUnsafe(iso), zone));
@@ -308,33 +326,75 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const writeLeaf = Effect.fn("MemoryTimelineWorker.writeLeaf")(function* ({
+    threadId,
+    attempts,
+  }: MemoryTimeline.TimelineThread) {
+    const retry = (wait: Duration.Duration, tried: number) =>
+      fromNow(wait).pipe(
+        Effect.flatMap((dueAt) => timeline.schedule({ threadId, dueAt, attempts: tried })),
+      );
+    // Looks again first: the thread may have become busy since this was scheduled.
+    const work = yield* look(threadId).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : logFailure("thread", attempts, cause).pipe(
+              Effect.andThen(retry(RETRY_SAVE_AFTER, attempts)),
+              Effect.as(undefined),
+            ),
+      ),
+    );
+    if (work === undefined) return;
+    const tried = work.followed.attempts;
+    // Neither a summary nor the title could be saved, so these runs stay out of the timeline.
+    if (tried > RETRY_AFTER.length + 1) {
+      yield* timeline.skipThrough(threadId, work.runs.at(-1)!.ordinal);
+      yield* look(threadId);
+      return;
+    }
+    const wait = RETRY_AFTER[tried] ?? RETRY_SAVE_AFTER;
+    // Counted before the model is asked: were nothing saved after a failure either, the same call
+    // would be made again and again.
+    yield* retry(wait, tried + 1);
+    yield* saveLeaf(work).pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : logFailure("thread", tried, cause).pipe(Effect.andThen(retry(wait, tried + 1))),
+      ),
+    );
+  });
+
   const writeMerge = Effect.fn("MemoryTimelineWorker.writeMerge")(function* (
     merge: MemoryTimeline.PendingMerge,
   ) {
     const [older, newer] = merge.halves;
-    if (older === null || newer === null) {
-      yield* timeline.finishMerge(merge, { text: older ?? newer, writtenBy: "copy" });
-      return;
-    }
-    yield* summarize({
-      projectId: merge.projectId,
-      worktreePath: null,
-      kind: "merge",
-      content: `${older}\n${newer}`,
-    }).pipe(
-      Effect.filterOrFail(
-        ({ text }) => !looksSecret(text),
-        () => new EmptySummaryError(),
-      ),
+    // Counted before the model is asked, as for a leaf.
+    yield* timeline.retryMerge(
+      merge.nodeId,
+      yield* fromNow(RETRY_AFTER[merge.attempts] ?? RETRY_MERGE_DAILY),
+    );
+    const written =
+      older === null || newer === null
+        ? Effect.succeed({ text: older ?? newer, writtenBy: "copy" })
+        : summarize({
+            projectId: merge.projectId,
+            worktreePath: null,
+            kind: "merge",
+            content: `${older}\n${newer}`,
+          }).pipe(
+            Effect.filterOrFail(
+              ({ text }) => text !== null,
+              () => new EmptySummaryError(),
+            ),
+          );
+    yield* written.pipe(
       Effect.flatMap((summary) => timeline.finishMerge(merge, summary)),
       Effect.catchCause((cause) =>
-        Effect.gen(function* () {
-          if (Cause.hasInterruptsOnly(cause)) return yield* Effect.interrupt;
-          yield* logFailure("merge", merge.attempts, cause);
-          const wait = RETRY_AFTER[merge.attempts] ?? RETRY_MERGE_DAILY;
-          const retryAt = DateTime.formatIso(DateTime.addDuration(yield* DateTime.now, wait));
-          yield* timeline.retryMerge(merge.nodeId, retryAt);
-        }),
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.interrupt
+          : logFailure("merge", merge.attempts, cause),
       ),
     );
   });
@@ -342,11 +402,16 @@ export const make = Effect.gen(function* () {
   /** Does everything due now, one job at a time. Returns when the next one is due. */
   const work = Effect.fnUntraced(function* () {
     while (true) {
-      const projectIds = (yield* store.timelineProjects()).map(({ projectId }) => projectId);
+      // What a project owes waits while its model is off. A settings change looks again.
+      const projectIds = yield* Effect.filter(
+        (yield* store.timelineProjects()).map(({ projectId }) => projectId),
+        (projectId) =>
+          serverSettings.getMemoryModel(projectId).pipe(Effect.map((model) => model !== undefined)),
+      );
       const now = DateTime.formatIso(yield* DateTime.now);
       const thread = yield* timeline.nextThread(projectIds);
       if (thread?.dueAt != null && thread.dueAt <= now) {
-        yield* writeLeaf(thread.threadId);
+        yield* writeLeaf(thread);
         continue;
       }
       const merge = yield* timeline.nextMerge(projectIds);
@@ -370,29 +435,22 @@ export const make = Effect.gen(function* () {
       .map(({ projectId }) => projectId)
       .filter((projectId) => full(before, projectId) !== full(after, projectId));
     yield* looking.withPermits(1)(Effect.forEach(changed, timeline.skipProject, { discard: true }));
-    if (changed.length > 0) yield* Queue.offer(wake, undefined);
+    yield* Queue.offer(wake, undefined);
   });
 
   /** Looks at every followed thread: an event may have been missed while the server was down. */
   const recover = Effect.fn("MemoryTimelineWorker.recover")(function* () {
-    yield* Effect.forEach(yield* timeline.followedThreads(), look, { discard: true });
+    yield* Effect.forEach(
+      yield* timeline.followedThreads(),
+      (threadId) => survives("read a thread", look(threadId)),
+      { discard: true },
+    );
   });
 
   const start = Effect.fn("MemoryTimelineWorker.start")(function* <E>(
     events: Stream.Stream<ThreadEvent, E>,
   ) {
     if (!store.available) return;
-    const survives = <A, E, R>(what: string, effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.asVoid,
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.interrupt
-            : Effect.logWarning(`The memory timeline could not ${what}.`).pipe(
-                Effect.annotateLogs({ error: errorTag(cause) }),
-              ),
-        ),
-      );
     yield* ServerActivation.forkParked(
       survives(
         "follow threads any longer",
@@ -441,6 +499,10 @@ export const make = Effect.gen(function* () {
 
   return { start, observe, recover, work, applySettings };
 });
+
+/** Null for text that looks secret, judged whole: a cut could leave part of a key unrecognized. */
+const clipUnlessSecret = (text: string) =>
+  looksSecret(text) ? null : clipBytes(text, SUMMARY_MAX_BYTES);
 
 const errorTag = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);

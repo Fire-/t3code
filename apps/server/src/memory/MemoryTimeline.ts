@@ -37,7 +37,7 @@ export interface TimelineThread {
   /** Runs up to this ordinal are summarized, or were left out on purpose. */
   readonly coveredThrough: number;
   readonly dueAt: string | null;
-  /** Failed tries at the next leaf. */
+  /** Tries at the next leaf that saved nothing. */
   readonly attempts: number;
   readonly hasLeaf: boolean;
 }
@@ -177,8 +177,10 @@ const make = Effect.gen(function* () {
     n.first_run AS "firstRun", n.last_run AS "lastRun"`;
   const threadColumns = sql`t.thread_id AS "threadId", p.project_id AS "projectId",
     t.covered_through AS "coveredThrough", t.due_at AS "dueAt", t.attempts,
-    EXISTS (SELECT 1 FROM memory_node AS n WHERE n.span = 1 AND n.thread_id = t.thread_id)
-      AS "hasLeaf"`;
+    EXISTS (
+      SELECT 1 FROM memory_node AS n
+      WHERE n.span = 1 AND n.state = 'ready' AND n.thread_id = t.thread_id
+    ) AS "hasLeaf"`;
   const threads = sql`memory_thread AS t JOIN memory_project AS p ON p.project_no = t.project_no`;
 
   type ThreadRow = Omit<TimelineThread, "hasLeaf"> & { readonly hasLeaf: number };
