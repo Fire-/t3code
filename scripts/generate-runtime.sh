@@ -117,7 +117,9 @@ If a build breaks and the server won't start:
 
 \`\`\`bash
 # Option 1: rollback to previous build (refuses a pre-v2 build once
-# statev2.sqlite exists; see ~/vendor/t3code/VENDOR.md "Orchestration v2 cutover")
+# statev2.sqlite exists; see ~/vendor/t3code/VENDOR.md "Orchestration v2 cutover").
+# If the newer build migrated the database, the previous one refuses it; see
+# ~/vendor/t3code/UPGRADING.md "Going back after a migration"
 cd ~/vendor/t3code && mise run swap-back
 
 # Option 2: promote the pinned known-good tier

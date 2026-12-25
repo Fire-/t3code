@@ -1807,6 +1807,7 @@ async function verifyDeploy() {
   const fellBack = log.find((l) =>
     /fallback|failed health check|giving up|Running on stable/i.test(l),
   );
+  const noBackup = log.findLast((l) => l.includes("Database backup failed"));
   // The path dist/current is reused by every deploy, so only a server started after the swap runs it.
   const pid = exec("lsof", [`-tiTCP:${LIVE_PORT}`, "-sTCP:LISTEN"]).out.split("\n")[0];
   const argv = pid ? exec("ps", ["-o", "command=", "-p", pid]).out : "";
@@ -1830,7 +1831,9 @@ async function verifyDeploy() {
       ? "T3 is not listening"
       : restarted
         ? "T3 not answering on its port"
-        : "the daemon has not restarted T3 onto it; T3 has not been idle long enough";
+        : noBackup
+          ? `the daemon does not restart T3 without a database backup: ${noBackup}`
+          : "the daemon has not restarted T3 onto it; T3 has not been idle long enough";
     if (pid && !restarted) busy = busyThreads();
   }
   state.verify = { result, at: now(), detail, busy };

@@ -7,6 +7,8 @@
 #     change bin.mjs mtime) and restarts onto it, but ONLY when no thread
 #     session is running
 #     (idle gate: 3 consecutive idle checks)
+#   - copies statev2.sqlite before it first starts a new build, and does not
+#     start that build without the copy (scripts/t3-db-backup.sh)
 #   - falls back current -> bak -> stable if a build won't boot, skipping
 #     pre-v2 builds once the data has moved to statev2.sqlite
 #   - re-execs itself when this script changes (adopting the live server)
@@ -47,15 +49,22 @@ BUSY_SQL_V2="$(dirname "$SELF")/t3-busy-v2.sql"
 BUSY_BG="$(dirname "$SELF")/t3-busy-bg.sh"
 BUSY_DICTATION="$(dirname "$SELF")/t3-busy-dictation.sh"
 DICTATION_LEASE="$RUNTIME_DIR/userdata/speech/dictation-lease.json"
+BACKUP_DB="$(dirname "$SELF")/t3-db-backup.sh"
+BACKUP_DIR="$RUNTIME_DIR/userdata/backups"
+BACKUP_RESULT="$RUNTIME_DIR/daemon.backup"
+# bin.mjs mtime of the build that last used the database.
+LAST_BUILD_FILE="$RUNTIME_DIR/daemon.last-build"
 
 # Tuning
 CRASH_BACKOFF=3
 MAX_CRASH_RETRIES=3
-BIN_CHECK_INTERVAL=30
+BIN_CHECK_INTERVAL="${T3_BIN_CHECK_INTERVAL:-30}"
 IDLE_THRESHOLD=3 # consecutive idle checks before restart (~90s)
 # The first v2 boot copies state.sqlite and migrates it before the listener
 # comes up, so allow minutes while the process is alive; a crash fails fast.
 HEALTH_TIMEOUT="${T3_HEALTH_TIMEOUT:-300}"
+BACKUPS_KEPT=2
+BACKUP_RETRY_SECONDS=600
 # upgrade-watch.mjs resumes an upgrade cut off by a network drop and unsticks
 # Wi-Fi; both are opt-in in upgrades/watch.json. Every N loops (~5 min).
 UPGRADE_WATCH_EVERY=10
@@ -70,6 +79,8 @@ busy_reason=""
 crash_count=0
 watch_tick=0
 watch_pid=""
+backup_pid=""
+backup_retry_at=0
 # A self-re-exec passes the baseline of the server it leaves running.
 handoff_baseline=""
 if [[ "${1:-}" == "--binary-baseline" && "${2:-}" =~ ^[0-9]+$ ]]; then
@@ -86,6 +97,9 @@ start_server() {
 	# so that build is not retried until current changes again.
 	if [[ "$tier" == "current" ]]; then
 		last_binary_mtime=$(current_binary_mtime)
+		# Recorded even if this build then fails: it may already have migrated the
+		# database, and backing that up on a retry would push out the good copy.
+		echo "$last_binary_mtime" >"$LAST_BUILD_FILE" || true
 	fi
 	T3CODE_HOME="$RUNTIME_DIR" \
 		"$NODE_BIN" "$DIST/$tier/bin.mjs" --port "$PORT" --host "$HOST" --no-browser \
@@ -221,7 +235,27 @@ is_idle() {
 	return 0
 }
 
-current_binary_mtime() { stat -f %m "$DIST/current/bin.mjs" 2>/dev/null || echo 0; }
+tier_mtime() { stat -f %m "$DIST/$1/bin.mjs" 2>/dev/null || echo 0; }
+current_binary_mtime() { tier_mtime current; }
+
+# Run before the current build is started. Fails when that build is new to the
+# database and the database could not be backed up; it must not start then.
+backup_before_new_build() {
+	[[ -f "$DB_V2" ]] || return 0
+	[[ "$(current_binary_mtime)" != "$(cat "$LAST_BUILD_FILE" 2>/dev/null)" ]] || return 0
+	log "Backing up the database before starting a new build..."
+	# In the background, so SIGTERM does not wait for a large copy.
+	bash "$BACKUP_DB" "$DB_V2" "$BACKUP_DIR" "$BACKUPS_KEPT" >"$BACKUP_RESULT" 2>&1 &
+	backup_pid=$!
+	if wait "$backup_pid"; then
+		backup_pid=""
+		log "Database backup: $(cat "$BACKUP_RESULT")"
+		return 0
+	fi
+	backup_pid=""
+	log "Database backup failed: $(head -c 400 "$BACKUP_RESULT")"
+	return 1
+}
 
 # A pre-v2 build reads state.sqlite, which is frozen at the v2 cutover.
 tier_is_v1() { ! grep -qs 'statev2.sqlite' "$DIST/$1"/*.mjs; }
@@ -241,6 +275,7 @@ try_tier() {
 	start_server "$tier"
 	if health_check; then
 		log "tier '$tier' is healthy"
+		tier_mtime "$tier" >"$LAST_BUILD_FILE" || true
 		return 0
 	fi
 	log "tier '$tier' failed health check"
@@ -272,6 +307,7 @@ fallback() {
 	done
 	log "CRITICAL: All fallbacks exhausted. Daemon giving up."
 	log "Fix the build, run 'mise run upgrade' from ~/vendor/t3code, then 'mise run daemon'."
+	log "If the older build refused the database, see UPGRADING.md, 'Going back after a migration'. Backups: $BACKUP_DIR"
 	rm -f "$PID_FILE"
 	exit 1
 }
@@ -279,6 +315,7 @@ fallback() {
 # ── Main loop ──────────────────────────────────────────────────────────────
 cleanup() {
 	log "Daemon shutting down..."
+	[[ -z "$backup_pid" ]] || kill "$backup_pid" 2>/dev/null || true
 	stop_server
 	# Only remove the PID file if it is still ours - a successor daemon
 	# (self-re-exec) may have already written its own PID.
@@ -343,11 +380,15 @@ if adopt_server; then
 	if binary_changed; then
 		log "Adopted server is not on the current build - restart pending (idle-gated)"
 	fi
-else
+	[[ -f "$LAST_BUILD_FILE" ]] || echo "$last_binary_mtime" >"$LAST_BUILD_FILE" || true
+elif backup_before_new_build; then
 	start_server current
 fi
 
-if ! health_check; then
+if [[ -z "$server_pid" ]]; then
+	log "Not starting the new build without a database backup, trying the previous one..."
+	fallback
+elif ! health_check; then
 	log "Initial health check failed, trying fallback..."
 	fallback
 elif [[ $adopt_stale -eq 1 ]]; then
@@ -381,6 +422,11 @@ while true; do
 		log "Server crashed, restarting in ${CRASH_BACKOFF}s (attempt $crash_count/$MAX_CRASH_RETRIES)"
 		sleep "$CRASH_BACKOFF"
 		CRASH_BACKOFF=$((CRASH_BACKOFF * 2))
+		if ! backup_before_new_build; then
+			log "Not starting the new build without a database backup, trying the previous one..."
+			fallback
+			continue
+		fi
 		start_server current
 		if health_check; then
 			log "Server recovered after crash"
@@ -409,19 +455,27 @@ while true; do
 	fi
 
 	# New build detected -> idle-gated restart.
-	if binary_changed; then
+	if binary_changed && ((SECONDS >= backup_retry_at)); then
 		log "New build detected in current tier, checking for idle..."
 		if is_idle; then
 			consecutive_idle=$((consecutive_idle + 1))
 			if [[ $consecutive_idle -ge $IDLE_THRESHOLD ]]; then
-				log "Idle for $consecutive_idle checks - restarting onto new build..."
-				stop_server
-				start_server current
-				if health_check; then
-					log "New build healthy"
+				if ! backup_before_new_build; then
+					backup_retry_at=$((SECONDS + BACKUP_RETRY_SECONDS))
+					log "Staying on the running build, next try in ${BACKUP_RETRY_SECONDS}s"
+				# The backup takes a while, and someone may have started a turn.
+				elif ! is_idle; then
+					log "Server became busy during the backup ($busy_reason), will retry next cycle"
 				else
-					log "New build failed health check, initiating fallback..."
-					fallback
+					log "Idle for $consecutive_idle checks - restarting onto new build..."
+					stop_server
+					start_server current
+					if health_check; then
+						log "New build healthy"
+					else
+						log "New build failed health check, initiating fallback..."
+						fallback
+					fi
 				fi
 				consecutive_idle=0
 			else

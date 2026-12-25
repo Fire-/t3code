@@ -127,7 +127,34 @@ To escalate, block first, then send one message to the thread the scheduled prom
 
 ## If the deploy goes wrong
 
-The daemon falls back on its own (current, then bak) when a build fails its health check, and `verify-deploy` then blocks the run. To go back by hand: `mise run swap-back`. The database backup from the deploy is `~/.t3/code/backups/statev2-pre-upgrade-<run>.sqlite`; restoring it loses everything since the deploy, so that is fire's call, never yours. The `ember-backup/<run>/*` tags hold every branch as it was before the run. A Droid update that broke T3: see [Droid](#droid).
+The daemon falls back on its own (current, then bak) when a build fails its health check, and `verify-deploy` then blocks the run. To go back by hand: `mise run swap-back`, or [Going back after a migration](#going-back-after-a-migration) if the new build migrated the database. The `ember-backup/<run>/*` tags hold every branch as it was before the run. A Droid update that broke T3: see [Droid](#droid).
+
+### Going back after a migration
+
+A build refuses a database that a newer build has migrated. So once an upgrade has run a new migration, neither the daemon's fallback nor `swap-back` alone gets the old build running. The database has to go back too.
+
+Before the daemon first starts a new build, it copies the database to `~/.t3/code/userdata/backups/statev2-<date>_<time>.sqlite` and keeps the newest two. If it cannot make the copy it does not start the new build, and `daemon.log` has a `Database backup failed` line saying why.
+
+**Everything written after the copy is lost**: every message and thread change since then. So this is fire's call, never yours.
+
+```sh
+cd ~/vendor/t3code
+mise run daemon-status            # note the commits of current and bak
+mise run daemon-stop
+cd ~/.t3/code/userdata
+lsof statev2.sqlite               # must print nothing; if it lists a server, wait for it to exit
+ls -l backups                     # pick the newest copy made before the new build started
+backup=backups/statev2-<date>_<time>.sqlite
+aside=migrated-$(date +%Y%m%d-%H%M%S)
+# Moves the -wal and -shm files too; next to the older copy they would corrupt it.
+mkdir "$aside" && mv statev2.sqlite* "$aside"/ && cp "$backup" statev2.sqlite
+cd ~/vendor/t3code
+mise run swap-back                # only while current is still the build to leave
+mise run daemon
+mise run daemon-log               # "Server healthy"
+```
+
+That start makes one more copy, of the restored database, because the build changed again. Keep the `migrated-*` folder until T3 is confirmed good, then ask fire before deleting it: it is the only place that still has what was written after the copy. The older copies in `~/.t3/code/backups` come from the `deploy` step, which can be hours before the restart, so restoring one loses more.
 
 ## When a run dies
 

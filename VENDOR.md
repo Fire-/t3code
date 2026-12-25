@@ -173,9 +173,14 @@ target, never `sed -i` the link.
   recording. Probes fail closed: an error counts as busy. A v1 server
   (before the cutover, or after a forced swap-back) gets the old v1 probe
   instead.
+- copies `statev2.sqlite` to `userdata/backups` before it first starts a
+  new build, and does not start that build if the copy fails
+  (`scripts/t3-db-backup.sh`)
 - falls back `current → bak → stable` if a build fails its health check
   (up to `T3_HEALTH_TIMEOUT`, default 300s, while the process stays
-  alive), skipping pre-v2 builds once `statev2.sqlite` exists
+  alive), skipping pre-v2 builds once `statev2.sqlite` exists. An older
+  build refuses a database the new one migrated; see UPGRADING.md, "Going
+  back after a migration"
 - re-execs itself when `scripts/daemon.sh` changes (adopting the live
   server via a port-scoped `lsof` lookup — zero downtime)
 
