@@ -20,7 +20,6 @@ const followsA = withThreadFollowed([], { environmentId: ONE, threadId: A }, tru
 describe("threadAlertsClient", () => {
   it.each([
     ["all", ONE, thread(B), true],
-    ["off", ONE, thread(A), false],
     ["followed", ONE, thread(A), true],
     ["followed", ONE, thread(B), false],
     ["followed", TWO, thread(A), false],

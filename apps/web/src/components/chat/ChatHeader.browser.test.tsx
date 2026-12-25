@@ -27,6 +27,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   useThreadActionMenu: () => ({ openMenu, closeMenu: () => {}, readMenu: () => null }),
 }));
 
+import "~/index.css";
 import { render } from "../../../test/render";
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { ToastProvider } from "../ui/toast";
@@ -96,6 +97,7 @@ it.each(["blur", "Enter"] as const)(
 );
 
 it("follows on this device and offers to notify for followed threads only", async () => {
+  await page.viewport(690, 829);
   __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
   const key = threadKey({
     environmentId: EnvironmentId.make("environment"),
@@ -115,4 +117,8 @@ it("follows on this device and offers to notify for followed threads only", asyn
   await userEvent.click(bell);
   await expect.element(bell).toHaveAttribute("aria-pressed", "false");
   expect(getClientSettings().followedThreadKeys).toEqual([]);
+
+  // The Galaxy Z Fold cover screen has room for the title or the bell, not both.
+  await page.viewport(344, 829);
+  await expect.element(bell).not.toBeInTheDocument();
 });

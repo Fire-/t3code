@@ -92,7 +92,6 @@ export function NotificationSettings() {
 const NOTIFICATION_SCOPE_LABELS = {
   all: msg("All threads"),
   followed: msg("Followed threads only"),
-  off: msg({ context: "notification scope, no thread notifies" })`Off`,
 } satisfies Record<NotificationScope, string | Msg>;
 
 export function NotificationScopeSetting() {
@@ -106,8 +105,8 @@ export function NotificationScopeSetting() {
       {...searchableSetting("notification-scope")}
       description={
         <T>
-          Applies to sounds, toasts, system alerts and push on this device. Follow a thread with the
-          bell in its header.
+          Applies to sounds, toasts, system alerts and push on this device. Follow a thread from its
+          menu, or with the bell in its header.
         </T>
       }
       control={
@@ -121,7 +120,7 @@ export function NotificationScopeSetting() {
             <SelectValue>{m(NOTIFICATION_SCOPE_LABELS[scope])}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {(["all", "followed", "off"] as const).map((value) => (
+            {(["all", "followed"] as const).map((value) => (
               <SelectItem key={value} hideIndicator value={value}>
                 {m(NOTIFICATION_SCOPE_LABELS[value])}
               </SelectItem>

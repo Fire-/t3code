@@ -4,10 +4,10 @@ T3 Code can tell you when a thread finishes, fails, or needs your input or appro
 
 ## Choose which threads notify you
 
-1. Open a thread and select the bell in its header, or choose **Follow on this device** from the thread's menu.
+1. Choose **Follow on this device** from the thread's menu. On wider screens the bell in the thread's header does the same.
 2. In **Settings → General → Notifications**, set **Notify for** to **Followed threads only**.
 
-With **All threads**, the default, following a thread changes nothing yet. **Off** silences sounds, toasts, system alerts and push on this device. A followed thread also covers its side chats and what its subagents ask.
+With **All threads**, the default, following a thread changes nothing yet. The choice covers sounds, toasts, system alerts and push, and each of those has its own switch. A followed thread also covers its side chats and what its subagents ask.
 
 Following a thread on your phone does not follow it on your laptop.
 

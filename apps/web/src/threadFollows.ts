@@ -25,25 +25,33 @@ export async function setThreadFollowed(ref: ScopedThreadRef, followed: boolean)
     ...current,
     followedThreadKeys: withThreadFollowed(current.followedThreadKeys, ref, followed),
   }));
-  const { notificationScope } = getClientSettings();
-  if (!followed || notificationScope === "followed") return;
+  const settings = getClientSettings();
+  const silent =
+    settings.notificationMode === "off" &&
+    !settings.inAppNotificationsEnabled &&
+    !settings.pushNotificationsEnabled;
+  const followedOnly = settings.notificationScope === "followed";
+  if (!followed || (followedOnly && !silent)) return;
   const m = await getMessages();
   const toastId = toastManager.add(
     stackedThreadToast({
       type: "info",
       title: m(msg("Following on this device")),
-      description:
-        notificationScope === "all"
-          ? m(msg("Every thread can still notify this device."))
-          : m(msg("Notifications are off on this device.")),
+      description: silent
+        ? m(msg("Notifications are off on this device."))
+        : m(msg("Every thread can still notify this device.")),
       data: { hideCopyButton: true },
-      actionProps: {
-        children: m(msg("Notify for followed only")),
-        onClick: () => {
-          toastManager.close(toastId);
-          void updateClientSettings({ notificationScope: "followed" });
-        },
-      },
+      ...(followedOnly
+        ? {}
+        : {
+            actionProps: {
+              children: m(msg("Notify for followed only")),
+              onClick: () => {
+                toastManager.close(toastId);
+                void updateClientSettings({ notificationScope: "followed" });
+              },
+            },
+          }),
     }),
   );
 }

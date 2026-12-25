@@ -103,8 +103,8 @@ describe("createWebPushSync", () => {
     const app = setup();
     await app.push.sync();
     expect(app.take(ONE)).toEqual([]);
-    await app.change({ notificationScope: "off" });
-    expect(app.take(ONE)).toMatchObject([{ scope: "off", subscription: null }]);
+    await app.change({ notificationScope: "followed" });
+    expect(app.take(ONE)).toMatchObject([{ scope: "followed", subscription: null }]);
     await app.change({ notificationScope: "all" });
     expect(app.take(ONE)).toMatchObject([{ scope: "all" }]);
   });

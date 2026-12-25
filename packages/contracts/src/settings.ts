@@ -299,7 +299,7 @@ export const NotificationMode = Schema.Literals([
 export type NotificationMode = typeof NotificationMode.Type;
 
 /** Which threads may alert this client. */
-export const NotificationScope = Schema.Literals(["all", "followed", "off"]);
+export const NotificationScope = Schema.Literals(["all", "followed"]);
 export type NotificationScope = typeof NotificationScope.Type;
 
 /** `keys` are the thread and any parent it alerts for; following either is enough. */
@@ -307,7 +307,7 @@ export const notificationScopeIncludes = (
   scope: NotificationScope,
   followed: ReadonlySet<string>,
   keys: ReadonlyArray<string>,
-): boolean => scope === "all" || (scope === "followed" && keys.some((key) => followed.has(key)));
+): boolean => scope === "all" || keys.some((key) => followed.has(key));
 
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
