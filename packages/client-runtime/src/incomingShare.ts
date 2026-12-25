@@ -192,6 +192,8 @@ export function searchIncomingShareDestinations<
   readonly now: number;
   /** Older settled threads the server counts but has not sent. */
   readonly unloadedSettledCount?: number;
+  /** The chosen thread. It stays listed past the settled cap, as the sidebar keeps the open one. */
+  readonly picked?: T | undefined;
 }): IncomingShareDestinations<T, P> {
   const threads = filterSearchableThreads(input.threads);
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -201,6 +203,10 @@ export function searchIncomingShareDestinations<
     groups.filter(({ items }) => items.length > 0);
   if (query === "") {
     const recent = [...pinnedThreads, ...activeThreads, ...workingThreads];
+    const settled = settledThreads.slice(0, DESTINATION_LIMIT);
+    const { picked } = input;
+    if (picked && !settled.includes(picked) && settledThreads.includes(picked))
+      settled.push(picked);
     return sections([
       {
         kind: "threads",
@@ -210,7 +216,7 @@ export function searchIncomingShareDestinations<
       { kind: "snoozed", items: snoozedThreads, count: snoozedThreads.length },
       {
         kind: "settled",
-        items: settledThreads.slice(0, DESTINATION_LIMIT),
+        items: settled,
         count: settledThreads.length + (input.unloadedSettledCount ?? 0),
       },
       { kind: "projects", items: input.projects.slice(0, DESTINATION_LIMIT) },

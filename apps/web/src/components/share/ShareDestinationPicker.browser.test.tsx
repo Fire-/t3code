@@ -14,7 +14,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { ShareDestinationPicker } from "./ShareDestinationPicker";
+import { ShareDestinationPicker, shareDestinationKey } from "./ShareDestinationPicker";
 
 const at = (day: number) =>
   DateTime.makeUnsafe(`2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`);
@@ -79,6 +79,7 @@ function Picker() {
         projectTitle: () => null,
         query: "",
         now: DateTime.toEpochMillis(at(10)),
+        picked: threads.find((candidate) => shareDestinationKey("thread", candidate) === value),
       })}
       connected
       scratchAvailable={false}
@@ -116,18 +117,16 @@ describe("ShareDestinationPicker shelves", () => {
     await expect.element(settled).toBeChecked();
     await expect.element(settled).toHaveFocus();
 
+    // Collapsing keeps the picked row in sight, as the sidebar keeps the open thread.
     await userEvent.click(settledShelf);
-    await expect.element(settled).not.toBeInTheDocument();
-    await expect.element(working).not.toBeChecked();
-    // The radio group can still be reached once the checked row is gone.
-    await userEvent.click(screen.getByRole("searchbox"));
-    await userEvent.tab();
-    await expect.element(working).toHaveFocus();
-    await expect.element(working).not.toBeChecked();
-
-    await userEvent.click(settledShelf);
+    await expect.element(settledShelf).toHaveAttribute("aria-expanded", "false");
+    await expect.element(settled).toBeVisible();
     await expect.element(settled).toBeChecked();
 
+    await userEvent.click(working);
+    await expect.element(settled).not.toBeInTheDocument();
+
+    await userEvent.click(settledShelf);
     await userEvent.click(working);
     await userEvent.keyboard("{ArrowUp}");
     await expect.element(settled).toBeChecked();

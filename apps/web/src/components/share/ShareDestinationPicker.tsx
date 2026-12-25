@@ -215,6 +215,10 @@ export function ShareDestinationPicker({
               }
               const { kind } = section;
               const open = openShelves[kind];
+              // Closed, a shelf still shows the pick, so it is clear where Send goes.
+              const rows = open
+                ? section.items
+                : section.items.filter((thread) => shareDestinationKey("thread", thread) === value);
               return (
                 <section key={kind} className="pt-1">
                   <CollapsibleSectionHeader
@@ -228,7 +232,7 @@ export function ShareDestinationPicker({
                   >
                     {shelfLabels[kind]}
                   </CollapsibleSectionHeader>
-                  {open ? section.items.map((thread) => threadRow(thread, kind)) : null}
+                  {rows.map((thread) => threadRow(thread, kind))}
                 </section>
               );
             })}

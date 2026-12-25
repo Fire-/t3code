@@ -134,7 +134,7 @@ describe("incoming shares", () => {
       { ...snoozed("woke", 24), latestUserAuthoredMessageAt: day(24) },
       { ...settled("settled-and-snoozed", 25), snoozedAt: day(1), snoozedUntil: day(27) },
     ];
-    const search = (query: string) =>
+    const search = (query: string, picked?: (typeof threads)[number]) =>
       searchIncomingShareDestinations({
         threads,
         projects: [],
@@ -142,6 +142,7 @@ describe("incoming shares", () => {
         query,
         now: Date.parse(day(25)),
         unloadedSettledCount: 5,
+        picked,
       });
     const newest = (prefix: string, length: number) =>
       Array.from({ length }, (_, index) => `${prefix}-${22 - index}`);
@@ -157,6 +158,14 @@ describe("incoming shares", () => {
       { kind: "snoozed", count: 3, ids: ["wakes-soon", "settled-and-snoozed", "wakes-later"] },
       { kind: "settled", count: 27, ids: newest("settled", 20) },
     ]);
+
+    // A pick older than the cap is listed too, after the newest.
+    const oldest = threads.find(({ id }) => id === "settled-1");
+    expect(
+      search("", oldest)
+        .at(-1)
+        ?.items.map(({ id }) => id),
+    ).toEqual([...newest("settled", 20), "settled-1"]);
 
     const shelfOf = (query: string) =>
       search(query).flatMap((section) =>

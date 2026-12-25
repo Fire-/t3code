@@ -115,6 +115,8 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
     threads,
     "updated_at",
   );
+  // A pick stays picked while a search hides its row.
+  const thread = threads.find((candidate) => shareDestinationKey("thread", candidate) === picked);
   const destinations = searchIncomingShareDestinations<EnvironmentThreadShell, EnvironmentProject>({
     threads,
     projects: choices,
@@ -122,6 +124,7 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
     query,
     now,
     unloadedSettledCount: olderSettled.unloadedCount(threads),
+    picked: thread,
   });
   const scratchId = scratchEnvironmentId(connected[0] ?? null);
   const machineLabels = new Map<string, string>(
@@ -130,8 +133,6 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
   const machineLabel = (environmentId: string) =>
     environments.length > 1 ? (machineLabels.get(environmentId) ?? null) : null;
 
-  // A pick stays picked while a search hides its row.
-  const thread = threads.find((candidate) => shareDestinationKey("thread", candidate) === picked);
   const project = choices.find((candidate) => shareDestinationKey("project", candidate) === picked);
   const environmentId =
     thread?.environmentId ??
