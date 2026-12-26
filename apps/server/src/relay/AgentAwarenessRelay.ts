@@ -74,7 +74,7 @@ function eventThreadId(event: OrchestrationV2DomainEvent): ThreadId {
   return event.threadId;
 }
 
-function shouldPublishAgentAwarenessEvent(
+export function shouldPublishAgentAwarenessEvent(
   event: OrchestrationV2DomainEvent,
   foreground: boolean,
 ): boolean {
@@ -401,7 +401,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
 }
 
 // Checked at completion time, so a completion processed after the wake stays silent too.
-function snoozedCompletion(
+export function snoozedCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
 ): boolean {
@@ -449,6 +449,25 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
     })
     .map((thread) => thread.id);
 }
+
+/** The thread the user started, above a subagent or side chat. Untraced: callers run it per event. */
+export const findTopLevelThread = Effect.fnUntraced(function* <E, R>(
+  child: AgentAwarenessThread,
+  read: (threadId: ThreadId) => Effect.Effect<AgentAwarenessThread | null, E, R>,
+): Effect.fn.Return<AgentAwarenessThread | null, E, R> {
+  const seen = new Set<ThreadId>([child.id]);
+  let current: AgentAwarenessThread | null = child;
+  while (
+    current?.lineage.relationshipToParent === "subagent" ||
+    current?.lineage.sideChat === true
+  ) {
+    const parentId: ThreadId | null = current.lineage.parentThreadId;
+    if (parentId === null || seen.has(parentId)) return null;
+    seen.add(parentId);
+    current = yield* read(parentId);
+  }
+  return current;
+});
 
 export interface AgentAwarenessSource {
   readonly threads: Pick<
@@ -950,21 +969,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
 
   // The subagent helpers below are untraced: they run per event inside
   // publishThreadUnsafe, whose span already covers them.
-  const findTopLevelThreadId = Effect.fnUntraced(function* (child: AgentAwarenessThread) {
-    const seen = new Set<ThreadId>([child.id]);
-    let current: AgentAwarenessThread | null = child;
-    while (
-      current?.lineage.relationshipToParent === "subagent" ||
-      current?.lineage.sideChat === true
-    ) {
-      const parentId: ThreadId | null = current.lineage.parentThreadId;
-      if (parentId === null || seen.has(parentId)) return null;
-      seen.add(parentId);
-      current = yield* readAwarenessThread(parentId);
-    }
-    return current?.id ?? null;
-  });
-
   const trackSubagentRequest = Effect.fnUntraced(function* (
     threadId: ThreadId,
     threadShell: AgentAwarenessThread | null,
@@ -979,7 +983,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       return;
     }
     const topLevelThreadId =
-      previous?.topLevelThreadId ?? (yield* findTopLevelThreadId(threadShell));
+      previous?.topLevelThreadId ??
+      (yield* findTopLevelThread(threadShell, readAwarenessThread))?.id ??
+      null;
     if (topLevelThreadId === null) return;
     if (previous === undefined) subagentRequests.set(threadId, { topLevelThreadId });
     yield* enqueueTopLevelPublish(topLevelThreadId);

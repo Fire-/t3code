@@ -35,10 +35,12 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { isThreadFollowed, setThreadFollowed } from "../threadFollows";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { canFollowThread } from "@t3tools/client-runtime/state/thread-follows";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -161,6 +163,7 @@ export function useThreadActionMenu(input: {
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
+        ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
         isPinned: thread.pinnedAt != null,
         isTopPinTier: isLeadingPinTierKey(thread.pinOrderKey),
         isSettled: supports.settlement && thread.settledOverride === "settled",
@@ -339,6 +342,10 @@ export function useThreadActionMenu(input: {
         }
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "follow":
+        case "unfollow":
+          void setThreadFollowed(threadRef, action === "follow");
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

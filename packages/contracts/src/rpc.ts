@@ -248,6 +248,14 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "./issue.ts";
+import { LinkPreview, LinkPreviewError, LinkPreviewInput } from "./linkPreview.ts";
+import {
+  WebPushPublicKey,
+  WebPushStateError,
+  WebPushSubscriptionError,
+  WebPushSyncClientInput,
+  WebPushSyncClientResult,
+} from "./webPush.ts";
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
@@ -665,6 +673,9 @@ export const WS_METHODS = {
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
   serverGetNpmRelease: "server.getNpmRelease",
+  linkPreviewGet: "linkPreview.get",
+  webPushPublicKey: "webPush.publicKey",
+  webPushSyncClient: "webPush.syncClient",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
@@ -1031,6 +1042,24 @@ const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
   payload: ServerNpmReleaseInput,
   success: Schema.NullOr(ServerNpmRelease),
   error: Schema.Union([ServerNpmReleaseError, EnvironmentAuthorizationError]),
+});
+
+const WsLinkPreviewGetRpc = Rpc.make(WS_METHODS.linkPreviewGet, {
+  payload: LinkPreviewInput,
+  success: LinkPreview,
+  error: Schema.Union([LinkPreviewError, EnvironmentAuthorizationError]),
+});
+
+const WsWebPushPublicKeyRpc = Rpc.make(WS_METHODS.webPushPublicKey, {
+  payload: Schema.Struct({}),
+  success: WebPushPublicKey,
+  error: Schema.Union([WebPushStateError, EnvironmentAuthorizationError]),
+});
+
+const WsWebPushSyncClientRpc = Rpc.make(WS_METHODS.webPushSyncClient, {
+  payload: WebPushSyncClientInput,
+  success: WebPushSyncClientResult,
+  error: Schema.Union([WebPushStateError, WebPushSubscriptionError, EnvironmentAuthorizationError]),
 });
 
 const WsServerUpdateServerRpc = Rpc.make(WS_METHODS.serverUpdateServer, {
@@ -2905,6 +2934,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallRemoveRpc,
   WsServerUpdateServerRpc,
   WsServerGetNpmReleaseRpc,
+  WsLinkPreviewGetRpc,
+  WsWebPushPublicKeyRpc,
+  WsWebPushSyncClientRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,

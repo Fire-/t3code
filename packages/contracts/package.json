@@ -41,6 +41,8 @@
     "./ipc": "./src/ipc.ts",
     "./issue": "./src/issue.ts",
     "./keybindings": "./src/keybindings.ts",
+    "./linkPreview": "./src/linkPreview.ts",
+    "./webPush": "./src/webPush.ts",
     "./managedPolicy": "./src/managedPolicy.ts",
     "./mcpApps": "./src/mcpApps.ts",
     "./memory": "./src/memory.ts",
