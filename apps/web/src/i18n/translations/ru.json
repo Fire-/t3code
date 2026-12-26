@@ -9679,7 +9679,6 @@
   "0fe6e693462795bc": "бета группа тредов оттенок цвет фон подсветка боковая панель tint colour background",
   "50fa13919a50fc53": "После закрытия окна T3 Code продолжает работать в системном трее, сохраняя работу агентов и удалённых подключений. Открыть или завершить приложение можно через значок в трее.",
   "49bce89fbd863d75": "Продолжать работу в трее",
-  "53d1365efb943e75": "Поделитесь тредом с гостем: он смотрит его в браузере в реальном времени и отправляет сообщения, которые вы одобряете. Войдите в T3 Connect, чтобы использовать гостевые ссылки.",
   "8d64869059ad6f90": "Гостевые ссылки",
   "1c1929d5704758d3": "Привязанные окружения",
   "612cd1682e2c6ea7": "Запускайте многошаговые воркфлоу из файлов в папке workflows домашней папки T3 этого сервера. Открывайте их из палитры команд. Пока функция выключена, ничего из этой папки не выполняется; запуски ждут, пока её снова не включат.",
@@ -9700,7 +9699,6 @@
   "7263725d90c38e3d": "Включить уведомления",
   "c883c4e2a030429c": "На выбранных компьютерах используются разные режимы обратной связи от агентов.",
   "81db114dcfa23e26": "Обратная связь от агентов",
-  "ec7623deed751c05": ["Поделитесь тредом с гостем: он смотрит его в браузере в реальном времени и отправляет сообщения, которые вы одобряете. Нужен T3 Connect: войдите и привяжите эту машину в разделе", " ", { "t": "Link", "i": 1, "c": "Общий доступ" }, ". При выключении все гостевые ссылки перестают работать."],
   "3836976622328d61": "Что агенты отсюда могут делать там",
   "b20c269e7ad96f42": "Агент там никогда не получает больше доступа, чем в своём режиме здесь. Без полного доступа он может менять только треды, запущенные через эту привязку, но не собственные треды, проекты или настройки той машины.",
   "3aea27773d2ebc38": "Другой адрес…",
@@ -12294,7 +12292,6 @@
   "87826b0c9c56666e": "скрыть вызовы инструментов команды правки поиски журнал работы активность тихий чат дзен только итоговые ответы",
   "c5fe746ec731243f": "доступность a11y экранный диктор nvda jaws voiceover orca экранный диктор речь объявлять читать вслух сообщения активность шаги",
   "6a6e92b79568d715": "доступность a11y экранный диктор nvda jaws voiceover orca экранный диктор заголовок окна заголовок вкладки alt tab панель задач статус треда порядок в работе подтверждение",
-  "88a0f175a2ee5030": "бета поделиться гость приглашение ссылка коллега наблюдать t3 connect туннель",
   "250a9fc4b7e8bbda": "бета воркфлоу workflow надёжные запуски автоматизация шаги расписание webhook папка",
   "ad9c3407cab83d7a": "воркфлоу история хранение удалить старые пропущенные запуски webhook workflow history retention skipped runs",
   "ab8f35e31aabf233": "бета сжатие сжимать контекст окно контекста сводка пауза codex claude pi opencode",
@@ -13896,5 +13893,13 @@
   "bb1270b2126e33f3": ["В средах: ", ["count"]],
   "7411bdeb7cecff5d": ["Выйти на всех остальных клиентах в ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Выйти на всех остальных клиентах в средах (", ["count"], ")?"],
-  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."]
+  "5effc6199cade99e": ["Связи с других компьютеров перестанут работать: ", ["machines"], "."],
+  "80d3662466189bd3": "Public link address",
+  "59d5030da089b2f1": "Your own HTTPS address for this machine, such as https://t3.example.com, from a tunnel or reverse proxy you run. Links point at it instead of T3 Connect; changing or clearing it stops current links.",
+  "52bd700547025b1c": "public link address",
+  "50c1d6ee06258f63": "Enter an HTTPS address with no path, such as https://t3.example.com.",
+  "f75092194fde0af5": "beta share guest invite link teammate watch t3 connect tunnel public address https proxy",
+  "eff0819d4ff9dbd9": "guest links public address url https origin tunnel reverse proxy cloudflare without t3 connect",
+  "6791251420b3e571": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect, or set a public link address, to use guest links.",
+  "cd24900f08eb1ffc": ["Share a thread with a guest who watches it live and sends messages you approve. Needs T3 Connect (link this machine in", " ", { "t": "Link", "i": 1, "c": "Sharing & access" }, ") or the address below. Turning it off stops every guest link."]
 }
