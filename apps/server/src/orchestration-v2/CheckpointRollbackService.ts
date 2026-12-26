@@ -653,18 +653,23 @@ export const layer: Layer.Layer<
             );
           }
           // Every reader skips superseded plans, so the discarded turn's tasks and plan stop showing.
-          for (const plan of freshContext.discardedPlans ?? []) {
-            events.push(
-              yield* makeEvent({
-                type: "plan.updated",
-                threadId: input.threadId,
-                ...(plan.runId === null ? {} : { runId: plan.runId }),
-                nodeId: plan.nodeId,
-                providerInstanceId: providerThread.providerInstanceId,
-                occurredAt: now,
-                payload: { ...plan, status: "superseded" },
-              }),
-            );
+          for (const [plans, status] of [
+            [freshContext.discardedPlans ?? [], "superseded"],
+            [freshContext.restoredPlans ?? [], "active"],
+          ] as const) {
+            for (const plan of plans) {
+              events.push(
+                yield* makeEvent({
+                  type: "plan.updated",
+                  threadId: input.threadId,
+                  ...(plan.runId === null ? {} : { runId: plan.runId }),
+                  nodeId: plan.nodeId,
+                  providerInstanceId: providerThread.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...plan, status },
+                }),
+              );
+            }
           }
           const rootNodesById = new Map(freshContext.rootNodes.map((node) => [node.id, node]));
           for (const run of freshContext.runsToRollback) {
