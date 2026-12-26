@@ -629,6 +629,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
 
+  // The reading hold (see releaseReadingHold) is declared above onToggleTurnFold, which reads it.
+  // React Compiler silently leaves a closure unmemoized when it reads state declared further
+  // down, and a fold toggle that changes on every render upsets the timeline's end anchoring.
+  const [readingHold, setReadingHold] = useState<{
+    identity: string;
+    runIds: ReadonlySet<RunId>;
+  } | null>(null);
   const preserveDisclosurePosition = useStableCallback(
     (anchorKey: string, pauseLiveFollow = false) => {
       const list = listRef.current;
@@ -644,6 +651,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // Turn and attempt folds reveal later rows rather than growing their own row.
   const onToggleTurnFold = (runId: RunId) => {
     preserveDisclosurePosition(`turn-fold:${runId}`);
+    if (readingHold?.runIds.has(runId)) {
+      const runIds = new Set(readingHold.runIds);
+      runIds.delete(runId);
+      setReadingHold(runIds.size > 0 ? { ...readingHold, runIds } : null);
+    }
     setRunFolds((folds) => toggleRunFold(folds, runId));
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
@@ -671,6 +683,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
 
+  // A turn that completes while the reader is scrolled away from the end stays open, so the
+  // work they are reading does not fold away under them. Returning to the end, folding it by
+  // hand, or the next turn starting ends the hold.
+  const releaseReadingHold = () => {
+    if (readingHold === null) return;
+    setReadingHold(null);
+    if (readingHold.identity !== listIdentityKey) return;
+    setRunFolds((folds) => {
+      const expandedRunIds = new Set(folds.expandedRunIds);
+      let changed = false;
+      for (const runId of readingHold.runIds) {
+        if (expandedRunIds.delete(runId)) changed = true;
+      }
+      const autoExpandedRunId =
+        folds.autoExpandedRunId !== null && readingHold.runIds.has(folds.autoExpandedRunId)
+          ? null
+          : folds.autoExpandedRunId;
+      return changed || autoExpandedRunId !== folds.autoExpandedRunId
+        ? { expandedRunIds, autoExpandedRunId }
+        : folds;
+    });
+  };
+  let completedRunId: RunId | null = null;
+
   const [observedLatestRun, setObservedLatestRun] = useState({
     identity: listIdentityKey,
     runId: latestRun?.runId,
@@ -688,6 +724,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
     const { runId, status } = observedLatestRun;
     if (observedLatestRun.identity === listIdentityKey && latestRun && runId && status) {
+      if (latestRun.runId === runId && status === "running" && latestRun.status === "completed") {
+        completedRunId = latestRun.runId;
+      } else if (latestRun.runId !== runId) {
+        releaseReadingHold();
+      }
       setRunFolds((folds) => runFoldsAfterLatestRunChange(folds, { runId, status }, latestRun));
     }
   }
@@ -699,6 +740,42 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const toolCallVisibility =
     findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
+  if (completedRunId !== null && !liveFollowEnabled) {
+    const heldRunId = completedRunId;
+    // Work after a steer folds under its own key, so hold every fold the settled turn will have.
+    const settledFoldRunIds = new Set(
+      [
+        ...timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId: null,
+            isWorking: false,
+            runlessWorkActive: false,
+            toolCallVisibility,
+            revealedMessageId,
+          },
+          m,
+        ).values(),
+      ].filter((runId) => runId === heldRunId || runId.startsWith(`${heldRunId}:steer:`)),
+    );
+    const runIds = [...settledFoldRunIds].filter(
+      (runId) => !paintedRunFolds.expandedRunIds.has(runId),
+    );
+    if (runIds.length > 0) {
+      setReadingHold({ identity: listIdentityKey, runIds: new Set(runIds) });
+      setRunFolds((folds) => {
+        let next = folds;
+        for (const runId of runIds) next = expandRunFold(next, runId);
+        return next;
+      });
+    }
+  } else if (
+    readingHold !== null &&
+    (readingHold.identity !== listIdentityKey || liveFollowEnabled)
+  ) {
+    releaseReadingHold();
+  }
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
   const findFoldRunIds = findActive
     ? timelineTurnFoldRunIdsByEntryId(
