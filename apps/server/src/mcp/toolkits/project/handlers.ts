@@ -72,6 +72,7 @@ import {
   resolveProjectId,
   unavailable,
 } from "../../threadAccess.ts";
+import { withInitialIdentity } from "../../threadIdentityMcp.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { type ProjectListRow, ProjectToolkit } from "./tools.ts";
 
@@ -782,6 +783,16 @@ const launchesThread = McpToolAccess.startsThreads(
           }
           return unavailable();
         }),
+        (launch) =>
+          withInitialIdentity(
+            threadId,
+            replaying ? undefined : input.identity,
+            context.threads.getThreadShell(threadId).pipe(
+              Effect.map((shell) => shell !== null),
+              Effect.mapError(unavailable),
+            ),
+            launch,
+          ),
       );
       const thread = result.projection.thread;
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
