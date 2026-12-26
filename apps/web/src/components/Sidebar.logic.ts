@@ -2,6 +2,7 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
+  threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
@@ -26,6 +27,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   effectiveSnoozed,
@@ -854,6 +856,92 @@ export async function deleteSelectedThreadEntries<
   }
 
   return { deletedThreadKeys, firstFailure };
+}
+
+const SIDEBAR_CHILD_THREAD_LIMIT = 3;
+
+interface SidebarChildThreadGroup<T> {
+  readonly threads: readonly T[];
+  /** Children past the limit. Without `toggle` they are all running, and the row only counts them. */
+  readonly overflowCount: number;
+  /** Set when supervised threads are among those past the limit, which must stay reachable. */
+  readonly toggle: "more" | "less" | null;
+  /** Every supervised thread of the group, listed or not. */
+  readonly supervised: readonly T[];
+}
+
+/**
+ * Children by the scoped key of the row they show under, newest first: running subagents and side
+ * chats by lineage, running tasks `delegatedUnderParent` places under a thread in a linked
+ * environment, and every thread in `supervisorRowByKey`, running or not. Threads with a row of
+ * their own stay out, and so do a child's own children.
+ */
+export function groupSidebarChildThreads<
+  T extends Pick<
+    SidebarThreadSummary,
+    "archivedAt" | "createdAt" | "delegatedFrom" | "environmentId" | "id" | "lineage" | "runtime"
+  >,
+>(
+  threads: readonly T[],
+  delegatedUnderParent: ReadonlySet<string>,
+  supervisorRowByKey: ReadonlyMap<string, string> = new Map(),
+  expandedParentKeys: ReadonlySet<string> = new Set(),
+  staysListed: (thread: T) => boolean = () => false,
+): ReadonlyMap<string, SidebarChildThreadGroup<T>> {
+  const childKeys = new Set<string>();
+  const childrenByParent = new Map<string, T[]>();
+  const addChild = (parentKey: string, thread: T) => {
+    const siblings = childrenByParent.get(parentKey);
+    if (siblings) siblings.push(thread);
+    else childrenByParent.set(parentKey, [thread]);
+  };
+  const isSupervised = (thread: T) =>
+    supervisorRowByKey.has(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)));
+  for (const thread of threads) {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    const key = scopedThreadKey(ref);
+    const supervisorRowKey = supervisorRowByKey.get(key);
+    if (supervisorRowKey !== undefined) {
+      childKeys.add(key);
+      addChild(supervisorRowKey, thread);
+      continue;
+    }
+    if (!isShownUnderParent(ref, thread.lineage, delegatedUnderParent)) continue;
+    childKeys.add(key);
+    if (thread.archivedAt !== null || !threadRuntimeIsActive(thread.runtime)) continue;
+    const parent = !isListedThreadLineage(thread.lineage)
+      ? thread.lineage.parentThreadId === null
+        ? null
+        : scopeThreadRef(thread.environmentId, thread.lineage.parentThreadId)
+      : thread.delegatedFrom == null
+        ? null
+        : scopeThreadRef(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId);
+    if (parent !== null) addChild(scopedThreadKey(parent), thread);
+  }
+  const groups = new Map<string, SidebarChildThreadGroup<T>>();
+  for (const [parentKey, children] of childrenByParent) {
+    if (childKeys.has(parentKey)) continue;
+    children.sort(
+      (left, right) =>
+        right.createdAt.localeCompare(left.createdAt) || left.id.localeCompare(right.id),
+    );
+    const collapsed = children.filter(
+      (thread, index) =>
+        index < SIDEBAR_CHILD_THREAD_LIMIT || (isSupervised(thread) && staysListed(thread)),
+    );
+    const canToggle = children.some(
+      (thread) => isSupervised(thread) && !collapsed.includes(thread),
+    );
+    const expanded = canToggle && expandedParentKeys.has(parentKey);
+    const listed = expanded ? children : collapsed;
+    groups.set(parentKey, {
+      threads: listed,
+      overflowCount: children.length - listed.length,
+      toggle: canToggle ? (expanded ? "less" : "more") : null,
+      supervised: children.filter(isSupervised),
+    });
+  }
+  return groups;
 }
 
 export function buildBulkTitleRegenerationContextMenuItem(

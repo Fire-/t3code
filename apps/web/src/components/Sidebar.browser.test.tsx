@@ -1804,3 +1804,305 @@ describe("sidebar thread project name", () => {
       .toBeInTheDocument();
   });
 });
+
+describe("sidebar running child threads", () => {
+  it("lists running children under their parent, opens one on tap, and drops it when it finishes", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    const parent = threadShell(activeProject.id, 0);
+    const parentRef = { environmentId: activeProject.environmentId, threadId: parent.id };
+    const subagent = (index: number, running: boolean) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        id: ThreadId.make(`child-${index}`),
+        projectId: activeProject.id,
+        title: `Child task ${index}`,
+        createdAt: `2026-01-01T00:0${index}:00.000Z`,
+        lineage: {
+          rootThreadId: parent.id,
+          parentThreadId: parent.id,
+          relationshipToParent: "subagent",
+        },
+        ...(running
+          ? {
+              runtime: {
+                status: "running",
+                activeRunId: RunId.make(`child-run-${index}`),
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerName: null,
+                lastError: null,
+                updatedAt: "2026-01-01T00:10:00.000Z",
+              },
+            }
+          : {}),
+      });
+    const threads = [parent, subagent(1, true), subagent(2, true), subagent(3, true)];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      ...threads,
+      subagent(4, true),
+      subagent(5, false),
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: parentRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: parentRef,
+    });
+    const tree = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+    await using screen = await render(tree());
+    const childRows = () =>
+      [...screen.container.querySelectorAll<HTMLElement>('[data-testid="sidebar-child-row"]')].map(
+        (row) => row.textContent,
+      );
+
+    await expect.element(screen.getByText("Child task 4")).toBeInTheDocument();
+    expect(childRows().map((text) => text?.replace(/\d+s$/, ""))).toEqual([
+      "Child task 4",
+      "Child task 3",
+      "Child task 2",
+    ]);
+    await expect.element(screen.getByText("+1 more running")).toBeInTheDocument();
+    expect(screen.container.textContent).not.toContain("Child task 5");
+    const parentItem = screen.getByText("Thread 0").element().closest("li")!;
+    expect(
+      parentItem.nextElementSibling?.querySelector('[data-testid="sidebar-child-row"]'),
+    ).not.toBeNull();
+    const childRow = screen.getByRole("button", { name: /^Child task 3, Working/ });
+    // Phone width: the one-line child row fits inside the parent's column, indented under it.
+    expect(window.innerWidth).toBeLessThanOrEqual(414);
+    const parentBox = parentItem.getBoundingClientRect();
+    const childBox = childRow.element().getBoundingClientRect();
+    const childTitle = screen.getByText("Child task 3").element().getBoundingClientRect();
+    expect(childBox.right).toBeLessThanOrEqual(parentBox.right);
+    expect(childBox.height).toBeLessThan(parentBox.height / 2);
+    expect(childTitle.left).toBeGreaterThan(childBox.left + 16);
+
+    parentItem.querySelector<HTMLElement>("[data-sidebar-row]")!.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect
+      .element(screen.getByRole("button", { name: /^Child task 4, Working/ }))
+      .toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(parentItem.querySelector("[data-sidebar-row]"));
+
+    const navigate = vi.spyOn(screen.router!, "navigate");
+    await userEvent.click(childRow);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: activeProject.environmentId, threadId: ThreadId.make("child-3") },
+    });
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([...threads, subagent(4, false)]);
+    await screen.rerender(tree());
+    await expect.element(screen.getByText("Child task 4")).not.toBeInTheDocument();
+    expect(childRows().map((text) => text?.replace(/\d+s$/, ""))).toEqual([
+      "Child task 3",
+      "Child task 2",
+      "Child task 1",
+    ]);
+    expect(screen.container.querySelector('[data-testid="sidebar-child-overflow"]')).toBeNull();
+  });
+});
+
+describe("sidebar supervised threads", () => {
+  const supervisorProject = project("active");
+  const otherProject = project("other");
+  const filteredProject = project("filtered");
+  const supervisor = threadShell(supervisorProject.id, 0);
+  const builder = (index: number, overrides: Parameters<typeof makeThreadFixture>[0] = {}) =>
+    makeThreadFixture({
+      environmentId: supervisorProject.environmentId,
+      id: ThreadId.make(`builder-${index}`),
+      projectId: otherProject.id,
+      title: `Builder ${index}`,
+      createdAt: `2026-01-01T00:0${index}:00.000Z`,
+      supervisorThreadId: supervisor.id,
+      ...overrides,
+    });
+  const running = {
+    runtime: {
+      status: "running" as const,
+      activeRunId: RunId.make("supervisor-run"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: null,
+      lastError: null,
+      updatedAt: "2026-01-01T00:10:00.000Z",
+    },
+  };
+  const failed = { runtime: { ...running.runtime, status: "failed" as const, activeRunId: null } };
+  const unread = {
+    runtime: null,
+    latestRun: {
+      runId: RunId.make("builder-run"),
+      status: "completed" as const,
+      requestedAt: "2026-01-01T00:01:00.000Z",
+      startedAt: "2026-01-01T00:01:00.000Z",
+      completedAt: "2026-01-01T00:05:00.000Z",
+      assistantMessageId: null,
+    },
+    lastVisitedAt: "2026-01-01T00:02:00.000Z",
+  };
+
+  const setWorkingShelf = (sidebarWorkingShelfEnabled: boolean) => {
+    const previous = getClientSettings();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled });
+    return { [Symbol.dispose]: () => __setClientSettingsForTests(previous) };
+  };
+  const mount = async (threads: readonly EnvironmentThreadShell[]) => {
+    const show = (next: readonly EnvironmentThreadShell[]) =>
+      vi.mocked(useQuietThreadShells).mockReturnValue([...next]);
+    const routeReveal = { observedKey: null, pendingKey: null };
+    const tree = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={routeReveal} />
+      </SidebarProvider>
+    );
+    vi.mocked(useProjects).mockReturnValue([supervisorProject, otherProject, filteredProject]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    show(threads);
+    const screen = await render(tree());
+    const titles = (selector: string) =>
+      [...screen.container.querySelectorAll<HTMLElement>(selector)].map(
+        (row) => /(?:Thread|Builder) \d/.exec(row.textContent)?.[0],
+      );
+    return {
+      screen,
+      rerender: async (next: readonly EnvironmentThreadShell[]) => {
+        show(next);
+        await screen.rerender(tree());
+      },
+      ownRows: () => titles("[data-thread-item]"),
+      activeRows: () => titles('[data-thread-item][data-sidebar-section="active"]'),
+      nestedRows: () => titles('[data-testid="sidebar-child-row"]'),
+    };
+  };
+
+  it("nests an idle thread of another project under its pinned supervisor until it is cleared", async () => {
+    const pinned = { ...supervisor, pinnedAt: "2026-01-01T00:00:00.000Z" };
+    const { screen, rerender, ownRows, nestedRows } = await mount([pinned, builder(1)]);
+    await using _screen = screen;
+
+    expect(ownRows()).toEqual(["Thread 0"]);
+    expect(nestedRows()).toEqual(["Builder 1"]);
+    expect(
+      screen.container
+        .querySelector("[data-thread-item]")
+        ?.nextElementSibling?.querySelector('[data-testid="sidebar-child-row"]'),
+    ).not.toBeNull();
+
+    await rerender([pinned, builder(1, { supervisorThreadId: null })]);
+    expect(ownRows()).toEqual(["Thread 0", "Builder 1"]);
+    expect(nestedRows()).toEqual([]);
+  });
+
+  it.each([
+    { state: "not loaded", threads: [] },
+    { state: "archived", threads: [{ ...supervisor, archivedAt: "2026-01-02T00:00:00.000Z" }] },
+  ])("gives a thread its own row when its supervisor is $state", async ({ threads }) => {
+    const { screen, ownRows, nestedRows } = await mount([...threads, builder(1)]);
+    await using _screen = screen;
+
+    expect(ownRows()).toEqual(["Builder 1"]);
+    expect(nestedRows()).toEqual([]);
+  });
+
+  it("shows a thread the project filter hides under its supervisor once it opens", async () => {
+    using stack = new DisposableStack();
+    const ui = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(ui, true));
+    stack.defer(() => vi.mocked(useThreadRouteTarget).mockReturnValue(null));
+    useUiStateStore.setState({
+      sidebarProjectScopeKeys: [`local:${filteredProject.workspaceRoot}`],
+    });
+    const threads = [
+      threadShell(filteredProject.id, 1),
+      supervisor,
+      builder(1),
+      threadShell(otherProject.id, 2),
+    ];
+    const { screen, rerender, ownRows, nestedRows } = await mount(threads);
+    await using _screen = screen;
+    expect(ownRows()).toEqual(["Thread 1"]);
+    expect(nestedRows()).toEqual([]);
+
+    vi.mocked(useThreadRouteTarget).mockReturnValue({
+      kind: "server",
+      threadRef: scopeThreadRef(supervisorProject.environmentId, ThreadId.make("builder-1")),
+    });
+    await rerender(threads);
+    // The supervisor's project joins the filter. The builder's own does not, so Thread 2 stays out.
+    expect(ownRows().toSorted()).toEqual(["Thread 0", "Thread 1"]);
+    expect(nestedRows()).toEqual(["Builder 1"]);
+  });
+
+  it("shows on the supervisor's row what a thread under it needs", async () => {
+    using _settings = setWorkingShelf(false);
+    const { screen, rerender } = await mount([supervisor, builder(1)]);
+    await using _screen = screen;
+    const row = (name: RegExp) => screen.getByRole("button", { name });
+
+    await expect.element(row(/^Thread 0, active$/)).toBeInTheDocument();
+    await rerender([supervisor, builder(1, { hasPendingApprovals: true })]);
+    await expect.element(row(/^Thread 0, Approval/)).toBeInTheDocument();
+    await rerender([supervisor, builder(1, failed)]);
+    await expect.element(row(/^Thread 0, Failed/)).toBeInTheDocument();
+    await rerender([supervisor, builder(1, unread)]);
+    await expect.element(row(/^Thread 0, Done/)).toBeInTheDocument();
+    // A supervisor that is still running may answer the question itself.
+    await rerender([{ ...supervisor, ...running }, builder(1, { hasPendingUserInput: true })]);
+    await expect.element(row(/^Thread 0, Working/)).toBeInTheDocument();
+    await expect.element(row(/^Builder 1, Input/)).toBeInTheDocument();
+    await rerender([supervisor, builder(1, { hasPendingUserInput: true })]);
+    await expect.element(row(/^Thread 0, Input/)).toBeInTheDocument();
+  });
+
+  it("keeps a working supervisor out of the closed Working shelf while a thread under it needs the user", async () => {
+    using _settings = setWorkingShelf(true);
+    const busy = { ...supervisor, ...running, id: ThreadId.make("thread-busy") };
+    const under = { supervisorThreadId: busy.id };
+    const { screen, rerender, activeRows } = await mount([busy, builder(1, under)]);
+    await using _screen = screen;
+
+    expect(activeRows()).toEqual([]);
+    await rerender([busy, builder(1, { ...under, ...failed })]);
+    expect(activeRows()).toEqual(["Thread 0"]);
+  });
+
+  it("folds threads past the third behind a toggle, except one that needs the user", async () => {
+    const { screen, rerender, nestedRows } = await mount([
+      supervisor,
+      ...[1, 2, 3, 4, 5].map((index) => builder(index)),
+    ]);
+    await using _screen = screen;
+
+    expect(nestedRows()).toEqual(["Builder 5", "Builder 4", "Builder 3"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(nestedRows()).toEqual(["Builder 5", "Builder 4", "Builder 3", "Builder 2", "Builder 1"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(nestedRows()).toEqual(["Builder 5", "Builder 4", "Builder 3"]);
+
+    await rerender([
+      supervisor,
+      builder(1, { hasPendingApprovals: true }),
+      ...[2, 3, 4, 5].map((index) => builder(index)),
+    ]);
+    expect(nestedRows()).toEqual(["Builder 5", "Builder 4", "Builder 3", "Builder 1"]);
+    await expect.element(screen.getByRole("button", { name: "Show 1 more" })).toBeInTheDocument();
+  });
+});
