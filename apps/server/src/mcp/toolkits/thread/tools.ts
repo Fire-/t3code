@@ -43,6 +43,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -215,7 +216,11 @@ const ThreadConfigureTool = Tool.make("t3_thread_configure", {
     }),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
-  dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
+  dependencies: [
+    ...commandTool.dependencies,
+    ProviderRegistry.ProviderRegistry,
+    ServerSettings.ServerSettingsService,
+  ],
 }).annotate(Tool.Destructive, true);
 
 const ThreadTransferTool = Tool.make("t3_thread_transfer", {

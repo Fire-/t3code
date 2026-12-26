@@ -57,6 +57,8 @@ const clientLaunchHarness = (input: {
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
+  /** Models the user hid in Settings, by provider instance. */
+  readonly hiddenModels?: Readonly<Record<string, ReadonlyArray<string>>>;
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -91,6 +93,16 @@ const clientLaunchHarness = (input: {
                 modelOrder: [],
               },
             },
+          }),
+      ...(input.hiddenModels === undefined
+        ? {}
+        : {
+            providerModelPreferences: Object.fromEntries(
+              Object.entries(input.hiddenModels).map(([instanceId, hiddenModels]) => [
+                instanceId,
+                { hiddenModels: [...hiddenModels], modelOrder: [] },
+              ]),
+            ),
           }),
       ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
       ...(input.defaultRuntimeMode === undefined
@@ -646,6 +658,87 @@ it.effect("a launch with a model its provider does not advertise creates no thre
       expect(launched).toHaveLength(2);
     }),
   ),
+);
+
+it.effect("a launch may not name a model the user hid, but may keep its caller's", () =>
+  Effect.gen(function* () {
+    const claude = ProviderInstanceId.make("claudeAgent");
+    const providers: ServerProvider[] = [
+      {
+        instanceId: claude,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        enabled: true,
+        installed: true,
+        status: "ready",
+        version: null,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-01-01T00:00:00Z",
+        models: [
+          { slug: "claude-opus", name: "Opus", isCustom: false, capabilities: null },
+          {
+            slug: "claude-astra",
+            name: "Astra",
+            aliases: ["astra"],
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      },
+    ];
+    const launchAs = (callerModel: string | undefined, model: string | undefined) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+          const { projectId, call } = yield* clientLaunchHarness({
+            runtimeModeCeiling: "full-access",
+            launched,
+            providers,
+            hiddenModels: { [claude]: ["claude-astra"] },
+            ...(callerModel === undefined
+              ? {}
+              : {
+                  callerThread: {
+                    ...liveThreadShell(ThreadId.make("thread:caller"), {
+                      runtimeMode: "full-access",
+                      interactionMode: "default",
+                      activeRunId: RunId.make("run:caller"),
+                    }),
+                    projectId: ProjectId.make("project:client-target"),
+                    providerInstanceId: claude,
+                    modelSelection: { instanceId: claude, model: callerModel },
+                  },
+                }),
+          });
+          const result = yield* call("t3_thread_launch", {
+            projectId,
+            title: "Worker",
+            ...(model === undefined ? {} : { modelSelection: { instanceId: claude, model } }),
+          }).pipe(Effect.map((results) => results.at(-1)?.result));
+          return { result, models: launched.map((launch) => launch.modelSelection?.model) };
+        }),
+      );
+
+    for (const [callerModel, model] of [
+      [undefined, "claude-astra"],
+      [undefined, "astra"],
+      ["claude-opus", "claude-astra"],
+    ] as const) {
+      expect(yield* launchAs(callerModel, model)).toMatchObject({
+        result: {
+          code: "invalid_request",
+          message:
+            "Model claude-astra is hidden for provider claudeAgent in Settings → Providers. Pick another model or ask the user to unhide it.",
+        },
+        models: [],
+      });
+    }
+    // The caller already runs on the hidden model, so the user chose it.
+    for (const model of [undefined, "claude-astra"]) {
+      expect((yield* launchAs("claude-astra", model)).models).toEqual(["claude-astra"]);
+    }
+  }),
 );
 
 it.effect("only a full-access client may pick the agent's own mode at launch", () =>

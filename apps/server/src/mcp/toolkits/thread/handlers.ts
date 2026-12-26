@@ -31,7 +31,9 @@ import {
 } from "../../threadAccess.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
+import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ChildApprovals from "../../../orchestration-v2/ChildApprovals.ts";
 import * as ThreadAssociations from "../../../orchestration-v2/ThreadAssociations.ts";
@@ -392,17 +394,28 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           let sequence: number | undefined;
           if (modelSelection !== undefined) {
             const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+            const provider = providers.find(
+              (candidate) => candidate.instanceId === modelSelection.instanceId,
+            );
+            const sameInstance = thread.modelSelection.instanceId === modelSelection.instanceId;
             yield* refuseAgentModePick({
               callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
               picked: modelSelection.options,
-              descriptors: providerOptionDescriptors(
-                providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-              ),
-              held:
-                thread.modelSelection.instanceId === modelSelection.instanceId
-                  ? thread.modelSelection.options
-                  : undefined,
+              descriptors: providerOptionDescriptors(provider),
+              held: sameInstance ? thread.modelSelection.options : undefined,
             });
+            if (provider !== undefined) {
+              const settings =
+                yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+                  Effect.mapError(unavailable),
+                );
+              yield* OrchestrationMcp.refuseHiddenModel({
+                provider,
+                model: modelSelection.model,
+                preferences: settings.providerModelPreferences?.[provider.instanceId],
+                held: sameInstance ? thread.modelSelection.model : undefined,
+              });
+            }
             const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
             const result = yield* threads
               .dispatch({

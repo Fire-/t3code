@@ -1,3 +1,4 @@
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -61,6 +62,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ProviderRegistryMock from "../../provider/testUtils/providerRegistryMock.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -132,6 +134,10 @@ interface CoreSupportOptions {
   readonly wrapScheduledTasks?: (
     real: ScheduledTaskService.ScheduledTaskService["Service"],
   ) => Partial<ScheduledTaskService.ScheduledTaskService["Service"]>;
+  readonly settings?: NonNullable<
+    Parameters<typeof McpToolkitSupport.makeMcpTestBaseLayer>[0]
+  >["settings"];
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }
 
 const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
@@ -161,6 +167,10 @@ const seedThreadsLayer = (shells: ReadonlyArray<OrchestrationV2ThreadShell>) =>
 const layerCoreSupport = (options: CoreSupportOptions = {}) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     ...(options.adapterRegistry ? { adapterRegistry: options.adapterRegistry } : {}),
+    ...(options.settings === undefined ? {} : { settings: options.settings }),
+    ...(options.providers === undefined
+      ? {}
+      : { providerRegistry: ProviderRegistryMock.layer(options.providers) }),
     prefix: options.prefix ?? "t3-mcp-core-",
     name: "mcp-core",
     environmentDescriptor: {
@@ -856,6 +866,89 @@ it.effect("t3_thread_configure sets and clears a supervisor that t3_thread_read 
             },
           },
         ],
+      }),
+    ),
+  );
+});
+
+it.effect("a thread cannot switch to a model the user hid, but keeps the one it runs on", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const openThreadId = ThreadId.make("open-model-thread");
+  const astraThreadId = ThreadId.make("astra-thread");
+  const picks: Array<unknown> = [];
+  const shell = (id: ThreadId, model: string): OrchestrationV2ThreadShell => ({
+    ...McpToolAccessTestkit.liveThreadShell(id, { runtimeMode: "auto", activeRunId: null }),
+    projectId: ProjectId.make("project"),
+    providerInstanceId: codex,
+    modelSelection: { instanceId: codex, model },
+  });
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const configure = (id: ThreadId, model: string) =>
+      server
+        .callTool({
+          name: "t3_thread_configure",
+          arguments: { threadId: id, modelSelection: { instanceId: "codex", model } },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    for (const model of ["gpt-6.3-astra", "astra"]) {
+      expect(declaredFailure(yield* configure(openThreadId, model))).toMatchObject({
+        code: "invalid_request",
+        message:
+          "Model gpt-6.3-astra is hidden for provider codex in Settings → Providers. Pick another model or ask the user to unhide it.",
+      });
+    }
+    expect(picks).toEqual([]);
+
+    expect((yield* configure(openThreadId, "gpt-5.4")).isError).toBe(false);
+    expect((yield* configure(astraThreadId, "gpt-6.3-astra")).isError).toBe(false);
+    expect(picks).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [shell(openThreadId, "gpt-5.4"), shell(astraThreadId, "gpt-6.3-astra")],
+        settings: {
+          providerModelPreferences: {
+            [codex]: { hiddenModels: ["gpt-6.3-astra"], modelOrder: [] },
+          },
+        },
+        providers: [
+          {
+            instanceId: codex,
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            installed: true,
+            status: "ready",
+            version: null,
+            auth: { status: "authenticated" },
+            checkedAt: "2026-01-01T00:00:00Z",
+            models: [
+              { slug: "gpt-5.4", name: "GPT", isCustom: false, capabilities: null },
+              {
+                slug: "gpt-6.3-astra",
+                name: "Astra",
+                aliases: ["astra"],
+                isCustom: false,
+                capabilities: null,
+              },
+            ],
+            slashCommands: [],
+            skills: [],
+          },
+        ],
+        wrapThreads: (real) => ({
+          dispatch: (command) =>
+            "modelSelection" in command
+              ? Effect.sync(() => {
+                  picks.push(command.modelSelection);
+                  return { sequence: 7, storedEvents: [] };
+                })
+              : real.dispatch(command),
+        }),
       }),
     ),
   );
