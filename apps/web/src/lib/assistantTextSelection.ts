@@ -1,4 +1,7 @@
-import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import {
+  type AssistantCitation,
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+} from "@t3tools/contracts/assistantCitations";
 
 import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "@t3tools/shared/markdownClipboard";
 
@@ -40,8 +43,14 @@ export function findAssistantCitationSourceAnchor(
   return range ? { source, range, viewport } : null;
 }
 
+/** A user message marks its citation source, so quotes from it record the user as author. */
+export function citationSourceAuthor(source: HTMLElement): Pick<AssistantCitation, "author"> {
+  return source.dataset.assistantCitationAuthor === "user" ? { author: "user" } : {};
+}
+
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+// Quote cards inside a user message show someone else's words, so a quote of it leaves them out.
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [data-citation-excluded], [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -110,52 +119,74 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
-  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
+  if (element?.closest(`${MARKDOWN_CHROME_SELECTOR}, [data-citation-excluded]`)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }
 
-function selectedTextBoundary(range: Range, node: Node, last: boolean): Text | null {
+function selectedTextBoundary(
+  range: Range,
+  node: Node,
+  last: boolean,
+  trim = false,
+): { text: Text; offset: number } | null {
   if (!range.intersectsNode(node)) return null;
   if (node.nodeType === 3) {
     const text = node as Text;
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : text.length;
     // Triple-click ranges include unselected text from unselectable rows and the next response.
-    return start < end && !isUnselectable(text) ? text : null;
+    if (start >= end || isUnselectable(text)) return null;
+    if (!trim) return { text, offset: last ? end : start };
+    const slice = text.data.slice(start, end);
+    if (last) {
+      const trimmed = slice.trimEnd();
+      return trimmed.length > 0 ? { text, offset: start + trimmed.length } : null;
+    }
+    const trimmed = slice.trimStart();
+    return trimmed.length > 0 ? { text, offset: end - trimmed.length } : null;
   }
   for (
     let child = last ? node.lastChild : node.firstChild;
     child !== null;
     child = last ? child.previousSibling : child.nextSibling
   ) {
-    const boundary = selectedTextBoundary(range, child, last);
+    const boundary = selectedTextBoundary(range, child, last, trim);
     if (boundary !== null) return boundary;
   }
   return null;
 }
 
-export function captureAssistantTextSelection(
-  viewport: HTMLElement,
+/**
+ * The selected rendered text of `source` as a quote selector, with the range clamped to the
+ * text actually selected. Selections can end at the next block's offset 0 or a parent
+ * boundary, so the boundaries are validated against the selected text, not that empty
+ * endpoint. An endpoint inside a formula's glyphs takes in the whole formula.
+ */
+export function captureRenderedTextSelection(
+  source: HTMLElement,
   selection: Selection | null,
-): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
+): { selector: AssistantTextSelector; range: Range } | null {
   if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const range = selection.getRangeAt(0).cloneRange();
-  const first = selectedTextBoundary(range, range.commonAncestorContainer, false);
-  const last = selectedTextBoundary(range, range.commonAncestorContainer, true);
-  if (first === null || last === null) return null;
-  const source = first.parentElement?.closest<HTMLElement>("[data-assistant-citation-source]");
-  if (!source || !viewport.contains(source)) return null;
+  return captureRenderedTextRange(source, selection.getRangeAt(0));
+}
 
-  // Paragraph selection can end at the next block's offset 0 or a parent
-  // boundary. Validate the text actually selected, not that empty endpoint.
-  // An endpoint inside a formula's glyphs takes in the whole formula.
-  const startFormula = mathWrapperOf(first.parentElement);
-  const endFormula = mathWrapperOf(last.parentElement);
+function captureRenderedTextRange(
+  source: HTMLElement,
+  selected: Range,
+  trim = false,
+): { selector: AssistantTextSelector; range: Range } | null {
+  const range = selected.cloneRange();
+  const first = selectedTextBoundary(range, range.commonAncestorContainer, false, trim);
+  const last = selectedTextBoundary(range, range.commonAncestorContainer, true, trim);
+  if (first === null || last === null) return null;
+
+  const startFormula = mathWrapperOf(first.text.parentElement);
+  const endFormula = mathWrapperOf(last.text.parentElement);
   if (startFormula) range.setStartBefore(startFormula);
-  else range.setStart(first, first === range.startContainer ? range.startOffset : 0);
+  else range.setStart(first.text, first.offset);
   if (endFormula) range.setEndAfter(endFormula);
-  else range.setEnd(last, last === range.endContainer ? range.endOffset : last.length);
+  else range.setEnd(last.text, last.offset);
   if (!isUsableRange(source, range)) return null;
 
   const stream = readAssistantText(source);
@@ -171,7 +202,114 @@ export function captureAssistantTextSelection(
   }
   if (rawStart === null) return null;
   const selector = createAssistantTextSelector(stream.text, rawStart, rawEnd);
-  return selector === null ? null : { source, selector, range };
+  return selector === null ? null : { selector, range };
+}
+
+export function captureAssistantTextSelection(
+  viewport: HTMLElement,
+  selection: Selection | null,
+): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
+  if (selection === null || selection.isCollapsed || selection.rangeCount !== 1) return null;
+  const probe = selection.getRangeAt(0);
+  const first = selectedTextBoundary(probe, probe.commonAncestorContainer, false);
+  if (first === null) return null;
+  const source = first.text.parentElement?.closest<HTMLElement>("[data-assistant-citation-source]");
+  if (!source || !viewport.contains(source)) return null;
+  const captured = captureRenderedTextSelection(source, selection);
+  return captured === null ? null : { source, ...captured };
+}
+
+const TAP_CITE_PASSTHROUGH_SELECTOR = `a, code, pre, summary, label, ${CONTROL_SELECTOR}`;
+
+/** Where a tap landed, in viewport coordinates. */
+export type TapPoint = { readonly x: number; readonly y: number };
+
+type Caret = { readonly node: Node; readonly offset: number };
+
+// A user message keeps its line breaks, and a quote card sits on lines of its own.
+const LINE_BOUNDARY_SELECTOR = "br, [data-citation-card]";
+
+function caretFromPoint(document: Document, point: TapPoint): Caret | null {
+  if (typeof document.caretPositionFromPoint === "function") {
+    const position = document.caretPositionFromPoint(point.x, point.y);
+    return position && { node: position.offsetNode, offset: position.offset };
+  }
+  const range = document.caretRangeFromPoint(point.x, point.y);
+  return range && { node: range.startContainer, offset: range.startOffset };
+}
+
+/** The line of `extent` the caret is on, or null when the caret is outside it or on a card. */
+function lineAroundCaret(item: Element, extent: Range, caret: Caret): Range | null {
+  if (!extent.isPointInRange(caret.node, caret.offset)) return null;
+  const caretElement = caret.node instanceof Element ? caret.node : caret.node.parentElement;
+  const boundary = caretElement?.closest(LINE_BOUNDARY_SELECTOR);
+  if (boundary && item.contains(boundary)) return null;
+  const at = item.ownerDocument.createRange();
+  at.setStart(caret.node, caret.offset);
+  const line = extent.cloneRange();
+  let ended = false;
+  const delimiter = (node: Node, before: number, after: number) => {
+    if (at.comparePoint(node, after) <= 0) line.setStart(node, after);
+    else if (at.comparePoint(node, before) >= 0) {
+      line.setEnd(node, before);
+      ended = true;
+    }
+  };
+  const visit = (parent: Node) => {
+    for (let index = 0; index < parent.childNodes.length && !ended; index += 1) {
+      const child = parent.childNodes[index]!;
+      if (!extent.intersectsNode(child)) continue;
+      if (isText(child)) {
+        for (const match of child.data.matchAll(/\n/g)) {
+          delimiter(child, match.index, match.index + 1);
+          if (ended) return;
+        }
+      } else if (child instanceof Element && child.matches(LINE_BOUNDARY_SELECTOR)) {
+        delimiter(parent, index, index + 1);
+      } else {
+        visit(child);
+      }
+    }
+  };
+  visit(item);
+  return line;
+}
+
+/**
+ * The paragraph or list item a tap landed on, captured as if it were selected. Taps on links,
+ * code and controls belong to them. A list item leaves out its nested list. In the user's own
+ * message a tap takes just the line under `point`, and a citation's comment is an item of its own.
+ */
+export function captureTappedAssistantBlock(
+  target: EventTarget | null,
+  point?: TapPoint,
+): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
+  if (!(target instanceof Element) || target.closest(TAP_CITE_PASSTHROUGH_SELECTOR)) return null;
+  const source = target.closest<HTMLElement>("[data-assistant-citation-source]");
+  if (!source) return null;
+  const ownWords = citationSourceAuthor(source).author === "user";
+  const block = target.closest(ownWords ? "[data-citation-comment], li, p" : "li, p");
+  if (!block || !source.contains(block)) return null;
+  const range = block.ownerDocument.createRange();
+  range.selectNodeContents(block);
+  const nestedList = Array.from(block.children).find((child) => child.matches("ul, ol"));
+  if (block.tagName === "LI" && nestedList) range.setEndBefore(nestedList);
+  const caret = ownWords && point ? caretFromPoint(block.ownerDocument, point) : null;
+  const line = caret && lineAroundCaret(block, range, caret);
+  const captured = captureRenderedTextRange(source, line ?? range, true);
+  return captured === null ? null : { source, ...captured };
+}
+
+/** What a tap cites in a response in "Cite items" mode, or null where the tap cites nothing. */
+export function captureTapCiteItem(
+  target: EventTarget | null,
+  point?: TapPoint,
+): ReturnType<typeof captureTappedAssistantBlock> {
+  if (!(target instanceof Element) || !target.closest('[data-tap-cite="true"]')) return null;
+  const tapped = captureTappedAssistantBlock(target, point);
+  return tapped && tapped.selector.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH
+    ? tapped
+    : null;
 }
 
 /** How much of a response a reply carries: enough to recognise it, not to resend it. */

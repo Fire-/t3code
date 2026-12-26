@@ -361,6 +361,7 @@ function observeAssistantCitationSource(
 
 export function AssistantCitationSource({
   messageId,
+  author,
   threadRef,
   itemKey,
   request,
@@ -369,6 +370,7 @@ export function AssistantCitationSource({
   children,
 }: {
   messageId: MessageId;
+  author?: AssistantCitation["author"];
   threadRef?: ScopedThreadRef;
   itemKey: string;
   request: AssistantCitationTarget | null;
@@ -393,6 +395,7 @@ export function AssistantCitationSource({
       tabIndex={-1}
       className="outline-none"
       data-assistant-citation-source={messageId}
+      data-assistant-citation-author={author}
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
     >

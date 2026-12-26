@@ -1,4 +1,7 @@
-import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
+import {
+  collectAssistantCitations,
+  collectTaskCitations,
+} from "@t3tools/shared/assistantCitations";
 import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import { markdownLinkDestinationScanner, visitMarkdownLines } from "@t3tools/shared/markdownLinks";
 import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
@@ -119,7 +122,10 @@ const decodeSearchText = (base: string) => {
 
   // Quoted passages and comments are plain text, even when they contain Markdown escapes.
   const literals = new Map<number, { end: number; replacement?: string }>();
-  for (const { start, end, citation } of collectAssistantCitations(base)) {
+  for (const { start, end, citation } of [
+    ...collectAssistantCitations(base),
+    ...collectTaskCitations(base),
+  ]) {
     const comment = citation.comment === undefined ? "" : `\nComment: ${citation.comment}`;
     literals.set(start, { end, replacement: citation.text + comment });
   }
