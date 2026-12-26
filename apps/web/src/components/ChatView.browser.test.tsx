@@ -15,9 +15,11 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
   ProjectId,
   ProviderThreadId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -743,6 +745,93 @@ it("a send leaves a queued message alone that was opened for an edit before it e
       expect.objectContaining({ type: "queued-run.edit", text: "Queued message" }),
     ),
   );
+});
+
+it("a question that arrives while a message is being written waits behind a bar until it is opened", async () => {
+  const thread = threadWithHistory("held-question", 1);
+  const other = threadWithHistory("other", 1);
+  using _environment = installFakeEnvironment([thread, other]);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(page.getByText("Answer 0 for held-question.")).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("Half a thought");
+  // Leaving the editor ends typing at once, as a long pause would.
+  (document.activeElement as HTMLElement).blur();
+
+  const nodeId = NodeId.make("held-question-node");
+  const requestId = RuntimeRequestId.make("held-question-request");
+  const occurredAt = DateTime.makeUnsafe("2026-03-17T19:13:00.000Z");
+  const event = { threadId: thread.id, occurredAt };
+  pushThreadEvent({
+    ...event,
+    id: EventId.make("held-question-item"),
+    type: "turn-item.updated",
+    payload: {
+      id: TurnItemId.make("held-question-item"),
+      threadId: thread.id,
+      runId: null,
+      nodeId,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 10,
+      status: "waiting",
+      title: null,
+      startedAt: occurredAt,
+      completedAt: null,
+      updatedAt: occurredAt,
+      type: "user_input_request",
+      requestId,
+      questions: ["Which database?", "Which region?"].map((question, index) => ({
+        id: `question-${index}`,
+        header: `Choice ${index + 1}`,
+        question,
+        options: [{ label: "First", description: "The default" }],
+        multiSelect: false,
+      })),
+    },
+  });
+  pushThreadEvent({
+    ...event,
+    id: EventId.make("held-question-request"),
+    type: "runtime-request.updated",
+    payload: {
+      id: requestId,
+      nodeId,
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "message" },
+      createdAt: occurredAt,
+      resolvedAt: null,
+    },
+  });
+
+  const bar = page.getByRole("button", { name: "Agent asked 2 questions · Open" });
+  const option = page.getByRole("button", { name: /^First/ });
+  await expect.element(bar).toBeVisible();
+  await expect.element(option).not.toBeInTheDocument();
+  await expect.element(editor).toHaveTextContent("Half a thought");
+
+  await userEvent.click(bar);
+  await expect.element(option).toBeVisible();
+  await expect.element(bar).not.toBeInTheDocument();
+  await expect.element(editor).not.toHaveTextContent("Half a thought");
+
+  // The draft kept behind the question must not hide it again on the way back.
+  const openThread = (threadId: ThreadId) =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId },
+    });
+  await openThread(other.id);
+  await expect.element(option).not.toBeInTheDocument();
+  await openThread(thread.id);
+  await expect.element(option).toBeVisible();
+  expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id))).toBe("Half a thought");
 });
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
