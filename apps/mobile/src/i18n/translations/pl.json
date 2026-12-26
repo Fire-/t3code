@@ -7682,6 +7682,8 @@
   "8006e6f0f5eca085": ["Otwórz zgłoszenie ", ["key"]],
   "aa39617918698ec0": [["count", "plural", { "few": [["count"], " powiązane zgłoszenia"], "many": [["count"], " powiązanych zgłoszeń"], "one": [["count"], " powiązane zgłoszenie"], "other": [["count"], " powiązanych zgłoszeń"] }]],
   "44cce1ae2a0c6181": "Uporządkuj wątki…",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "76381aba1fa60acd": "Spróbuj skopiować ten wątek ponownie.",
   "898d04352debc06e": "Otwiera wątek",
   "a94f4f487f873c7c": "Szkic",
