@@ -868,11 +868,13 @@ it.live("a chosen thread or task title names the branch without asking a model",
           }),
           title,
           titleRenamed: true,
+          settleWhenDone: true,
         });
         return yield* preparationSettled(launched.threadId);
       });
       const parent = yield* launch("first", "Expired sessions");
       assert.equal(parent.thread.branch, "t3/expired-sessions");
+      assert.isTrue(parent.thread.settleWhenDone);
       assert.equal(
         (yield* launch("second", "Expired sessions")).thread.branch,
         "t3/expired-sessions-1",
