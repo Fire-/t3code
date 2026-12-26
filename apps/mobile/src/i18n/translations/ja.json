@@ -7171,6 +7171,8 @@
   "8006e6f0f5eca085": ["Issue ", ["key"], " を開く"],
   "aa39617918698ec0": [["count", "plural", { "other": [["count"], " 件のリンクされた Issue"] }]],
   "44cce1ae2a0c6181": "スレッドを並べ替え…",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "76381aba1fa60acd": "このスレッドをもう一度コピーしてください。",
   "898d04352debc06e": "スレッドを開きます",
   "a94f4f487f873c7c": "下書き",

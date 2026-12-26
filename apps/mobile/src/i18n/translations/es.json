@@ -7161,6 +7161,8 @@
   "8006e6f0f5eca085": ["Abrir issue ", ["key"]],
   "aa39617918698ec0": [["count", "plural", { "one": [["count"], " issue vinculada"], "other": [["count"], " issues vinculadas"] }]],
   "44cce1ae2a0c6181": "Organizar hilos…",
+  "15056c7f32fec644": "Remove from top",
+  "36c3e3b93f780e8f": "Keep at top",
   "76381aba1fa60acd": "Prueba a copiar este hilo de nuevo.",
   "898d04352debc06e": "Abre el hilo",
   "a94f4f487f873c7c": "Borrador",
