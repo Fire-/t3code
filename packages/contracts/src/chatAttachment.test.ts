@@ -6,6 +6,7 @@ import {
   ChatAttachment,
   getProviderAttachmentLimitError,
   isImageOriginalAttachment,
+  isPathOnlyAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "./chatAttachment.ts";
 
@@ -76,3 +77,22 @@ it("leaves kept originals out of the inline image byte total", () => {
   assert.isUndefined(getProviderAttachmentLimitError([image, original, image, original]));
   assert.isDefined(getProviderAttachmentLimitError([image, unlinked, image, unlinked]));
 });
+
+it.effect("keeps a file's path-only mark through the wire form", () =>
+  Effect.gen(function* () {
+    const file = {
+      type: "file" as const,
+      id: "pending-00000000-0000-4000-8000-000000000005-wav",
+      name: "report.wav",
+      mimeType: "audio/wav",
+      sizeBytes: 64,
+      pathOnly: true as const,
+    };
+    const decoded = yield* decodeAttachment(yield* encodeAttachment(file));
+    assert.deepStrictEqual(decoded, file);
+    assert.isTrue(isPathOnlyAttachment(decoded));
+    const { pathOnly: _pathOnly, ...composerFile } = file;
+    assert.isFalse(isPathOnlyAttachment(composerFile));
+    assert.isFalse(isPathOnlyAttachment({ ...composerFile, type: "image", mimeType: "image/png" }));
+  }),
+);

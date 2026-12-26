@@ -1,3 +1,4 @@
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
@@ -4227,7 +4228,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         for (const attachment of attachments) {
           const path = host.resolveAttachmentPath(attachment);
           if (path === null) continue;
-          if (attachment.mimeType.startsWith("image/")) {
+          if (attachment.mimeType.startsWith("image/") && !isPathOnlyAttachment(attachment)) {
             const bytes = yield* fileSystem.readFile(path);
             images.push({
               type: "image",

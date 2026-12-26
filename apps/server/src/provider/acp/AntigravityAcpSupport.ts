@@ -1,3 +1,4 @@
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
@@ -458,11 +459,8 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
   let inlineMediaBytes = 0;
 
   for (const attachment of input.attachments ?? []) {
-    const isPastedText =
-      attachment.type === "file" &&
-      "source" in attachment &&
-      attachment.source?._tag === "pasted-text";
     // The text already carries the path; keep folded pastes lazy so agents can search without embedding the whole file.
+    const pathOnlyFile = isPathOnlyAttachment(attachment);
     const mimeType = attachment.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
     const image = attachment.type === "image" && IMAGE_MIME_TYPES.has(mimeType);
     const audio = attachment.type === "file" && AUDIO_MIME_TYPES.has(mimeType);
@@ -475,7 +473,7 @@ export const buildAntigravityPrompt = Effect.fn("buildAntigravityPrompt")(functi
     const isPathOnly =
       (attachment.type === "image" && (!image || input.promptCapabilities?.image !== true)) ||
       (attachment.type === "file" &&
-        (isPastedText ||
+        (pathOnlyFile ||
           (audio
             ? input.promptCapabilities?.audio !== true
             : !(pdf || textFile) || input.promptCapabilities?.embeddedContext !== true)));
