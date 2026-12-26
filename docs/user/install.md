@@ -98,6 +98,7 @@ Open **Settings → Providers**, select the environment, and enable the provider
 | **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.          | [GitHub Copilot](./providers-copilot.md)  |
 | **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → More agents**.                                                                     | [ACP](./providers-acp.md)                 |
 | **Droid**          | Install [Droid](./providers-droid.md#set-up-droid), then run `droid` and sign in, or set `FACTORY_API_KEY`. Enable it in Settings → Providers. | [Droid](./providers-droid.md)             |
+| **Prime**          | Install [Prime](./providers-prime.md#set-up-prime), then run `prime-agent` and `/login`, or set `PRIME_API_KEY`.                               | [Prime](./providers-prime.md)             |
 
 - **Command**: If a CLI isn't on the server's `PATH` (common with version managers), set **Command** in the provider's settings.
 - **Updates**: Select an outdated provider and click **Update** (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
