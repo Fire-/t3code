@@ -1,5 +1,4 @@
 import {
-  CommandId,
   GitRefName,
   MessageId,
   ThreadId,
@@ -26,6 +25,11 @@ import * as Schema from "effect/Schema";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
+import {
+  autoRetryWasCancelled,
+  runEndedNoticeIds,
+  runFailureNoticeText,
+} from "../../../orchestration-v2/runFailureNotice.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
@@ -272,7 +276,7 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     const { scope, threads } = yield* loadCaller();
     const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
     const wait = { threadId: launched.threadId, runId: launched.runId };
-    const status =
+    const endedRun =
       environmentId === undefined
         ? yield* threads
             .waitForThread({
@@ -282,11 +286,14 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
               untilDelegatedWorkSettled: true,
             })
             .pipe(
-              Effect.map((result) => {
-                const run = result.timedOut ? undefined : (result.resultRun ?? result.run);
-                return run == null ? undefined : runOutcome(run);
-              }),
+              Effect.map((result) =>
+                result.timedOut ? undefined : (result.resultRun ?? result.run ?? undefined),
+              ),
             )
+        : undefined;
+    const status =
+      environmentId === undefined
+        ? endedRun && runOutcome(endedRun)
         : Option.isNone(forwarding)
           ? undefined
           : yield* forwarding.value
@@ -311,14 +318,29 @@ const notifyWhenLaunchEnds = Effect.fn("mcp.notifyWhenLaunchEnds")(
     // An archived or deleted caller is not woken; loadCaller refuses a deleted one.
     const { caller } = yield* loadCaller();
     if (status === undefined || caller === undefined || caller.archivedAt !== null) return;
-    const key = `${environmentId ?? "here"}:${launched.threadId}:${launched.runId}`;
+    const failed =
+      endedRun?.status === "failed"
+        ? yield* threads.getThreadRecords(launched.threadId, ["runs", "turnItems"], {
+            turnItemTypes: ["error", "system_notice"],
+            turnItemRunIds: [endedRun.id],
+          })
+        : undefined;
+    if (
+      failed !== undefined &&
+      endedRun !== undefined &&
+      failed.thread.deletedAt === null &&
+      autoRetryWasCancelled({ ...failed, run: endedRun })
+    )
+      return;
     const where = environmentId === undefined ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({
       type: "message.dispatch",
-      commandId: CommandId.make(`server:launch-notice:${key}`),
+      ...runEndedNoticeIds({ environmentId, threadId: launched.threadId, runId: launched.runId }),
       threadId: launched.callerId,
-      messageId: MessageId.make(`message:launch-notice:${key}`),
-      text: `The thread you launched, ${launched.link ?? launched.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${launched.threadId}${where}.`,
+      text:
+        failed !== undefined && endedRun !== undefined
+          ? runFailureNoticeText({ ...failed, run: endedRun })
+          : `The thread you launched, ${launched.link ?? launched.threadId}, ended: ${status}. Read it with t3_thread_read threadId ${launched.threadId}${where}.`,
       notification: {
         source: { kind: "system", launchedThreadId: launched.threadId },
         threads: [

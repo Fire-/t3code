@@ -546,6 +546,16 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
 );
 export type OrchestrationV2LimitRecoveryUpdate = typeof OrchestrationV2LimitRecoveryUpdate.Type;
 
+export const OrchestrationV2AutoRetry = Schema.Struct({
+  sourceRunId: RunId,
+  attempt: PositiveInt,
+  retryAt: IsoDateTime,
+  failureMessage: Schema.String,
+  providerInstanceId: ProviderInstanceId,
+});
+export type OrchestrationV2AutoRetry = typeof OrchestrationV2AutoRetry.Type;
+export const PROVIDER_AUTO_RETRY_MAX_ATTEMPTS = 3;
+
 /**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
@@ -665,6 +675,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  autoRetry: Schema.optional(Schema.NullOr(OrchestrationV2AutoRetry)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -1001,6 +1012,8 @@ export const OrchestrationV2Run = Schema.Struct({
   restartContinuationOfRunId: Schema.optional(RunId),
   manualContinuationOfRunId: Schema.optional(RunId),
   usageLimitContinuationOfRunId: Schema.optional(RunId),
+  autoRetryContinuationOfRunId: Schema.optional(RunId),
+  autoRetryAttempt: Schema.optional(PositiveInt),
   delegatedTaskId: Schema.optional(NodeId),
   workStartedAt: Schema.optional(Schema.DateTimeUtc),
   restartCancelledBackgroundWork: Schema.optional(
@@ -2927,6 +2940,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  autoRetry: Schema.optional(Schema.NullOr(OrchestrationV2AutoRetry)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3032,6 +3046,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
+  autoRetry: OrchestrationV2ThreadShell.fields.autoRetry,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
   pinOrderKey: OrchestrationV2ThreadShell.fields.pinOrderKey,
@@ -3920,6 +3935,8 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    /** Cancel the pending automatic retry of this run, and nothing else. */
+    cancelAutoRetryOfRunId: Schema.optional(RunId),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
@@ -4063,6 +4080,7 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePlanRef: Schema.optional(Schema.Struct({ threadId: ThreadId, planId: PlanId })),
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
+    autoRetryContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
@@ -4539,6 +4557,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     providerThreadId: ProviderThreadId,
     providerTurnId: ProviderTurnId,
+  }),
+  /** Internal so no client can arm or clear a pending automatic provider retry. */
+  Schema.Struct({
+    type: Schema.Literal("thread.auto-retry.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    autoRetry: Schema.NullOr(OrchestrationV2AutoRetry),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.background-work.settle"),

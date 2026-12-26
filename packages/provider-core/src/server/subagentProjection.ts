@@ -13,6 +13,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2AppThread,
   type OrchestrationV2Actor,
+  type OrchestrationV2AutoRetry,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2CreationSource,
   type OrchestrationV2DomainEvent,
@@ -447,6 +448,7 @@ export function delegatedTaskProgress(
     readonly providerThreads: ReadonlyArray<
       Pick<OrchestrationV2ThreadProjection["providerThreads"][number], "pendingBackgroundTasks">
     >;
+    readonly autoRetry?: Pick<OrchestrationV2AutoRetry, "sourceRunId"> | null | undefined;
   },
   options?: { readonly unsettled?: boolean },
 ) {
@@ -480,16 +482,18 @@ export function delegatedTaskProgress(
   const resultRun = workRuns
     .filter((run) => terminal(run.status) && (run.startedAt !== null || run.ordinal === 1))
     .toSorted((a, b) => (runRanAfter(a, b) ? -1 : runRanAfter(b, a) ? 1 : 0))[0];
+  const awaitsAutoRetry =
+    resultRun !== undefined && projection.autoRetry?.sourceRunId === resultRun.id;
   return {
     state:
-      active || awaitsUserRun || resultRun === undefined
+      active || awaitsUserRun || awaitsAutoRetry || resultRun === undefined
         ? ("working" as const)
         : children
           ? ("waiting_for_children" as const)
           : ("result_available" as const),
     resultRun,
     /** Working only because of a held message the user wrote, which a cancel does not wait for. */
-    onlyAwaitsUserRun: awaitsUserRun && !active && resultRun !== undefined,
+    onlyAwaitsUserRun: awaitsUserRun && !active && !awaitsAutoRetry && resultRun !== undefined,
   };
 }
 

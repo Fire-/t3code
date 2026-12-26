@@ -46,6 +46,20 @@ it("redacts credentials and URL secrets from provider failures", () => {
   assert.notInclude(failure.message, "sk-abcdefghijklmnop");
 });
 
+it("preserves a valid resetAt on retryable failures of any class", () => {
+  const resetAt = "2026-10-19T12:05:00.000Z";
+  const failure = makeProviderFailure({
+    class: "provider_error",
+    message: "Provider asked to try again later.",
+    retryable: true,
+    resetAt,
+  });
+  assert.equal(failure.resetAt, resetAt);
+  assert.isUndefined(
+    makeProviderFailure({ class: "provider_error", message: "No reset", resetAt: "later" }).resetAt,
+  );
+});
+
 it("redacts credentials whose key names end in a credential word", () => {
   const failure = makeProviderFailure({
     code: '{"refresh_token":"code value"}',
