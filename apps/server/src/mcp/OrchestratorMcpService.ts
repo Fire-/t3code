@@ -1214,6 +1214,7 @@ function listItemFromShell(
     ...orchestratorMcpThreadReadOnly(shell),
     ...orchestratorMcpThreadMovedTo(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
+    ...(shell.supervisorThreadId == null ? {} : { supervisorThreadId: shell.supervisorThreadId }),
     ...(shell.archivedAt == null ? {} : { archivedAt: DateTime.formatIso(shell.archivedAt) }),
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
@@ -1409,6 +1410,9 @@ function threadDetail(
     ...(projection.thread.delegatedFrom == null
       ? {}
       : { delegatedFrom: projection.thread.delegatedFrom }),
+    ...(projection.thread.supervisorThreadId == null
+      ? {}
+      : { supervisorThreadId: projection.thread.supervisorThreadId }),
     runCount,
     itemCount,
     pendingRequestCount: projection.runtimeRequests.filter(

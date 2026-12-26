@@ -517,6 +517,8 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   movedTo: OrchestratorMcpThreadMovedTo,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  /** The thread woken when this one, not delegated, waits on an approval or question. */
+  supervisorThreadId: Schema.optional(ThreadId),
   /** Set on archived threads only. */
   archivedAt: Schema.optional(IsoDateTime),
   itemCount: NonNegativeInt,
@@ -607,6 +609,8 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   movedTo: OrchestratorMcpThreadMovedTo,
   /** The linked environment's thread that delegated this one; absent otherwise. */
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  /** The thread woken when this one, not delegated, waits on an approval or question. */
+  supervisorThreadId: Schema.optional(ThreadId),
   runCount: NonNegativeInt,
   itemCount: NonNegativeInt,
   pendingRequestCount: NonNegativeInt,

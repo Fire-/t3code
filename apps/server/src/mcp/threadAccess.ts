@@ -64,6 +64,7 @@ const suggestedThreadId = (threadId: ThreadId) => {
 
 // Attached-thread context ids are the thread id behind a `thread_` kind prefix.
 const attachedThreadContextPrefix = "thread_";
+const mcpPrefix = "mcp:";
 
 // A pasted link (bare, Markdown, or hosted) names its thread; only this environment's can be read here.
 const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) => {
@@ -74,6 +75,9 @@ const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) =>
       threadId.length > attachedThreadContextPrefix.length
     ) {
       ids.push(ThreadId.make(threadId.slice(attachedThreadContextPrefix.length)));
+    }
+    if (threadId.startsWith(mcpPrefix) && threadId.length > mcpPrefix.length) {
+      ids.push(ThreadId.make(threadId.slice(mcpPrefix.length)));
     }
     return ids.flatMap((id) => {
       const suggested = suggestedThreadId(id);
@@ -90,7 +94,7 @@ const candidateThreadIds = (threadId: ThreadId, environmentId: EnvironmentId) =>
 };
 
 /**
- * Agents paste bare uuids for `mcp:<uuid>` threads, bare hashes for `mcp:launch:<hash>` threads, unencoded delegated-task ids, `thread_` attached-thread context ids, and thread links.
+ * Agents paste bare uuids for `mcp:<uuid>` threads, bare hashes for `mcp:launch:<hash>` threads, unencoded delegated-task ids, `thread_` attached-thread context ids, imported thread ids with an `mcp:` put before them, and thread links.
  * The id is never rewritten, so permission checks keyed on it still hold; the miss
  * only names a live thread the caller could read by its full id. Ids from another
  * machine miss here too. The link hint is static: listing links probes peers.
