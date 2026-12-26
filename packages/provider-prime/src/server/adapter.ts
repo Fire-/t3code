@@ -501,6 +501,8 @@ interface ActivePrimeTurn {
   readonly toolArgs: Map<string, unknown>;
   /** Accumulated ipython stream chunks, by tool call. */
   readonly toolOutput: Map<string, string>;
+  /** Shell output bytes already streamed, by tool call. */
+  readonly commandOutputBytes: Map<string, number>;
   readonly toolStartedAt: Map<string, DateTime.Utc>;
   /** Tool calls started without a matching end, by tool name, so a terminal can close them. */
   readonly openToolCalls: Map<string, string>;
@@ -1264,6 +1266,35 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           { discard: true },
         );
 
+      const emitCommandOutput = (turn: ActivePrimeTurn, toolCallId: string, chunk: string) =>
+        emit({
+          type: "command_output.delta",
+          driver: PRIME_PROVIDER,
+          threadId: turn.turnInput.threadId,
+          itemId: idAllocator.derive.turnItemFromProviderItem({
+            driver: PRIME_PROVIDER,
+            nativeItemId: toolCallId,
+          }),
+          chunk,
+        });
+
+      // Prime's shell resends the whole output tail on every update; stored snapshots grow quadratically.
+      const emitCommandOutputDelta = (turn: ActivePrimeTurn, toolCallId: string, result: unknown) =>
+        Effect.suspend(() => {
+          const text = contentText(recordField(result, "content"));
+          const tail = Buffer.from(text, "utf8");
+          const totalBytes =
+            recordNumber(recordField(recordField(result, "details"), "truncation"), "totalBytes") ??
+            tail.length;
+          const previousBytes = turn.commandOutputBytes.get(toolCallId) ?? 0;
+          turn.commandOutputBytes.set(toolCallId, totalBytes);
+          if (totalBytes <= previousBytes) return Effect.void;
+          let start = Math.max(0, tail.length - (totalBytes - previousBytes));
+          while (start < tail.length && (tail[start]! & 0xc0) === 0x80) start++;
+          const chunk = tail.subarray(start).toString("utf8");
+          return chunk.length === 0 ? Effect.void : emitCommandOutput(turn, toolCallId, chunk);
+        });
+
       const emitToolItem = Effect.fnUntraced(function* (
         turn: ActivePrimeTurn,
         event: PrimeRpcRecord,
@@ -1279,22 +1310,23 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         } else if (phase === "end") {
           turn.openToolCalls.delete(toolCallId);
         }
+        if (phase === "update" && (toolName === "bash" || toolName === "powershell")) {
+          yield* emitCommandOutputDelta(turn, toolCallId, event["partialResult"]);
+          return;
+        }
+        // ipython updates are single stream chunks, unlike the shell's cumulative ones.
+        if (phase === "update" && toolName === "ipython") {
+          const update = primeIpythonUpdate(event["partialResult"]);
+          if (update.type === "progress") return;
+          turn.toolOutput.set(toolCallId, (turn.toolOutput.get(toolCallId) ?? "") + update.text);
+          yield* emitCommandOutput(turn, toolCallId, update.text);
+          return;
+        }
         const args = event["args"] ?? turn.toolArgs.get(toolCallId);
         const completed = phase === "end";
         const isError = event["isError"] === true;
         const resultRecord = completed ? event["result"] : event["partialResult"];
-        // ipython updates are single stream chunks, unlike Pi's cumulative ones.
-        let streamedOutput: string | undefined;
-        if (toolName === "ipython") {
-          if (phase === "update") {
-            const update = primeIpythonUpdate(resultRecord);
-            if (update.type === "progress") return;
-            streamedOutput = (turn.toolOutput.get(toolCallId) ?? "") + update.text;
-            turn.toolOutput.set(toolCallId, streamedOutput);
-          } else {
-            streamedOutput = turn.toolOutput.get(toolCallId);
-          }
-        }
+        const streamedOutput = toolName === "ipython" ? turn.toolOutput.get(toolCallId) : undefined;
         const emittedAt = yield* DateTime.now;
         const startedAt = turn.toolStartedAt.get(toolCallId) ?? emittedAt;
         turn.toolStartedAt.set(toolCallId, startedAt);
@@ -1326,7 +1358,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         } as const;
         if (mapped?.type === "command_execution") {
           const { status: _status, ...item } = mapped;
-          const output = phase === "update" ? streamedOutput : (item.output ?? streamedOutput);
+          const output = item.output ?? streamedOutput;
           yield* emit({
             type: "turn_item.updated",
             driver: PRIME_PROVIDER,
@@ -3074,6 +3106,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               streamItems: new Map(),
               toolArgs: new Map(),
               toolOutput: new Map(),
+              commandOutputBytes: new Map(),
               toolStartedAt: new Map(),
               openToolCalls: new Map(),
               interrupted: false,

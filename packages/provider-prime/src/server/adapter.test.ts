@@ -3883,6 +3883,23 @@ describe("PrimeAdapterV2", () => {
             running.turnItem.status === "running" &&
             running.turnItem.input === "echo hello",
         );
+        // Prime resends the whole output so far every 100 ms; each snapshot item is a stored row.
+        // Past its limit Prime sends only the tail, with the running total in details.truncation.
+        for (const [text, totalBytes] of [
+          ["hel", undefined],
+          ["hello", undefined],
+          ["lo\n\u00e9!", 9],
+        ] as const) {
+          yield* fake.emit({
+            type: "tool_execution_update",
+            toolCallId: "shell-call",
+            toolName,
+            partialResult: {
+              content: [{ type: "text", text }],
+              ...(totalBytes === undefined ? {} : { details: { truncation: { totalBytes } } }),
+            },
+          });
+        }
         yield* fake.emit({
           type: "tool_execution_end",
           toolCallId: "shell-call",
@@ -3894,10 +3911,18 @@ describe("PrimeAdapterV2", () => {
             ...(legacy ? {} : { structuredContent: { exit_code: exitCode } }),
           },
         });
-        const completed = yield* takeEvent(
-          (event) =>
-            event.type === "turn_item.updated" && event.turnItem.type === "command_execution",
-        );
+        const chunks: Array<string> = [];
+        let completed: ProviderAdapter.ProviderAdapterEvent;
+        while (true) {
+          completed = yield* takeEvent(
+            (event) =>
+              event.type === "command_output.delta" ||
+              (event.type === "turn_item.updated" && event.turnItem.type === "command_execution"),
+          );
+          if (completed.type !== "command_output.delta") break;
+          chunks.push(completed.chunk);
+        }
+        assert.deepStrictEqual(chunks, ["hel", "lo", "\n\u00e9!"]);
         assert.isTrue(
           completed.type === "turn_item.updated" &&
             completed.turnItem.type === "command_execution" &&
@@ -9014,10 +9039,15 @@ describe("Prime tool mapping", () => {
     yield* fake.emit({ type: "response", command: "prompt", success: true });
     yield* fake.emit({ type: "agent_start" });
     const items: Array<TurnItem> = [];
-    /** Waits for the next item update matching the predicate, keeping every item seen. */
+    const chunks: Array<{ readonly itemId: string; readonly chunk: string }> = [];
+    /** Waits for the next item update matching the predicate, keeping every item and output chunk seen. */
     const nextItem = (predicate: (item: TurnItem) => boolean) =>
       Effect.map(
         takeEvent((event) => {
+          if (event.type === "command_output.delta") {
+            chunks.push({ itemId: event.itemId, chunk: event.chunk });
+            return false;
+          }
           if (event.type !== "turn_item.updated") return false;
           items.push(event.turnItem);
           return predicate(event.turnItem);
@@ -9026,7 +9056,9 @@ describe("Prime tool mapping", () => {
       );
     const itemsFor = (nativeId: string) =>
       items.filter((item) => item.nativeItemRef?.nativeId === nativeId);
-    return { fake, nextItem, itemsFor };
+    const chunksFor = (itemId: string) =>
+      chunks.filter((entry) => entry.itemId === itemId).map((entry) => entry.chunk);
+    return { fake, takeEvent, nextItem, itemsFor, chunksFor };
   });
 
   const ipythonCode = "for i in range(3):\n    print(i)\nedit('src/a.py')";
@@ -9035,7 +9067,7 @@ describe("Prime tool mapping", () => {
     "[VAL-TOOL-001][VAL-TOOL-002] ipython streams as one command execution, the heartbeat adds no output, and its diffs add a file change",
     () =>
       Effect.gen(function* () {
-        const { fake, nextItem, itemsFor } = yield* openToolTurn();
+        const { fake, nextItem, itemsFor, chunksFor } = yield* openToolTurn();
         yield* fake.emit({
           type: "tool_execution_start",
           toolCallId: "cell-1",
@@ -9068,14 +9100,6 @@ describe("Prime tool mapping", () => {
             partialResult,
           });
         }
-        const streamed = yield* nextItem(
-          (item) =>
-            item.nativeItemRef?.nativeId === "cell-1" &&
-            item.type === "command_execution" &&
-            item.output === "0\n1\n",
-        );
-        assert.equal(streamed.status, "running");
-
         yield* fake.emit({
           type: "tool_execution_end",
           toolCallId: "cell-1",
@@ -9113,6 +9137,11 @@ describe("Prime tool mapping", () => {
         assert.include(fileChange.diffStr, "+++ src/b.py");
         assert.notEqual(fileChange.id, completed.id);
 
+        assert.deepEqual(
+          chunksFor(completed.id),
+          ["0\n", "1\n"],
+          "start-up and heartbeat updates stream nothing",
+        );
         const cellUpdates = itemsFor("cell-1");
         assert.deepEqual(
           cellUpdates.map((item) => [
@@ -9121,15 +9150,68 @@ describe("Prime tool mapping", () => {
           ]),
           [
             ["running", undefined],
-            ["running", "0\n"],
-            ["running", "0\n1\n"],
             ["completed", "0\n1\n2\n"],
           ],
-          "start-up and heartbeat updates emit nothing",
+          "running output streams as deltas, not as stored snapshots",
         );
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { toolName: "ipython", args: { code: "for p in glob('**/*.md'): print(p)" } },
+    { toolName: "bash", args: { command: "find . -name '*.md'" } },
+  ])("$toolName output costs bytes linear in its stream length", ({ toolName, args }) =>
+    Effect.gen(function* () {
+      const { fake, takeEvent } = yield* openToolTurn();
+      // What the adapter emits for one call whose output arrives as `lines` updates.
+      const streamBytes = Effect.fnUntraced(function* (toolCallId: string, lines: number) {
+        yield* fake.emit({ type: "tool_execution_start", toolCallId, toolName, args });
+        let output = "";
+        for (let index = 0; index < lines; index++) {
+          const line = `/repo/node_modules/pkg/docs/guide/${String(index).padStart(6, "0")}.md\n`;
+          output += line;
+          yield* fake.emit({
+            type: "tool_execution_update",
+            toolCallId,
+            toolName,
+            args,
+            // An ipython update is one new chunk; bash resends the whole output so far.
+            partialResult: {
+              content: [{ type: "text", text: toolName === "ipython" ? line : output }],
+              details: { status: "ok" },
+            },
+          });
+        }
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId,
+          toolName,
+          isError: false,
+          result: {
+            content: [{ type: "text", text: output }],
+            details: { status: "ok", stdout: output, stderr: "", exitCode: 0 },
+          },
+        });
+        let bytes = 0;
+        while (true) {
+          const event = yield* takeEvent(
+            (event) =>
+              event.type === "command_output.delta" ||
+              (event.type === "turn_item.updated" &&
+                event.turnItem.nativeItemRef?.nativeId === toolCallId),
+          );
+          bytes += JSON.stringify(event).length;
+          if (event.type === "turn_item.updated" && event.turnItem.status === "completed") {
+            return bytes;
+          }
+        }
+      });
+      const short = yield* streamBytes("short-call", 50);
+      const long = yield* streamBytes("long-call", 200);
+      // Four times the lines must cost about four times the bytes; a snapshot per update costs ~16x.
+      assert.isBelow(long / short, 5, `${short} bytes for 50 lines, ${long} bytes for 200 lines`);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect(
     "[VAL-TOOL-003] a failed ipython cell ends as a failed command execution with the error text",
     () =>
