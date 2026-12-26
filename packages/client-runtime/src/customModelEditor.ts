@@ -310,6 +310,7 @@ const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, strin
   [ProviderDriverKind.make("opencode")]: "openai/gpt-5",
   [ProviderDriverKind.make("githubCopilot")]: "claude-sonnet-5.6",
   [ProviderDriverKind.make("pi")]: "anthropic/claude-sonnet-5",
+  [ProviderDriverKind.make("droid")]: "claude-opus-5-5",
 };
 
 export const customModelPlaceholder = (driver: ProviderDriverKind | null): string =>

@@ -1508,6 +1508,8 @@ export const OrchestrationV2ProviderThread = Schema.Struct({
   goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
+  /** The provider runs this thread with its telemetry and cloud sync off. Never cleared once set. */
+  isPrivate: Schema.optional(Schema.Literal(true)),
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
 });
@@ -2457,6 +2459,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       message: Schema.String,
       level: Schema.optional(OrchestrationV2SystemNoticeLevel),
       mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+      /** The provider switched models on its own; clients mark it like a user's switch. */
+      modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     }),
     Schema.Struct({
       ...base,
@@ -2908,6 +2912,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   goal: Schema.optional(Schema.NullOr(OrchestrationV2ProviderGoal)),
+  /** The instance whose provider runs the active provider thread private. Absent from older servers. */
+  privateInstanceId: Schema.optional(ProviderInstanceId),
   itemCount: NonNegativeInt,
   visibleItemCount: NonNegativeInt,
   createdAt: Schema.DateTimeUtc,
@@ -3012,6 +3018,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   runningSubagentCount: OrchestrationV2ThreadShell.fields.runningSubagentCount,
   providerInstanceHistory: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
   goal: OrchestrationV2ThreadShell.fields.goal,
+  privateInstanceId: OrchestrationV2ThreadShell.fields.privateInstanceId,
   itemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.itemCount),
   visibleItemCount: Schema.optionalKey(OrchestrationV2ThreadShell.fields.visibleItemCount),
   createdAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdAt),

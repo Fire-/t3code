@@ -5494,6 +5494,8 @@
   "d6a4c0d3faa2a88f": "Wybierz modele",
   "b8ba96d6ea8437bd": [["count", "plural", { "few": [["models"], ", ", ["count"], " więcej"], "many": [["models"], ", ", ["count"], " więcej"], "one": [["models"], ", ", ["count"], " więcej"], "other": [["models"], ", ", ["count"], " więcej"] }]],
   "95fcf13ff18f4fd5": "Wybór modeli jest wyłączony",
+  "c9f3d12ba7277b29": "Prywatny",
+  "ba32355b4f818db9": "Prywatny",
   "3c51037d13118ac9": ["Otwórz konfigurację dostawcy, aby zainstalować ", ["provider"], " w tym środowisku."],
   "6a49813d2ae570a1": "Otwórz konfigurację dostawcy, aby zalogować się przez Google.",
   "f376b78c2218f894": "Otwórz konfigurację dostawcy, aby się zalogować.",
@@ -7526,21 +7528,6 @@
   "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
-  "b4279af606b15e73": [["count", "plural", { "few": ["Zaimportowano ", ["count"], " wątki."], "many": ["Zaimportowano ", ["count"], " wątków."], "one": ["Zaimportowano ", ["count"], " wątek."], "other": ["Zaimportowano ", ["count"], " wątków."] }]],
-  "4f68d674d19acce9": [["count", "plural", { "few": ["Nie udało się zaimportować ", ["count"], " wątków."], "many": ["Nie udało się zaimportować ", ["count"], " wątków."], "one": ["Nie udało się zaimportować ", ["count"], " wątku."], "other": ["Nie udało się zaimportować ", ["count"], " wątków."] }]],
-  "3dee4a71a8960eab": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Zaimportowano ", ["count"], " wątki. Część historii wątków nie została zaimportowana."],
-        "many": ["Zaimportowano ", ["count"], " wątków. Część historii wątków nie została zaimportowana."],
-        "one": ["Zaimportowano ", ["count"], " wątek. Część historii wątków nie została zaimportowana."],
-        "other": ["Zaimportowano ", ["count"], " wątków. Część historii wątków nie została zaimportowana."]
-      }
-    ]
-  ],
-  "8931b7c24573e388": "Nie udało się zaimportować historii wątków.",
   "9d83a31eea8780ee": [["count", "plural", { "few": [["count"], " foldery"], "many": [["count"], " folderów"], "one": [["count"], " folder"], "other": [["count"], " folderów"] }]],
   "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
@@ -10319,12 +10306,15 @@
   "ff2683cc0fc0098e": ["Dodaj ", ["name"], " do ulubionych"],
   "f3f28e2408689268": "niestandardowy",
   "e0f88f83bf61971c": "Usuń",
+  "78b8836068e85fa0": "Wątki na tym modelu działają z wyłączoną telemetrią i synchronizacją w chmurze dostawcy i pozostają prywatne po zmianie modelu.",
+  "61bb9fcc5ca8f5f1": ["Uruchamiaj ", ["name"], " prywatnie"],
   "6b8b811cc2ca7614": ["Pokazuj ", ["name"], " w selektorze modeli"],
   "f68ed8825779e084": "Nie ma jeszcze modeli. Pojawią się tutaj po skonfigurowaniu tego dostawcy.",
   "1f52ac7bf9eba697": "Dodaj model niestandardowy",
   "91bccaef24c10509": "To połączenie nie ma uprawnienia do zmiany ustawień w wybranym środowisku.",
   "66de5cd574abe427": "Wyłącz model, aby ukryć go w selektorze modeli.",
   "b6ad307ba765d6f4": "Edytuj nazwę i opcje",
+  "cc68942b3a886fdb": "Prywatny",
   "6dd647ab5f06aad0": "Argumenty uruchamiania",
   "edc61db5a86061b3": "Automatyczne kompaktowanie po",
   "7fd508716da071e1": "Kompaktuj bezczynne wątki",
@@ -14081,5 +14071,9 @@
   "bb1270b2126e33f3": ["W środowiskach: ", ["count"]],
   "7411bdeb7cecff5d": ["Wylogować wszystkich pozostałych klientów na ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Wylogować wszystkich pozostałych klientów w środowiskach (", ["count"], ")?"],
-  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."]
+  "5effc6199cade99e": ["Połączenia z innych komputerów przestaną działać: ", ["machines"], "."],
+  "eae02a6b4bb9edd5": "No threads to import",
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
+  "9e43704bbe0cbc72": "droid factory"
 }

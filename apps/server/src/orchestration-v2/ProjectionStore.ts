@@ -2769,6 +2769,10 @@ export function threadShellFromProjection(
       projection.providerThreads,
       projection.thread.activeProviderThreadId,
     ),
+    ...privateInstanceForShell(
+      projection.providerThreads,
+      projection.thread.activeProviderThreadId,
+    ),
     itemCount: activeLocalTurnItems(projection).length,
     visibleItemCount: projection.visibleTurnItems.length,
     createdAt: projection.thread.createdAt,
@@ -2824,6 +2828,14 @@ function activeProviderGoalForShell(
   activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
 ): OrchestrationV2ThreadShell["goal"] {
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
+}
+
+function privateInstanceForShell(
+  providerThreads: ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>,
+  activeProviderThreadId: OrchestrationV2ThreadProjection["thread"]["activeProviderThreadId"],
+): Pick<OrchestrationV2ThreadShell, "privateInstanceId"> {
+  const active = providerThreads.find((thread) => thread.id === activeProviderThreadId);
+  return active?.isPrivate === true ? { privateInstanceId: active.providerInstanceId } : {};
 }
 
 export function isSilentRunForShell(
@@ -2953,6 +2965,7 @@ type ShellThreadState = {
   readonly runningSubagentCount: number;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
   readonly goal: OrchestrationV2ThreadShell["goal"];
+  readonly privateInstanceId: OrchestrationV2ThreadShell["privateInstanceId"];
   readonly itemCount: number;
   readonly updatedAt: OrchestrationV2ThreadProjection["updatedAt"];
 };
@@ -3056,6 +3069,9 @@ function shellFromState(input: {
       : {}),
     providerInstanceHistory: input.state.providerInstanceHistory,
     goal: input.state.goal,
+    ...(input.state.privateInstanceId === undefined
+      ? {}
+      : { privateInstanceId: input.state.privateInstanceId }),
     itemCount: input.state.itemCount,
     visibleItemCount: input.visibleItemCount,
     createdAt: input.state.thread.createdAt,
@@ -14349,6 +14365,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             providerThreadsByThreadId.get(thread.id) ?? [],
             thread.activeProviderThreadId,
           ),
+          privateInstanceId: privateInstanceForShell(
+            providerThreadsByThreadId.get(thread.id) ?? [],
+            thread.activeProviderThreadId,
+          ).privateInstanceId,
           itemCount,
           updatedAt: thread.updatedAt,
         } satisfies ShellThreadState;
