@@ -15,6 +15,7 @@ import {
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
+import { isImageOriginalAttachment } from "@t3tools/contracts/chatAttachment";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
   resolveUserMessageDelivery,
@@ -39,6 +40,7 @@ import {
   type ChatFileAttachment,
   isFileAttachment,
   isImageAttachment,
+  isShownImageAttachment,
   isVideoAttachment,
 } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
@@ -65,6 +67,7 @@ import {
   buildAttachmentVideoAsset,
   buildAttachmentVideoPreview,
   buildExpandedImagePreview,
+  expandImagesAsOriginals,
 } from "./ExpandedImagePreview";
 import {
   SNAP_SHOT_ATTACHMENT_FRAME_CLASS,
@@ -730,8 +733,11 @@ function UserTimelineRow({
   const messageWithPreviews = projectPreviews(row.message, (attachment) =>
     previewUrlsById.get(attachment.id),
   );
-  const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
-  const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
+  const userImages = (messageWithPreviews.attachments ?? []).filter(isShownImageAttachment);
+  // A shrunk image's kept original is for the agent; the image already shows it.
+  const userFiles = (row.message.attachments ?? [])
+    .filter(isFileAttachment)
+    .filter((attachment) => !isImageOriginalAttachment(attachment));
   const userVideos = userFiles.filter(isVideoAttachment);
   const userAudio = userFiles.filter(
     (file) =>
@@ -987,7 +993,11 @@ function UserTimelineRow({
           annotationImage={annotationImage}
           attachment={attachment}
           onExpandImage={(image) => {
-            const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
+            const preview = buildExpandedImagePreview(
+              expandImagesAsOriginals(userImages, messageWithPreviews.attachments ?? []),
+              image.id,
+              copySnapshot,
+            );
             if (preview) onImageExpand(preview);
           }}
           onOpenFile={onFileOpen}
@@ -1063,7 +1073,11 @@ function UserTimelineRow({
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={gt`Preview ${{ label: image.name }}`}
                 onClick={() => {
-                  const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
+                  const preview = buildExpandedImagePreview(
+                    expandImagesAsOriginals(regularImages, messageWithPreviews.attachments ?? []),
+                    image.id,
+                    copySnapshot,
+                  );
                   if (!preview) return;
                   ctx.onImageExpand(preview);
                 }}

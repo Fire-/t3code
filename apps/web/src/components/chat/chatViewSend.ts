@@ -1,5 +1,8 @@
 import { CommandId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import {
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  imageOriginalOf,
+} from "@t3tools/contracts/chatAttachment";
 import type {
   EnvironmentContextRecord,
   ThreadContextRecord,
@@ -19,6 +22,7 @@ import {
 import { readLocalApi } from "../../localApi";
 import {
   getUploadedAttachments,
+  getUploadedOriginals,
   refreshExpiredAttachmentUploads,
 } from "../../lib/attachmentUploadQueue";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -329,7 +333,16 @@ export async function rewindToMessage(input: {
         return [restored];
       });
       const chipsByAttachmentId = new Map<string, string>();
+      const keptOriginals = new Map<string, File>();
       files.forEach((file, index) => {
+        const sent = entry.attachments?.[index];
+        const originalOf = sent && imageOriginalOf(sent);
+        if (originalOf) keptOriginals.set(originalOf, file);
+      });
+      files.forEach((file, index) => {
+        const sent = entry.attachments?.[index];
+        // A kept original goes back inside its image, not as a file chip of its own.
+        if (sent && keptOriginals.has(imageOriginalOf(sent) ?? "")) return;
         const attachment = {
           // An annotation finds its screenshot by sharing its id.
           id: annotationIdByScreenshot.get(entry.attachments?.[index]?.id ?? "") ?? randomUUID(),
@@ -345,6 +358,9 @@ export async function rewindToMessage(input: {
             ...attachment,
             type: "image" as const,
             previewUrl: URL.createObjectURL(file),
+            ...(keptOriginals.has(original.id)
+              ? { original: keptOriginals.get(original.id)! }
+              : {}),
           };
           images.push(image);
           reference = imageContextReference(image);
@@ -581,7 +597,7 @@ export function prepareTurnAttachments(input: {
   readonly draftTarget: ComposerThreadTarget;
 }) {
   const { environmentId, usesAttachmentUploads, draftTarget } = input;
-  return Promise.all(
+  const turnAttachments = Promise.all(
     input.attachments.map(async (attachment) => {
       const m = await getMessages();
       if (usesAttachmentUploads) {
@@ -610,4 +626,14 @@ export function prepareTurnAttachments(input: {
       };
     }),
   );
+  if (!usesAttachmentUploads) return turnAttachments;
+  // Originals go last so each composer attachment keeps its index in the turn's list.
+  return turnAttachments.then((attachments) => [
+    ...attachments,
+    ...getUploadedOriginals({
+      environmentId,
+      images: input.attachments,
+      room: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - attachments.length,
+    }),
+  ]);
 }
