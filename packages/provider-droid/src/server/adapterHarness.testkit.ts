@@ -150,10 +150,11 @@ export const makeAdapter = Effect.fnUntraced(function* (
   homeDirectory = NO_HOME,
   // Off unless a test asks: the frames most tests assert predate the setting.
   hideBuiltInSubagents = false,
+  privateModels: DroidSettings["privateModels"] = {},
 ) {
   const make = makeDroidAdapterV2({
     instanceId: DROID_INSTANCE_ID,
-    settings: { enabled: true, binaryPath, customModels: [], hideBuiltInSubagents },
+    settings: { enabled: true, binaryPath, customModels: [], privateModels, hideBuiltInSubagents },
     environment: {},
     ...(continuationRequests === undefined ? {} : { continuationRequests }),
   }).pipe(
@@ -218,6 +219,10 @@ export interface OpenOptions {
   readonly homeDirectory?: string;
   /** The `hideBuiltInSubagents` setting `makeAdapter` builds with; off by default. */
   readonly hideBuiltInSubagents?: boolean;
+  /** The `privateModels` setting `makeAdapter` builds with; none by default. */
+  readonly privateModels?: DroidSettings["privateModels"];
+  /** The model the session opens on, before any thread or turn names one. */
+  readonly openModel?: string;
 }
 
 export const openRuntime = Effect.fnUntraced(function* (
@@ -235,11 +240,12 @@ export const openRuntime = Effect.fnUntraced(function* (
       options.continuationRequests,
       options.homeDirectory,
       options.hideBuiltInSubagents,
+      options.privateModels,
     ));
   const open = adapter.openSession({
     threadId: THREAD_ID,
     providerSessionId: SESSION_ID,
-    modelSelection: selection(effortOf(options)),
+    modelSelection: selection(effortOf(options), options.openModel ?? MODEL),
     runtimePolicy: policy(options.runtimeMode, options.interactionMode),
   });
   const runtime = yield* options.sessionScope === undefined

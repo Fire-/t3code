@@ -1,3 +1,4 @@
+import { isLanOrLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -62,6 +63,28 @@ export function parseDroidCustomModelRoutes(
     ];
   });
 }
+
+/**
+ * Droid's provider for OpenAI-compatible servers such as a local model server. An anthropic or
+ * openai entry on loopback is usually a proxy to the cloud, so only this provider defaults to Private.
+ */
+const LOCAL_MODEL_SERVER_PROVIDER = "generic-chat-completion-api";
+
+/**
+ * Private by default: a local model server on this machine or the LAN serves the custom model
+ * Droid selects by `modelId`. Settings and the adapter both decide through this.
+ */
+export const droidModelPrivateByDefault = (
+  routes: ReadonlyArray<DroidCustomModelRoute>,
+  modelId: string,
+): boolean => {
+  const route = routes.find((candidate) => candidate.id === modelId);
+  return (
+    route !== undefined &&
+    route.provider === LOCAL_MODEL_SERVER_PROVIDER &&
+    isLanOrLoopbackHost(new URL(route.endpoint).hostname)
+  );
+};
 
 /**
  * The id Droid selects a custom model by: its own `id`, or else one Droid derives from the

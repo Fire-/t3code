@@ -5,6 +5,13 @@ import {
 } from "@t3tools/client-runtime/custom-model-editor";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  type PrivateModels,
+  readPrivateModels,
+  unsavedPrivateChoices,
+  withoutPrivateChoice,
+  withPrivateModels,
+} from "@t3tools/client-runtime/model-privacy";
+import {
   nextProviderEnvironmentWithFieldSecret,
   nextProviderEnvironmentWithFieldValue,
   providerEnvironmentWithoutNames,
@@ -185,6 +192,26 @@ function useCustomModelSaves(
   return [current, update] as const;
 }
 
+/**
+ * Every Private switch writes the whole map, so a choice shows from the click until the config
+ * stream echoes it, and the next switch builds on it. A failed save drops it.
+ */
+function usePrivateModelSaves(
+  stored: PrivateModels,
+  save: (next: PrivateModels) => Promise<boolean>,
+) {
+  const [storedPending, setPending] = useState<PrivateModels>({});
+  const pending = unsavedPrivateChoices(storedPending, stored);
+  if (pending !== storedPending) setPending(pending);
+  const current = { ...stored, ...pending };
+  const update = useStableCallback(async (slug: string, value: boolean) => {
+    setPending((choices) => ({ ...choices, [slug]: value }));
+    if (await save({ ...current, [slug]: value })) return;
+    setPending((choices) => withoutPrivateChoice(choices, slug));
+  });
+  return [current, update] as const;
+}
+
 /** Everything about one provider: how it is doing, its account, how it starts, and its models. */
 export function ProviderInstanceDetail({
   environmentId,
@@ -288,6 +315,10 @@ export function ProviderInstanceDetail({
   const [customModels, updateCustomModels] = useCustomModelSaves(
     readInstanceCustomModels(instance),
     (next) => onUpdate(withCustomModels(instance, next)),
+  );
+  const [privateModels, updatePrivateModel] = usePrivateModelSaves(
+    readPrivateModels(instance.config),
+    (next) => onUpdate(withPrivateModels(instance, next)),
   );
   const readsUsage = Object.values(PROVIDER_PRESENTATION).some(
     (presentation) => presentation.driverKind === instance.driver,
@@ -757,6 +788,8 @@ export function ProviderInstanceDetail({
           onFavoriteModelsChange={onFavoriteModelsChange}
           onToggleFavorite={onToggleFavorite}
           onModelOrderChange={onModelOrderChange}
+          privateModels={privateModels}
+          onPrivateModelChange={updatePrivateModel}
         />
       ) : null}
     </>

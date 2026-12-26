@@ -594,24 +594,31 @@ const layerBase: Layer.Layer<
         readonly context_usage: string | null;
         readonly delivered_instructions: string | null;
         readonly updated_at: string | null;
+        readonly is_private: number | null;
       }>`
         SELECT
           json_extract(payload_json, '$.contextUsage') AS context_usage,
           json_extract(payload_json, '$.nativeMetadata.deliveredInstructions')
             AS delivered_instructions,
-          json_extract(payload_json, '$.updatedAt') AS updated_at
+          json_extract(payload_json, '$.updatedAt') AS updated_at,
+          json_extract(payload_json, '$.isPrivate') AS is_private
         FROM orchestration_v2_projection_provider_threads
         WHERE provider_thread_id = ${event.payload.id}
         LIMIT 1
       `;
       const stored = rows[0];
       if (stored === undefined) return event;
+      // A provider thread never stops being private, so a snapshot read before the stamp keeps it.
+      const kept =
+        stored.is_private === 1 && event.payload.isPrivate !== true
+          ? { ...event, payload: { ...event.payload, isPrivate: true as const } }
+          : event;
       const storedUpdatedAt =
         stored.updated_at === null ? null : DateTime.makeUnsafe(stored.updated_at);
       const olderSnapshot =
         storedUpdatedAt !== null &&
         DateTime.isGreaterThan(storedUpdatedAt, event.payload.updatedAt);
-      if (!keepStored && !olderSnapshot) return event;
+      if (!keepStored && !olderSnapshot) return kept;
       const contextUsage =
         stored.context_usage === null
           ? null
@@ -624,9 +631,9 @@ const layerBase: Layer.Layer<
           ? undefined
           : yield* decodeStoredDeliveredInstructions(stored.delivered_instructions);
       return {
-        ...event,
+        ...kept,
         payload: {
-          ...event.payload,
+          ...kept.payload,
           contextUsage,
           ...(snapshotInstructions === undefined && deliveredInstructions === undefined
             ? {}

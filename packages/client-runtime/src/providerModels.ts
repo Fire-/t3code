@@ -18,6 +18,7 @@ import { type M, type Msg, msg, part, plural } from "gt-i18n";
 
 import { readInstanceCustomModels, supportsCustomModels } from "./customModelEditor.ts";
 import { sortModelsForProviderInstance } from "./modelOrdering.ts";
+import { offersPrivateSwitch } from "./modelPrivacy.ts";
 import { isReasoningControl } from "./modelTraits.ts";
 import type { ProviderInstanceDescription } from "./providerInstanceSettings.ts";
 
@@ -402,16 +403,18 @@ export function providerModelLocks(input: {
   const settings = input.canWriteSettings
     ? null
     : msg("This connection lacks permission to change settings on the selected environment.");
+  const instanceConfig = (key: string) =>
+    project ??
+    (input.readOnly
+      ? msg`This session can view ${{ environment: input.environment }}'s providers but can't change their settings.`
+      : (managed(`providerInstances.${description.row.instanceId}`) ??
+        (description.locks?.configKeys.has(key) ? description.locks.reason : null)));
   return {
     /** Hiding and ordering. */
     lists: project ?? settings ?? managed(`providerModelPreferences.${description.row.instanceId}`),
     favorites: project ?? settings ?? managed("favorites"),
-    customModels:
-      project ??
-      (input.readOnly
-        ? msg`This session can view ${{ environment: input.environment }}'s providers but can't change their settings.`
-        : (managed(`providerInstances.${description.row.instanceId}`) ??
-          (description.locks?.configKeys.has("customModels") ? description.locks.reason : null))),
+    customModels: instanceConfig("customModels"),
+    privateModels: instanceConfig("privateModels"),
   };
 }
 
@@ -429,6 +432,7 @@ export function providerModelsNote(
     locks.lists,
     locks.favorites,
     ...(supportsCustomModels(driver) ? [locks.customModels] : []),
+    ...(rows.some(({ model }) => offersPrivateSwitch(model)) ? [locks.privateModels] : []),
   ].flatMap((reason) => (reason === null ? [] : [resolve(reason)]));
   return [
     ...(locks.lists === null && canReorderModels(rows)

@@ -21,6 +21,7 @@ describe("DroidSettings", () => {
       enabled: false,
       binaryPath: "droid",
       customModels: [],
+      privateModels: {},
       hideBuiltInSubagents: true,
     });
   });
@@ -41,6 +42,7 @@ describe("DroidSettings", () => {
     expect(formAnnotation("binaryPath")?.hidden).not.toBe(true);
     expect(formAnnotation("binaryPath")?.placeholder).toBe("droid");
     expect(formAnnotation("customModels")?.hidden).toBe(true);
+    expect(formAnnotation("privateModels")?.hidden).toBe(true);
     expect(formAnnotation("enabled")?.hidden).toBe(true);
     expect(Schema.resolveAnnotations(DroidSettings)?.providerSettingsFormSchema?.order).toEqual([
       "binaryPath",
@@ -54,6 +56,7 @@ describe("DroidSettings", () => {
       "customModels",
       "enabled",
       "hideBuiltInSubagents",
+      "privateModels",
     ]);
     expect(() => decodeDroidSettings({})).not.toThrow();
   });
@@ -64,6 +67,7 @@ describe("DroidSettings", () => {
       enabled: true,
       binaryPath: "droid",
       customModels: [],
+      privateModels: {},
       hideBuiltInSubagents: true,
     });
   });

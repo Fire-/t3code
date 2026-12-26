@@ -204,6 +204,7 @@ describe("DroidAdapterV2", () => {
             enabled: true,
             binaryPath: "droid",
             customModels: [],
+            privateModels: {},
             hideBuiltInSubagents: false,
           },
         }).pipe(
@@ -255,6 +256,7 @@ describe("DroidAdapterV2", () => {
               enabled: true,
               binaryPath: "/opt/droid/bin/droid",
               customModels: [],
+              privateModels: {},
               hideBuiltInSubagents: false,
             },
             environment: { PATH: "/opt/droid/bin" },

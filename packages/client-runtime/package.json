@@ -50,6 +50,7 @@
     "./model-option-memory": "./src/modelOptionMemory.ts",
     "./model-ordering": "./src/modelOrdering.ts",
     "./provider-models": "./src/providerModels.ts",
+    "./model-privacy": "./src/modelPrivacy.ts",
     "./tools-settings": "./src/toolsSettings.ts",
     "./tools-matrix": "./src/toolsMatrix.ts",
     "./acp-agents": "./src/acpAgents.ts",

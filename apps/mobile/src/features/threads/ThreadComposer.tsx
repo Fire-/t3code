@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { selectionRunsPrivate } from "@t3tools/client-runtime/model-privacy";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -951,6 +952,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
+        privateBadge={selectionRunsPrivate({
+          threadPrivateInstanceId: props.selectedThread.privateInstanceId,
+          selection: currentModelSelection,
+          providers: props.serverConfig?.providers,
+          settings: props.serverConfig?.settings,
+        })}
         onPress={openSettings}
       />
     </View>

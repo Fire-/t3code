@@ -16,6 +16,7 @@ import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
+import { isModelPrivate } from "@t3tools/contracts/model";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -80,6 +81,7 @@ import {
   type DroidMapperState,
   type DroidNotification,
 } from "./events.ts";
+import { droidModelPrivateByDefault, readDroidCustomModelRoutes } from "./factorySettings.ts";
 import {
   droidForkRewindMessageId,
   droidMessageIds,
@@ -108,6 +110,7 @@ import {
   type DroidApprovalRequest,
   type DroidUserInputRequest,
 } from "./requests.ts";
+import * as DroidPrivateThreads from "./privateThreads.ts";
 import {
   DroidRpcTerminatedError,
   makeDroidRpcRuntime,
@@ -695,50 +698,84 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
         T3CODE_THREAD_ID: input.threadId,
       };
-      const launch = makeDroidRpcRuntime({
-        binaryPath: options.settings.binaryPath || "droid",
-        cwd,
-        env: sessionEnvironment,
-        wrapLaunch: (launch) =>
-          agentScope.wrap({
-            ...launch,
-            name: "droid",
-            threadId: input.threadId,
-            env: sessionEnvironment,
-          }),
-        onSpawn: Effect.fnUntraced(function* (pid) {
-          const processScope = yield* Effect.scope;
-          yield* trackAgentProcess(agentScope, processScope, pid, "droid", input.threadId);
-          // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Droid runs.
-          const trackAgent = host.trackAgent;
-          if (trackAgent !== undefined) {
-            yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) =>
-              Effect.sync(release),
+      const stateFiles = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+        effect.pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+        );
+      /** An unreadable list counts no thread; a private one still carries the mark on its provider thread. */
+      const readPrivateThread = (threadId: ThreadId) =>
+        stateFiles(DroidPrivateThreads.isPrivateThread(host.paths.stateDir, threadId)).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              `Droid could not read the private threads list for ${threadId}: ${describeFailure(error)}`,
+            ).pipe(Effect.as(false)),
+          ),
+        );
+      const modelIsPrivate = Effect.fnUntraced(function* (
+        modelSelection: ProviderAdapter.ProviderAdapterTurnInput["modelSelection"],
+      ) {
+        const slug = resolveDroidModelId(modelSelection.model);
+        const { privateModels } = options.settings;
+        // Droid's settings file is read only for a model the user has not chosen for.
+        const byDefault = Object.hasOwn(privateModels, slug)
+          ? undefined
+          : droidModelPrivateByDefault(
+              yield* stateFiles(readDroidCustomModelRoutes(options.environment)),
+              slug,
             );
-          }
-        }),
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, pathService),
-        Effect.mapError(
-          (cause) =>
-            new ProviderAdapter.ProviderAdapterOpenSessionError({
-              driver: DROID_PROVIDER,
-              providerSessionId: input.providerSessionId,
-              cause,
+        return isModelPrivate(privateModels, slug, byDefault);
+      });
+      /** Set once a turn of this thread ran private or it forked a private thread; never cleared. */
+      let threadPrivate = yield* readPrivateThread(input.threadId);
+      const launch = (privateRun: boolean) =>
+        makeDroidRpcRuntime({
+          binaryPath: options.settings.binaryPath || "droid",
+          privateRun,
+          cwd,
+          env: sessionEnvironment,
+          wrapLaunch: (launch) =>
+            agentScope.wrap({
+              ...launch,
+              name: "droid",
+              threadId: input.threadId,
+              env: sessionEnvironment,
             }),
-        ),
-      );
-      const openProcess = Effect.fnUntraced(function* () {
+          onSpawn: Effect.fnUntraced(function* (pid) {
+            const processScope = yield* Effect.scope;
+            yield* trackAgentProcess(agentScope, processScope, pid, "droid", input.threadId);
+            // Its tools carry T3CODE_THREAD_ID, so port discovery must scan while Droid runs.
+            const trackAgent = host.trackAgent;
+            if (trackAgent !== undefined) {
+              yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) =>
+                Effect.sync(release),
+              );
+            }
+          }),
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, pathService),
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterOpenSessionError({
+                driver: DROID_PROVIDER,
+                providerSessionId: input.providerSessionId,
+                cause,
+              }),
+          ),
+        );
+      const openProcess = Effect.fnUntraced(function* (privateRun: boolean) {
         const processScope = yield* Scope.fork(scope);
-        const rpc = yield* launch.pipe(
+        const rpc = yield* launch(privateRun).pipe(
           Scope.provide(processScope),
           Effect.onError(() => Scope.close(processScope, Exit.void)),
         );
-        return { scope: processScope, rpc };
+        return { scope: processScope, rpc, privateRun };
       });
-      let process = yield* openProcess();
+      let process = yield* openProcess(
+        threadPrivate || (yield* modelIsPrivate(input.modelSelection)),
+      );
       let rpc = process.rpc;
       const now = yield* DateTime.now;
       let sessionEntity: OrchestrationV2ProviderSession = {
@@ -876,8 +913,22 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
       const boundNativeId = () => threadState?.providerThread.nativeThreadRef?.nativeId;
 
+      /** The adapter's copies of a thread record can predate the thread turning private. */
+      const privateMark = (
+        providerThread: OrchestrationV2ProviderThread,
+      ): OrchestrationV2ProviderThread =>
+        threadPrivate && providerThread.isPrivate !== true
+          ? { ...providerThread, isPrivate: true }
+          : providerThread;
       const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
-        Queue.offer(events, event).pipe(Effect.asVoid);
+        Queue.offer(
+          events,
+          event.type === "provider_thread.updated" &&
+            threadPrivate &&
+            event.providerThread.isPrivate !== true
+            ? { ...event, providerThread: { ...event.providerThread, isPrivate: true as const } }
+            : event,
+        ).pipe(Effect.asVoid);
 
       const updateProviderSession =
         /* Provider events include streaming deltas; avoid a span for each update. */
@@ -945,7 +996,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
       ) {
         for (const event of events) {
-          if (event.type === "provider_thread.updated") state.providerThread = event.providerThread;
+          if (event.type === "provider_thread.updated") {
+            state.providerThread = privateMark(event.providerThread);
+          }
           yield* emit(event);
         }
       });
@@ -2209,7 +2262,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           return yield* protocolError("initialize_session returned no sessionId");
         }
         const at = yield* DateTime.now;
-        const providerThread = bindThread(sessionId, row, appThreadId, at);
+        const providerThread = privateMark(bindThread(sessionId, row, appThreadId, at));
         const state: DroidThreadState = {
           providerThread,
           identity,
@@ -2256,7 +2309,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           ),
         );
         const at = yield* DateTime.now;
-        const providerThread = bindThread(nativeId, row, appThreadId, at);
+        const providerThread = privateMark(bindThread(nativeId, row, appThreadId, at));
         const state: DroidThreadState = {
           providerThread,
           identity: applied && identity !== undefined ? identity : loadedIdentity(result),
@@ -2287,6 +2340,38 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         Effect.Services<ReturnType<typeof adoptSessionLoaded>>
       > => adoptSessionLoaded(...args).pipe(Effect.map(({ state }) => state));
 
+      /** Records the thread as private before anything private reaches the process. */
+      const markThreadPrivate = Effect.fnUntraced(function* (threadId: ThreadId) {
+        if (threadPrivate) return;
+        threadPrivate = true;
+        yield* stateFiles(
+          DroidPrivateThreads.markPrivateThread(host.paths.stateDir, threadId),
+        ).pipe(
+          Effect.catch((error) =>
+            logWarning(
+              `Droid could not save thread ${threadId} as private: ${describeFailure(error)}`,
+            ),
+          ),
+        );
+      });
+
+      /** Moves the runtime to a new process started with or without the privacy flags. */
+      const replaceProcess = Effect.fnUntraced(function* (privateRun: boolean) {
+        const next = yield* openProcess(privateRun);
+        const previous = process;
+        process = next;
+        rpc = process.rpc;
+        yield* previous.rpc.close;
+        yield* Scope.close(previous.scope, Exit.void);
+        yield* watchProcess(process);
+      });
+
+      /** For a session about to be created or loaded while none is bound. */
+      const matchProcessPrivacy = (privateRun: boolean) =>
+        process.privateRun === privateRun
+          ? Effect.void
+          : restartGate.withPermits(1)(Effect.uninterruptible(replaceProcess(privateRun)));
+
       const ensureThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
       ) {
@@ -2310,6 +2395,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (threadState !== null) yield* retireBackground(threadState, "interrupted");
         threadState = null;
         known = {};
+        if (threadInput.existingProviderThread?.isPrivate === true) {
+          yield* markThreadPrivate(threadInput.threadId);
+        }
+        yield* matchProcessPrivacy(
+          threadPrivate || (yield* modelIsPrivate(threadInput.modelSelection)),
+        );
         const settings = desiredSettings(threadInput.runtimePolicy, threadInput.modelSelection);
         const state = yield* startSession(
           settings,
@@ -2340,6 +2431,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         if (current !== null) yield* retireBackground(current, "interrupted");
         threadState = null;
         known = {};
+        if (row.isPrivate === true) yield* markThreadPrivate(appThreadId ?? input.threadId);
+        if (threadPrivate) yield* matchProcessPrivacy(true);
         const identity = yield* readIdentity(appThreadId);
         const state = yield* adoptSession(
           nativeId,
@@ -2350,8 +2443,15 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         return state.providerThread;
       });
 
-      const refreshIdentity = Effect.fnUntraced(function* (
+      /**
+       * Restarts the process before a turn when the thread's identity changed or the turn needs the
+       * other privacy flags, and reloads the session there. A private turn never runs in a process
+       * started without the flags: when that restart cannot happen, the turn fails.
+       */
+      const refreshProcess = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+        privateRun: boolean,
+        continuation: boolean,
       ) {
         const current = threadState;
         const nativeId = current?.providerThread.nativeThreadRef?.nativeId;
@@ -2359,48 +2459,55 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           current === null ||
           nativeId == null ||
           nativeId !== turnInput.providerThread.nativeThreadRef?.nativeId ||
-          current.activeTurn !== null ||
-          hasBackgroundWork(current) ||
           ended ||
           closing ||
-          pendingWake !== null ||
-          (turnInput.message.createdBy === "agent" &&
-            turnInput.message.creationSource === "provider")
+          continuation
         )
           return;
+        const mustAddFlags = privateRun && !process.privateRun;
+        // Only a thread that never ran private goes back to a process without the flags.
+        const privacyChange = mustAddFlags || (!privateRun && !threadPrivate && process.privateRun);
+        if (current.activeTurn !== null || hasBackgroundWork(current) || pendingWake !== null) {
+          if (!mustAddFlags) return;
+          return yield* protocolError(
+            "Droid cannot restart with telemetry and cloud sync off while this thread has work running. Wait for it to finish or stop it, then send again.",
+          );
+        }
         const desired = yield* readIdentity(turnInput.threadId);
-        if (Option.isNone(desired) || current.identity === desired.value) return;
-        const identity = desired.value;
-        const settingsReady = yield* verifySessionIdentitySettings(droidHome, nativeId).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, pathService),
-          Effect.as(true),
-          Effect.catch((error) =>
-            logWarning(
-              `Droid could not update session identity for ${nativeId}: ${describeFailure(error)}`,
-            ).pipe(Effect.as(false)),
-          ),
-        );
-        if (!settingsReady) return;
+        const identity =
+          Option.isSome(desired) &&
+          current.identity !== desired.value &&
+          (yield* verifySessionIdentitySettings(droidHome, nativeId).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+            Effect.as(true),
+            Effect.catch((error) =>
+              logWarning(
+                `Droid could not update session identity for ${nativeId}: ${describeFailure(error)}`,
+              ).pipe(Effect.as(false)),
+            ),
+          ))
+            ? desired.value
+            : undefined;
+        if (!privacyChange && identity === undefined) return;
 
         yield* restartGate.withPermits(1)(
           Effect.uninterruptible(
             Effect.gen(function* () {
               if (ended || closing) return;
-              const next = yield* openProcess().pipe(
+              const restarted = yield* replaceProcess(
+                privacyChange ? privateRun : process.privateRun,
+              ).pipe(
+                Effect.as(true),
                 Effect.catch((error) =>
-                  logWarning(
-                    `Droid could not restart to apply thread identity: ${describeFailure(error)}`,
-                  ).pipe(Effect.as(undefined)),
+                  mustAddFlags
+                    ? Effect.fail(error)
+                    : logWarning(
+                        `Droid could not restart to apply thread identity: ${describeFailure(error)}`,
+                      ).pipe(Effect.as(false)),
                 ),
               );
-              if (next === undefined) return;
-              const previous = process;
-              process = next;
-              rpc = process.rpc;
-              yield* previous.rpc.close;
-              yield* Scope.close(previous.scope, Exit.void);
-              yield* watchProcess(process);
+              if (!restarted) return;
               yield* adoptSession(
                 nativeId,
                 current.providerThread,
@@ -2687,10 +2794,45 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           }
         }
       });
+      /**
+       * A turn runs private when its thread already does, when it continues a fork of a private
+       * thread, or when its model is private. A continuation sends nothing new, so no model counts.
+       */
+      const turnRunsPrivate = Effect.fnUntraced(function* (
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+        continuation: boolean,
+      ) {
+        if (threadPrivate || turnInput.providerThread.isPrivate === true) return true;
+        const { lineage } = turnInput.appThread;
+        if (
+          lineage.relationshipToParent === "fork" &&
+          lineage.parentThreadId !== null &&
+          (yield* readPrivateThread(lineage.parentThreadId))
+        ) {
+          return true;
+        }
+        return !continuation && (yield* modelIsPrivate(turnInput.modelSelection));
+      });
+
+      /** Settles which process a turn runs in before the turn sends anything. */
+      const prepareTurnProcess = Effect.fnUntraced(function* (
+        turnInput: ProviderAdapter.ProviderAdapterTurnInput,
+      ) {
+        // The turn the orchestrator starts for what Droid began on its own sends nothing: Droid
+        // is already running it, or has run it, and the user said nothing.
+        const continuation =
+          turnInput.message.createdBy === "agent" &&
+          turnInput.message.creationSource === "provider";
+        const privateRun = yield* turnRunsPrivate(turnInput, continuation);
+        yield* refreshProcess(turnInput, privateRun, continuation);
+        if (privateRun) yield* markThreadPrivate(turnInput.threadId);
+        return { continuation, privateRun };
+      });
+
       const startTurn = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       ) {
-        yield* refreshIdentity(turnInput);
+        const { continuation, privateRun } = yield* prepareTurnProcess(turnInput);
         const state = threadState;
         if (state === null) return yield* protocolError("Droid session has no registered thread");
         if (ended) return yield* protocolError("The Droid process has exited");
@@ -2706,11 +2848,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           return yield* protocolError("Droid turn requested for a different native session");
         }
 
-        // The turn the orchestrator starts for what Droid began on its own sends nothing: Droid
-        // is already running it, or has run it, and the user said nothing.
-        const continuation =
-          turnInput.message.createdBy === "agent" &&
-          turnInput.message.creationSource === "provider";
+        if (privateRun && !continuation && !process.privateRun) {
+          return yield* protocolError(
+            "Droid is not running with telemetry and cloud sync off for this private thread",
+          );
+        }
+        if (threadPrivate && state.providerThread.isPrivate !== true) {
+          yield* updateProviderThread(state, { isPrivate: true });
+        }
 
         // One frame covers runtime mode, interaction mode, model, and effort, and goes out only
         // when it would change something Droid is known to hold. The runtime mode stays the source
@@ -2761,10 +2906,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             : messageId;
           const startedAt = yield* DateTime.now;
           const startedAtMs = yield* Clock.currentTimeMillis;
-          state.providerThread = {
+          state.providerThread = privateMark({
             ...turnInput.providerThread,
             pendingBackgroundTasks: rosterOf(state),
-          };
+          });
           const providerTurn: OrchestrationV2ProviderTurn = {
             id: idAllocator.derive.providerTurn({
               driver: DROID_PROVIDER,
@@ -3331,7 +3476,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       const compactThread = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterTurnInput,
       ) {
-        yield* refreshIdentity(turnInput);
+        const { continuation, privateRun } = yield* prepareTurnProcess(turnInput);
         const state = threadState;
         if (state === null) return yield* protocolError("Droid session has no registered thread");
         if (ended) return yield* protocolError("The Droid process has exited");
@@ -3339,6 +3484,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           return yield* protocolError(
             `Droid provider thread ${turnInput.providerThread.id} already has an active turn`,
           );
+        }
+        if (privateRun && !continuation && !process.privateRun) {
+          return yield* protocolError(
+            "Droid is not running with telemetry and cloud sync off for this private thread",
+          );
+        }
+        if (threadPrivate && state.providerThread.isPrivate !== true) {
+          yield* updateProviderThread(state, { isPrivate: true });
         }
         const sameSession = () =>
           state.providerThread.nativeThreadRef?.nativeId ===
@@ -3359,10 +3512,10 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           }
           const startedAt = yield* DateTime.now;
           const startedAtMs = yield* Clock.currentTimeMillis;
-          state.providerThread = {
+          state.providerThread = privateMark({
             ...turnInput.providerThread,
             pendingBackgroundTasks: rosterOf(state),
-          };
+          });
           const providerTurn: OrchestrationV2ProviderTurn = {
             id: idAllocator.derive.providerTurn({
               driver: DROID_PROVIDER,
@@ -3494,6 +3647,14 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           if (wakePending()) {
             return yield* protocolError("Cannot fork a Droid session while a wake is pending");
           }
+          // A fork carries the source's conversation, so it is private when the source is.
+          if (
+            source.isPrivate === true ||
+            (source.appThreadId !== null && (yield* readPrivateThread(source.appThreadId)))
+          ) {
+            yield* markThreadPrivate(forkInput.targetThreadId);
+          }
+          if (threadPrivate) yield* matchProcessPrivacy(true);
           // The process goes on serving the fork, so even the source loads with the target's tools.
           const load = (sessionId: string) => loadSession(sessionId, forkInput.targetThreadId);
           const sourceLoaded = yield* load(sourceId).pipe(
@@ -3524,7 +3685,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             return { finalId, loaded: yield* load(finalId) };
           }).pipe(Effect.onError(() => returnToHosted(hosted)));
 
-          const providerThread: OrchestrationV2ProviderThread = {
+          const providerThread: OrchestrationV2ProviderThread = privateMark({
             ...bindThread(forked.finalId, undefined, forkInput.targetThreadId, yield* DateTime.now),
             ownerNodeId: forkInput.ownerNodeId ?? null,
             forkedFrom: {
@@ -3533,7 +3694,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
                 ? {}
                 : { providerTurnId: forkInput.providerTurnId }),
             },
-          };
+          });
           noteLoadedSession(forked.loaded);
           sessionUsage = undefined;
           if (hosted !== null) yield* retireBackground(hosted, "interrupted");
