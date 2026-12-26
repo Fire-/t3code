@@ -22,11 +22,13 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@t3tools/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import type { BackgroundJobId } from "@t3tools/contracts/backgroundJobs";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
+  backgroundJobIdOfTask,
   isPullRequestWatchTask,
   type PendingBackgroundWorkTask,
   pullRequestWatchTaskId,
@@ -51,6 +53,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";
 import { useReconciledThreadPullRequests } from "../../state/pullRequestObservations.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import {
   environmentThreadDetails,
@@ -320,9 +323,50 @@ function CommandOutput(props: {
   );
 }
 
+function StopJobButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly jobId: BackgroundJobId;
+  readonly title: string;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { environmentId, threadId } = props.threadRef;
+  const canStop = useAtomValue(serverEnvironment.stopBackgroundJob.permissionAtom(environmentId));
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    if (stopping || !canStop) return;
+    setStopping(true);
+    const result = await runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.stopBackgroundJob,
+      { environmentId, input: { threadId, jobId: props.jobId } },
+      { reportFailure: false },
+    );
+    setStopping(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      void showAlert(
+        mNow(msg("Could not stop the background job")),
+        errorDisplayMessage(squashAtomCommandFailure(result), mNow) ?? mNow(msg("Try again.")),
+      );
+    }
+  };
+  return (
+    <Pressable
+      onPress={() => void stop()}
+      accessibilityTitle={m(msg`Stop ${{ title: props.title }}`)}
+      layout={{ minHeight: 32, justifyContent: "center", paddingLeft: 8 }}
+      style={{ opacity: !canStop || stopping ? 0.4 : 1 }}
+    >
+      <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+        {stopping ? m(msg("Stopping...")) : m(msg({ context: "verb, button" })`Stop`)}
+      </Text>
+    </Pressable>
+  );
+}
+
 function WorkRow(props: {
   readonly row: Sections["work"][number];
-  readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef;
   readonly streams: boolean;
 }) {
   const theme = useTheme();
@@ -334,9 +378,20 @@ function WorkRow(props: {
   const command = commandDisplayText(pending?.command ?? execution?.input ?? "");
   const title = command && (!pending?.description || command === item.label) ? null : item.label;
   const showHeader = title !== null || item.needsUserAction;
-  const elapsed = execution ? (
-    <Elapsed environmentId={props.environmentId} timing={execution} />
-  ) : null;
+  const { environmentId } = props.threadRef;
+  const jobId = backgroundJobIdOfTask(item);
+  const controls = (
+    <>
+      {execution ? (
+        <Elapsed environmentId={environmentId} timing={execution} />
+      ) : pending?.startedAt ? (
+        <LiveElapsed environmentId={environmentId} startedAtMs={Date.parse(pending.startedAt)} />
+      ) : null}
+      {jobId === null ? null : (
+        <StopJobButton threadRef={props.threadRef} jobId={jobId} title={title ?? command} />
+      )}
+    </>
+  );
   const clipped =
     command.length > COMMAND_CHARS || command.split("\n", COMMAND_LINES + 1).length > COMMAND_LINES;
   const mono = monoFont === undefined ? {} : { font: monoFont };
@@ -360,7 +415,7 @@ function WorkRow(props: {
                 )
               : (title ?? "")}
           </Text>
-          {elapsed}
+          {controls}
         </View>
       ) : null}
       {command || execution ? (
@@ -401,12 +456,12 @@ function WorkRow(props: {
                   </Text>
                 ) : null}
               </View>
-              {showHeader ? null : elapsed}
+              {showHeader ? null : controls}
             </Pressable>
           ) : null}
           {props.streams && execution?.status === "running" ? (
             <CommandOutput
-              environmentId={props.environmentId}
+              environmentId={environmentId}
               threadId={pending?.sourceThreadId ?? execution.threadId}
               itemId={execution.id}
             />
@@ -670,12 +725,7 @@ export function ThreadBackgroundWorkScreen() {
               <View layout={{ height: 1 }} style={{ background: theme.border }} />
             ) : null}
             {work.map((row) => (
-              <WorkRow
-                key={row.item.taskId}
-                row={row}
-                environmentId={environmentId}
-                streams={streams}
-              />
+              <WorkRow key={row.item.taskId} row={row} threadRef={threadRef} streams={streams} />
             ))}
           </View>
         ) : null}

@@ -181,6 +181,7 @@ import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
+import * as BackgroundJobs from "./backgroundJobs/BackgroundJobs.ts";
 import * as HomeWidgets from "./homeWidgets.ts";
 import * as MemoryRequests from "./memory/MemoryRequests.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -3492,6 +3493,7 @@ const layerWsRpc = (
         const threadViewers = yield* ThreadViewers.ThreadViewers;
         const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
+        const backgroundJobs = yield* BackgroundJobs.BackgroundJobs;
         const homeWidgets = yield* HomeWidgets.HomeWidgetService;
         const memory = yield* MemoryRequests.make;
         const workflows = yield* Workflows.Workflows;
@@ -4120,6 +4122,10 @@ const layerWsRpc = (
           [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
             Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
               Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
+            ),
+          [WS_METHODS.backgroundJobsStop]: (input) =>
+            Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+              Effect.andThen(backgroundJobs.stop({ ...input, by: "user" })),
             ),
           [WS_METHODS.guestShareCreate]: (input) =>
             Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(

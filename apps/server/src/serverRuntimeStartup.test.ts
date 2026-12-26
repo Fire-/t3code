@@ -37,6 +37,7 @@ import * as ProviderTurnStartServiceTestkit from "../testkit/ProviderTurnStartFi
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as BackgroundJobs from "./backgroundJobs/BackgroundJobs.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as EnvironmentKeys from "./cloud/environmentKeys.ts";
@@ -390,6 +391,7 @@ const layerStartupDependencies = (options: {
     ),
     layerAuth,
     layerServerEnvironment,
+    BackgroundJobs.layer.pipe(Layer.provide(Layer.merge(layerCoreBase, layerServerEnvironment))),
     ServerLifecycleEvents.layer,
     layerGit,
     layerWorkflow,

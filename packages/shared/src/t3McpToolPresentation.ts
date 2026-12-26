@@ -23,6 +23,9 @@ export type T3McpToolSummaryAction =
   | "thread-interrupt"
   | "workflow-stop"
   | "background-wait"
+  | "job-start"
+  | "job-read"
+  | "job-stop"
   | "thread-configuration"
   | "thread-configure"
   | "thread-fork"
@@ -274,6 +277,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
     "thread-interrupt",
   ),
+  t3_job_start: tool(["Start", "Starting", "Started", "a background job"], "job-start"),
+  t3_job_list: tool(["List", "Listing", "Listed", "background jobs"], "job-read"),
+  t3_job_read: tool(["Check", "Checking", "Checked", "a background job"], "job-read"),
+  t3_job_stop: tool(["Stop", "Stopping", "Stopped", "a background job"], "job-stop"),
   t3_thread_force_stop: tool(
     ["Interrupt", "Interrupting", "Requested an interrupt of", "a T3 thread"],
     "thread-interrupt",
