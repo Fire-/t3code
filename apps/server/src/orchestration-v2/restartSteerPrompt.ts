@@ -24,17 +24,20 @@ import { isProviderCommand } from "./runOutput.ts";
 type PromptPart = Parameters<typeof withMessageSenderNote>[0] &
   Pick<OrchestrationV2ConversationMessage, "text" | "context" | "createdBy">;
 
-const promptPartText = (
-  part: PromptPart,
-  previousCreatedBy: PromptPart["createdBy"] | undefined,
-) => {
-  const text = withMessageSenderNote(
+const promptPartSourceText = (part: PromptPart) =>
+  withMessageSenderNote(
     part,
     projectComposerContextForProvider({
       text: part.text,
       records: part.context?.records ?? [],
     }),
   );
+
+const promptPartText = (
+  part: PromptPart,
+  previousCreatedBy: PromptPart["createdBy"] | undefined,
+  text = promptPartSourceText(part),
+) => {
   return part.createdBy === "user" && previousCreatedBy === "agent"
     ? `User message:\n${text}`
     : text;
@@ -117,6 +120,11 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
     readonly providerMessage: OrchestrationV2ConversationMessage;
     readonly manualResume: boolean;
     readonly session: ProviderAdapterSessionRuntime;
+    // Stamps one prompt part with its send time; parts whose message is not found stay as written.
+    readonly stampPart?: (
+      message: OrchestrationV2ConversationMessage,
+      text: string,
+    ) => Effect.Effect<string>;
   }) {
     const { attempt, providerMessage } = input;
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -152,9 +160,26 @@ export const restartSteerPrompt = Effect.fn("ProviderTurnStartService.restartSte
             .toSorted((a, b) => a.ordinal - b.ordinal)
         : [];
     const promptMessages = [...carriedSteers, providerMessage];
-    const promptText = promptMessages
-      .map((part, index) => promptPartText(part, promptMessages[index - 1]?.createdBy))
-      .join("\n\n");
+    const steerMessages =
+      carriedSteers.length === 0
+        ? undefined
+        : yield* store.getMessagesById(
+            providerMessage.threadId,
+            carriedSteers.map((steer) => steer.messageId),
+          );
+    const stampPart = input.stampPart ?? ((_message, text: string) => Effect.succeed(text));
+    const promptParts = yield* Effect.forEach(promptMessages, (part, index) => {
+      const text = promptPartSourceText(part);
+      const steer = carriedSteers[index];
+      const message = steer === undefined ? providerMessage : steerMessages?.get(steer.messageId);
+      const stamped = message === undefined ? Effect.succeed(text) : stampPart(message, text);
+      return stamped.pipe(
+        Effect.map((stampedText) =>
+          promptPartText(part, promptMessages[index - 1]?.createdBy, stampedText),
+        ),
+      );
+    });
+    const promptText = promptParts.join("\n\n");
     const promptAttachments = promptMessages.flatMap((part) => part.attachments);
     return {
       promptText,
