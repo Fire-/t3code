@@ -3453,6 +3453,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "one": ["Versucht, Umgebungseinstellungen ", ["count"], "-mal zu prüfen"], "other": ["Versucht, Umgebungseinstellungen ", ["count"], "-mal zu prüfen"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "one": ["Umgebungseinstellungen ", ["count"], "-mal aktualisiert"], "other": ["Umgebungseinstellungen ", ["count"], "-mal aktualisiert"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "one": ["Versucht, Umgebungseinstellungen ", ["count"], "-mal zu aktualisieren"], "other": ["Versucht, Umgebungseinstellungen ", ["count"], "-mal zu aktualisieren"] }]],
+  "311843e9a825e524": [["count", "plural", { "one": ["Nutzungslimits ", ["count"], "-mal geprüft"], "other": ["Nutzungslimits ", ["count"], "-mal geprüft"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "one": ["Versucht, Nutzungslimits ", ["count"], "-mal zu prüfen"], "other": ["Versucht, Nutzungslimits ", ["count"], "-mal zu prüfen"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "one": ["Designs ", ["count"], "-mal geprüft"], "other": ["Designs ", ["count"], "-mal geprüft"] }]],
   "1b154eba05367b3e": [["count", "plural", { "one": ["Versucht, Designs ", ["count"], "-mal zu prüfen"], "other": ["Versucht, Designs ", ["count"], "-mal zu prüfen"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Design ", ["count"], "-mal festgelegt"], "other": ["Design ", ["count"], "-mal festgelegt"] }]],

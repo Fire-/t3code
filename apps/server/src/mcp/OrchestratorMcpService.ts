@@ -394,7 +394,7 @@ type ModelPreferences =
   | undefined;
 
 /** The models the user has not hidden, in their chosen order. */
-function visibleModels(provider: ServerProvider, preferences: ModelPreferences) {
+export function visibleModels(provider: ServerProvider, preferences: ModelPreferences) {
   const order = preferences?.modelOrder ?? [];
   const rank = new Map(order.map((slug, index) => [slug, index]));
   const rankOf = (model: ServerProviderModel) => rank.get(model.slug) ?? order.length;
