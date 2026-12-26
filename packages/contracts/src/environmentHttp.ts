@@ -90,6 +90,7 @@ import {
   OpenRouterSignInRequest,
   OpenRouterSignInStatus,
   OpenRouterSignInStatusRequest,
+  EnvironmentDictationHeartbeat,
   EnvironmentSpeechAccelerationRequest,
   EnvironmentSpeechModelLinkRequest,
   EnvironmentSpeechModelRequest,
@@ -1106,6 +1107,14 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
     })
       .middleware(EnvironmentVoiceBodyLimit)
       .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("dictationHeartbeat", "/api/voice/dictation/heartbeat", {
+      headers: OptionalBearerHeaders,
+      payload: EnvironmentDictationHeartbeat,
+      success: Schema.Void,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
     HttpApiEndpoint.post("postProcess", "/api/voice/post-process", {
