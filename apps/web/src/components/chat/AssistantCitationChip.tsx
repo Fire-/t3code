@@ -375,6 +375,16 @@ export function AssistantCitationChip({
       }
     : pencil;
   const label = assistantCitationLabel(citation);
+  const previewText = citation.text.trim();
+  const preview = previewText ? (
+    <blockquote
+      data-citation-comment-preview="true"
+      className="mb-1.5 max-h-[min(12rem,30dvh)] overflow-y-auto whitespace-pre-wrap wrap-break-word border-s-2 border-border ps-2 text-xs text-muted-foreground"
+      dir={textDirection(previewText)}
+    >
+      {previewText}
+    </blockquote>
+  ) : null;
   const composerSourceLink = (
     <Link
       {...sourceLinkProps}
@@ -502,6 +512,7 @@ export function AssistantCitationChip({
               <AssistantCitationCommentEditor
                 key={serializeAssistantCitation(citation)}
                 citation={citation}
+                preview={preview}
                 inputRef={commentInputRef}
                 editorRef={editorRef}
                 speechTarget={commentEditor.speechTarget}
