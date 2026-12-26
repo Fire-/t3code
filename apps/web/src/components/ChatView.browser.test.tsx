@@ -90,6 +90,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   threadWithQuestion,
+  threadWithReasonedQuestion,
   type FakeDriver,
   type FakeThread,
 } from "../../test/fakeEnvironment";
@@ -180,6 +181,29 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
       return actual.prepareImageForAttachment(...args);
     },
   };
+});
+
+it("a question whose turn has only reasoning shows that reasoning above it", async () => {
+  const explaining = threadWithReasonedQuestion(
+    "thread-question-preamble",
+    "Which database?",
+    "The migration needs a target database before I can write it.",
+  );
+  const visible = threadWithQuestion("thread-question-visible", "Which cache?");
+  using _environment = installFakeEnvironment([explaining, visible]);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${explaining.id}`);
+  await expect.element(page.getByText("Which database?")).toBeVisible();
+  const preamble = page.getByTestId("question-preamble");
+  await expect.element(preamble).toBeVisible();
+  await expect
+    .element(preamble.getByText("The migration needs a target database before I can write it."))
+    .toBeVisible();
+
+  // The turn's visible assistant text explains the question, so no reasoning preamble shows.
+  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${visible.id}` });
+  await expect.element(page.getByText("Answer 0 for thread-question-visible.")).toBeVisible();
+  await expect.element(page.getByText("Which cache?")).toBeVisible();
+  expect(preamble.query()).toBeNull();
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
