@@ -4079,6 +4079,7 @@
   "6e389393e0a32fda": "Your next message starts a fresh session",
   "e037b5138d879a2a": "The agent won't see earlier messages in this thread.",
   "47d48991411b7be7": "Keep the current session",
+  "45c49aa3e3662fe7": [["count", "plural", { "one": ["Agent asked ", ["count"], " question · Open"], "other": ["Agent asked ", ["count"], " questions · Open"] }]],
   "fb0ed973eddc882d": "Edit or press Esc to cancel",
   "00a790e096f9fa31": [["count", "plural", { "one": "Sending once image is ready", "other": ["Sending once ", ["count"], " images are ready"] }]],
   "1f7eedafdb6423d7": "Sending message",

@@ -4590,6 +4590,7 @@
   "6e389393e0a32fda": "Tu próximo mensaje inicia una sesión nueva",
   "e037b5138d879a2a": "El agente no verá los mensajes anteriores de este hilo.",
   "47d48991411b7be7": "Mantener la sesión actual",
+  "45c49aa3e3662fe7": [["count", "plural", { "one": ["El agente hizo ", ["count"], " pregunta · Abrir"], "other": ["El agente hizo ", ["count"], " preguntas · Abrir"] }]],
   "fb0ed973eddc882d": "Edita o pulsa Esc para cancelar",
   "00a790e096f9fa31": [["count", "plural", { "one": "Se enviará cuando la imagen esté lista", "other": ["Se enviará cuando ", ["count"], " imágenes estén listas"] }]],
   "1f7eedafdb6423d7": "Enviando mensaje",
