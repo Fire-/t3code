@@ -29,10 +29,10 @@ export const LOG_FILE = "output.log";
 export const OLD_LOG_FILE = "output.log.1";
 
 /**
- * Runs `$2` for the job folder `$1` and rotates its output at `$3` bytes. Only this shell holds the
- * pipe open, so the pipe closes when it ends for any reason. It outlives a SIGTERM to its group to
- * record the exit code, and the copier outlives it to keep what the command prints on its way out.
- * One `dd` per read, because macOS's `dd` holds output back until it exits. It reports what it copied.
+ * Runs `$2` for job folder `$1`. Only this shell holds the pipe, so it closes however the job ends.
+ * It outlives a SIGTERM to record the exit code; the copier outlives it to keep the last output.
+ * One `dd` per read, because macOS's `dd` holds output back until it exits. A log over `$3` bytes
+ * rotates only when more output comes, so `output.log` always has the end.
  */
 const WRAPPER = String.raw`
 dir=$1
@@ -45,19 +45,26 @@ shell=/bin/sh
 copy() {
   trap '' HUP INT TERM
   log=$dir/output.log
+  next=$log
   size=0
   while :; do
-    copied=$(LC_ALL=C dd bs=65536 count=1 2>&1 >>"$log")
+    copied=$(LC_ALL=C dd bs=65536 count=1 2>&1 >>"$next")
     copied=${"$"}{copied##*records out?}
     copied=${"$"}{copied%% byte*}
     case $copied in 0 | '' | *[!0-9]*) break ;; esac
-    size=$((size + copied))
-    if [ "$size" -ge "$2" ]; then
+    if [ "$next" != "$log" ]; then
       mv -f "$log" "$log.1"
-      echo '[T3 Code: earlier output is in output.log.1; anything older was dropped]' >"$log"
+      mv -f "$next" "$log"
+      next=$log
       size=0
     fi
+    size=$((size + copied))
+    if [ "$size" -ge "$2" ]; then
+      next=$log.next
+      echo '[T3 Code: earlier output is in output.log.1; anything older was dropped]' >"$next"
+    fi
   done
+  [ "$next" = "$log" ] || rm -f "$next"
   cat >/dev/null
 }
 {

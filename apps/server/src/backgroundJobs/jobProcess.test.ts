@@ -52,6 +52,15 @@ it.effect("a running job's output reaches its log at once", () =>
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("a log that the last output fills keeps that output", () =>
+  Effect.gen(function* () {
+    const job = yield* makeJobFolder;
+    yield* job.launch("echo the end", 4);
+    yield* JobProcess.pipeClosed(job.file(JobProcess.PIPE_FILE));
+    assert.equal(yield* job.read(JobProcess.LOG_FILE), "the end\n");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("a long log keeps its end and drops its start", () =>
   Effect.gen(function* () {
     const job = yield* makeJobFolder;
@@ -60,7 +69,10 @@ it.effect("a long log keeps its end and drops its start", () =>
     const current = yield* job.read(JobProcess.LOG_FILE);
     const older = yield* job.read(JobProcess.OLD_LOG_FILE);
     assert.match(current, /^\[T3 Code: earlier output is in output\.log\.1/);
-    assert.isTrue(current.endsWith("200000\nlast"));
+    const output = `${Array.from({ length: 200_000 }, (_, index) => `${index + 1}\n`).join("")}last`;
+    const kept = [older, current].map((text) => text.replace(/^\[T3 Code: .*\n/, ""));
+    assert.isTrue(current.endsWith("last"));
+    assert.isTrue(output.endsWith(kept.join("")));
     // A log goes over its limit by at most the one chunk that reached it.
     assert.isBelow(current.length, 200_000 + 65_536 + 100);
     assert.isBelow(older.length, 200_000 + 65_536 + 100);
