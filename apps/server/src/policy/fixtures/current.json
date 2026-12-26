@@ -127,6 +127,7 @@
       },
       "locked": true
     },
+    "textGenerationFallbackModelSelection": { "value": null, "locked": true },
     "textGenerationModelSelection": {
       "value": {
         "instanceId": "codex",

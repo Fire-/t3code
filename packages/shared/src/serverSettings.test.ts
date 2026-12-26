@@ -763,6 +763,28 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
   });
 });
 
+describe("textGenerationFallbackModelSelection", () => {
+  it("replaces the fallback model whole and clears it with null", () => {
+    const first = createModelSelection(ProviderInstanceId.make("claudeAgent"), "claude-haiku", [
+      { id: "effort", value: "low" },
+    ]);
+    const second = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna");
+    expect(DEFAULT_SERVER_SETTINGS.textGenerationFallbackModelSelection).toBeNull();
+    const pinned = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      textGenerationFallbackModelSelection: first,
+    });
+    expect(pinned.textGenerationFallbackModelSelection).toEqual(first);
+    expect(
+      applyServerSettingsPatch(pinned, { textGenerationFallbackModelSelection: second })
+        .textGenerationFallbackModelSelection,
+    ).toEqual(second);
+    expect(
+      applyServerSettingsPatch(pinned, { textGenerationFallbackModelSelection: null })
+        .textGenerationFallbackModelSelection,
+    ).toBeNull();
+  });
+});
+
 describe("isLocalTextGenerator", () => {
   it.each([
     ["openaiCompatible", "http://127.0.0.1:8318/v1", true],
