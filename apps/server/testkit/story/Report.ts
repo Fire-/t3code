@@ -75,6 +75,8 @@ export const describeStep = (step: Step): string => {
       return `${step.threadId} watches usage`;
     case "Reconcile":
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
+    case "BootFinishes":
+      return "bootFinishes";
   }
 };
 
