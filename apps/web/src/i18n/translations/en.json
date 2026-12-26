@@ -5896,6 +5896,7 @@
   "6e121d73fc197357": "Resize file explorer",
   "d4f11bddd5433567": "File password",
   "51cbb1c3dc221ce0": "Unlock",
+  "34a23ce68485f336": ["Back to ", ["fileName"]],
   "8251def45cd3f5ad": "Open in panel",
   "d3712f31ab236465": "This file is unavailable.",
   "7cf00bd57f039338": "File",
