@@ -27,6 +27,9 @@ import {
   runTurn,
   sessionLastErrors,
   sessionStatuses,
+  startTurn,
+  steerBegunTurn,
+  steerMessageIdFor,
   terminals,
   type Events,
   type OpenRuntime,
@@ -34,12 +37,15 @@ import {
 import {
   FAKE_DROID_DEFAULT_SETTINGS,
   makeFakeDroid,
+  type FakeDroidOptions,
   type FakeDroidProcess,
+  type FakeDroidReply,
 } from "./fakeDroid.testkit.ts";
 
 const TEN_MINUTES = Duration.minutes(10);
 const JUST_UNDER_TEN_MINUTES = Duration.millis(10 * 60_000 - 1);
 const ONE_MILLI = Duration.millis(1);
+const CANCEL_TIMEOUT = Duration.seconds(2);
 
 const EXEC_CALL = {
   type: "tool_call",
@@ -86,6 +92,29 @@ const silentTurn = Effect.fnUntraced(function* (
   yield* fake.deliverGroupSignals;
   const begun = yield* beginTurn(fake, { runtimeMode });
   return { fake, ...begun };
+});
+
+const observedInterrupt = Effect.fnUntraced(function* (
+  interrupt: () => FakeDroidReply | undefined,
+) {
+  const interruptSeen = yield* Deferred.make<void>();
+  const overrides: FakeDroidOptions["overrides"] = {
+    "droid.interrupt_session": () => {
+      Deferred.doneUnsafe(interruptSeen, Exit.void);
+      return interrupt();
+    },
+  };
+  return { interruptSeen, overrides };
+});
+
+/** A silent turn with a background subagent, on a Droid that answers the interrupt and no more. */
+const silentTurnBesideTask = Effect.fnUntraced(function* () {
+  const { interruptSeen, overrides } = yield* observedInterrupt(() => undefined);
+  const fake = yield* makeFakeDroid({ overrides });
+  yield* fake.deliverGroupSignals;
+  const begun = yield* beginTurn(fake, { runtimeMode: "auto" });
+  yield* launchBackgroundTask(begun.process);
+  return { interruptSeen, ...begun };
 });
 
 /**
@@ -353,11 +382,40 @@ describe("DroidAdapterV2 inactivity watchdog", () => {
   });
 
   it.effect(
-    "[VAL-WD-005] firing settles what is open, clears the background tasks, interrupts Droid and then kills it",
+    "[VAL-WD-005] with a background task listed, a silent turn Droid cancels fails alone: the task and the session live on",
     () =>
       Effect.gen(function* () {
-        const { opened, process } = yield* silentTurn();
-        yield* launchBackgroundTask(process);
+        const { opened, process, providerThread, interruptSeen } = yield* silentTurnBesideTask();
+        yield* TestClock.adjust(TEN_MINUTES);
+        yield* Deferred.await(interruptSeen);
+        assert.strictEqual(terminals(opened.all).length, 0, "not before Droid has cancelled");
+        yield* process.emit(completed(1, "cancelled"));
+        const terminal = yield* opened.takeEvent(isTerminal);
+
+        assert.isTrue(terminal.type === "turn.terminal");
+        if (terminal.type !== "turn.terminal") return;
+        assert.strictEqual(terminal.status, "failed");
+        assert.strictEqual(terminal.failure?.code, "inactivity_timeout");
+        assert.strictEqual(terminal.threadDisposition, "reusable");
+        yield* TestClock.adjust(TEN_MINUTES);
+        assert.deepStrictEqual(process.signals(), [], "nothing is killed");
+        assert.strictEqual(
+          providerThreadUpdates(opened.all).at(-1)?.pendingBackgroundTasks?.length,
+          1,
+        );
+
+        yield* startTurn(opened.runtime, providerThread, { runOrdinal: 2, runtimeMode: "auto" });
+        yield* process.emit(completed(2));
+        const next = yield* opened.takeEvent(isTerminal);
+        assert.isTrue(next.type === "turn.terminal" && next.status === "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "[VAL-WD-005] a Droid that does not confirm the cancel is killed: what is open settles and the background tasks are cleared",
+    () =>
+      Effect.gen(function* () {
+        const { opened, process, interruptSeen } = yield* silentTurnBesideTask();
         // A message Droid has started and not finished.
         yield* process.emit({
           type: "assistant_text_delta",
@@ -382,6 +440,9 @@ describe("DroidAdapterV2 inactivity watchdog", () => {
         );
 
         yield* TestClock.adjust(TEN_MINUTES);
+        yield* Deferred.await(interruptSeen);
+        assert.deepStrictEqual(process.signals(), [], "not before Droid had time to confirm");
+        yield* TestClock.adjust(CANCEL_TIMEOUT);
         const terminal = yield* opened.takeEvent(isTerminal);
         const terminalAt = opened.all.indexOf(terminal);
 
@@ -590,11 +651,12 @@ describe("DroidAdapterV2 long rate-limit waits", () => {
   /** A turn on a Droid whose home holds a log with the lines `lines` gives for its session. */
   const turnWithLog = Effect.fnUntraced(function* (
     lines: (sessionId: string) => ReadonlyArray<string>,
+    options: FakeDroidOptions = {},
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-droid-home-" });
-    const fake = yield* makeFakeDroid();
+    const fake = yield* makeFakeDroid(options);
     yield* fake.deliverGroupSignals;
     const begun = yield* beginTurn(fake, { runtimeMode: "auto", homeDirectory: home });
     const logPath = path.join(home, ".factory", "logs", "droid-log-single.log");
@@ -722,6 +784,134 @@ describe("DroidAdapterV2 long rate-limit waits", () => {
         yield* assertTornDown(opened, process);
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+
+  describe("while a background command runs", () => {
+    const COMMAND = "tool-copy";
+
+    /** The thread lists a fireAndForget command, and its next turn sits out a long 429 wait. */
+    const limitedTurnBesideCommand = Effect.fnUntraced(function* (
+      interrupt: () => FakeDroidReply | undefined,
+    ) {
+      const { interruptSeen, overrides } = yield* observedInterrupt(interrupt);
+      const limited = yield* turnWithLog((id) => [waitLine(id)], { overrides });
+      const { opened, process, providerThread } = limited;
+      yield* process.emit({
+        type: "tool_call",
+        toolUse: {
+          type: "tool_use",
+          id: COMMAND,
+          name: "Execute",
+          input: { command: "bash copy.sh", fireAndForget: true },
+        },
+      });
+      yield* process.emit({
+        type: "tool_result",
+        toolUseId: COMMAND,
+        content: "Background process started (PID: 59439)",
+        isError: false,
+      });
+      yield* process.emit(completed(1));
+      yield* opened.takeEvent(isTerminal);
+      yield* startTurn(opened.runtime, providerThread, { runOrdinal: 2, runtimeMode: "auto" });
+      yield* TestClock.adjust(TWO_MINUTES);
+      yield* Deferred.await(interruptSeen);
+      return limited;
+    });
+
+    const listed = (opened: OpenRuntime) =>
+      providerThreadUpdates(opened.all)
+        .at(-1)
+        ?.pendingBackgroundTasks?.map((task) => task.taskId);
+
+    it.effect(
+      "a long wait ends the turn as a usage limit once Droid confirms the cancel, and the command and session live on",
+      () =>
+        Effect.gen(function* () {
+          const { opened, process, providerThread } = yield* limitedTurnBesideCommand(
+            () => undefined,
+          );
+          assert.strictEqual(terminals(opened.all).length, 1, "not before Droid has cancelled");
+          yield* process.emit(completed(2, "cancelled"));
+          const terminal = yield* opened.takeEvent(isTerminal);
+
+          assert.isTrue(terminal.type === "turn.terminal");
+          if (terminal.type !== "turn.terminal") return;
+          assert.strictEqual(terminal.status, "failed");
+          assert.strictEqual(terminal.threadDisposition, "reusable");
+          assert.strictEqual(terminal.failure?.class, "usage_limit");
+          assert.strictEqual(
+            terminal.failure?.resetAt,
+            DateTime.formatIso(DateTime.makeUnsafe(1_000 + INCIDENT_DELAY_MS)),
+          );
+          yield* process.settle;
+          assert.deepStrictEqual(process.signals(), [], "nothing is killed");
+          assert.deepStrictEqual(listed(opened), [COMMAND]);
+
+          // What limit recovery does at the reset, on the same process.
+          yield* startTurn(opened.runtime, providerThread, { runOrdinal: 3, runtimeMode: "auto" });
+          yield* process.emit(completed(3));
+          const resumed = yield* opened.takeEvent(isTerminal);
+          assert.isTrue(resumed.type === "turn.terminal" && resumed.status === "completed");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect(
+      "a cancel Droid does not confirm leaves the turn open for Droid's own retry, and nothing is killed",
+      () =>
+        Effect.gen(function* () {
+          const { opened, process } = yield* limitedTurnBesideCommand(() => "silent");
+          yield* TestClock.adjust(Duration.millis(INCIDENT_DELAY_MS));
+          yield* process.settle;
+          assert.strictEqual(terminals(opened.all).length, 1, "only the first turn has ended");
+          assert.deepStrictEqual(process.signals(), []);
+          assert.deepStrictEqual(listed(opened), [COMMAND]);
+
+          yield* process.emit(completed(2));
+          const terminal = yield* opened.takeEvent(isTerminal);
+          assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "completed");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect.each([
+      {
+        title: "a cancel Droid confirms late still ends the turn as a usage limit",
+        reason: "cancelled",
+        failureClass: "usage_limit",
+        discarded: [steerMessageIdFor(1)],
+      },
+      {
+        title:
+          "a retry that fails after an unconfirmed cancel does not report the queued steer lost",
+        reason: "error",
+        failureClass: "provider_error",
+        discarded: [],
+      },
+    ])("$title", ({ reason, failureClass, discarded }) =>
+      Effect.gen(function* () {
+        const { interruptSeen, overrides } = yield* observedInterrupt(() => "silent");
+        const begun = yield* turnWithLog((id) => [waitLine(id)], { overrides });
+        yield* launchBackgroundTask(begun.process);
+        yield* begun.process.settle;
+        yield* TestClock.adjust(TWO_MINUTES);
+        yield* Deferred.await(interruptSeen);
+        yield* TestClock.adjust(CANCEL_TIMEOUT);
+        yield* steerBegunTurn(begun);
+        yield* begun.process.emit(completed(1, reason));
+        const terminal = yield* begun.opened.takeEvent(isTerminal);
+
+        assert.isTrue(terminal.type === "turn.terminal");
+        if (terminal.type !== "turn.terminal") return;
+        assert.strictEqual(terminal.status, "failed");
+        assert.strictEqual(terminal.failure?.class, failureClass);
+        assert.deepStrictEqual(
+          begun.opened.all.flatMap((event) =>
+            event.type === "steer.discarded" ? [String(event.messageId)] : [],
+          ),
+          discarded,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+  });
 
   it.effect("a running tool is not silence, so a long wait in the log ends nothing", () =>
     Effect.gen(function* () {
