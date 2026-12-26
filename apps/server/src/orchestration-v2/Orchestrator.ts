@@ -78,6 +78,7 @@ import {
   RUN_STOPPED_BY_USER_REASON,
   WORKSPACE_MISSING_ERROR_CODE,
 } from "@t3tools/contracts/orchestrationV2";
+import { isApprovalRequestKind } from "@t3tools/contracts/providerPolicy";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
@@ -869,6 +870,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.active.reorder":
     case "thread.tag.set":
     case "thread.group.set":
+    case "thread.supervisor.set":
     case "thread.tool-overrides.set":
     case "thread.visit":
     case "thread.mark-unread":
@@ -907,6 +909,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "queued-run.cancel":
     case "queued-run.edit":
     case "runtime-request.respond":
+    case "runtime-request.escalate":
     case "runtime-request.delivery.fail":
     case "thread.user-input.dismiss":
     case "checkpoint.rollback":
@@ -3086,7 +3089,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     return !child.runtimeRequests.some(
       (request) =>
-        request.kind === "user_input" &&
+        (request.kind === "user_input" || isApprovalRequestKind(request.kind)) &&
         request.status === "pending" &&
         messageId === `message:delegated-task-question:${threadId}:${request.id}`,
     );
@@ -5263,6 +5266,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { launchedFrom: command.launchedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
+      ...(command.supervisorThreadId === undefined
+        ? {}
+        : { supervisorThreadId: command.supervisorThreadId }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,
@@ -5805,6 +5811,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pin.reorder"
           | "thread.tag.set"
           | "thread.group.set"
+          | "thread.supervisor.set"
           | "thread.tool-overrides.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
@@ -5932,6 +5939,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (sameThreadGroup(command.group, thread.group)) return;
+    }
+    if (
+      command.type === "thread.supervisor.set" &&
+      command.supervisorThreadId === thread.supervisorThreadId
+    ) {
+      return;
     }
     if (
       command.type === "thread.metadata.update" &&
@@ -6700,6 +6713,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.tool-overrides.set":
           return { ...thread, toolOverrides: command.toolOverrides };
+        case "thread.supervisor.set":
+          return { ...thread, supervisorThreadId: command.supervisorThreadId };
         case "thread.group.set":
           return groupSnoozedUntil === null
             ? { ...thread, group: command.group }
@@ -7242,8 +7257,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.active-reordered" as const;
         case "thread.tag.set":
           return "thread.tags-updated" as const;
-        // Like a tag, a group is organization and not activity. Older clients decode this event.
+        // Like a tag, a group or supervisor is organization and not activity. Older clients decode this event.
         case "thread.group.set":
+        case "thread.supervisor.set":
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
@@ -14856,6 +14872,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchRuntimeRequestEscalate = Effect.fn("Orchestrator.dispatchRuntimeRequestEscalate")(
+    function* (
+      command: Extract<OrchestrationV2Command, { readonly type: "runtime-request.escalate" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const context = yield* projectionStore
+        .getRuntimeResponseContext(command.threadId, command.requestId)
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const request = context.request;
+      if (request === undefined || !isApprovalRequestKind(request.kind)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Approval request ${command.requestId} was not found.`,
+        });
+      }
+      if (request.status !== "pending") {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Runtime request ${command.requestId} is ${request.status}.`,
+        });
+      }
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "runtime-request.updated",
+        threadId: command.threadId,
+        ...(context.node?.runId == null ? {} : { runId: context.node.runId }),
+        nodeId: request.nodeId,
+        occurredAt: yield* DateTime.now,
+        payload: { ...request, escalation: command.escalation },
+      });
+    },
+  );
+
   const dispatchQueuedMessagePromoteToSteer = Effect.fn(
     "Orchestrator.dispatchQueuedMessagePromoteToSteer",
   )(function* (
@@ -19942,6 +19999,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.active.reorder":
       case "thread.tag.set":
       case "thread.group.set":
+      case "thread.supervisor.set":
       case "thread.tool-overrides.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
@@ -20064,6 +20122,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);
+        break;
+      case "runtime-request.escalate":
+        yield* dispatchRuntimeRequestEscalate(command, events);
         break;
       case "subagent.stop":
         yield* dispatchSubagentStop(command, events, effects);
@@ -20526,6 +20587,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "queued-run.reorder" ||
           // A group the thread already has changes nothing; a launch claims its command id this way.
           command.type === "thread.group.set" ||
+          command.type === "thread.supervisor.set" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

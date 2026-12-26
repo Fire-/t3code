@@ -59,6 +59,7 @@ import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import * as ServerConfig from "../../apps/server/src/config.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
@@ -4088,7 +4089,11 @@ const main = Effect.gen(function* () {
 if (import.meta.main) {
   main.pipe(
     Effect.provide(
-      Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer, FetchHttpClient.layer),
+      ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-tool-use-eval-" }).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer, FetchHttpClient.layer),
+        ),
+      ),
     ),
     NodeRuntime.runMain,
   );
