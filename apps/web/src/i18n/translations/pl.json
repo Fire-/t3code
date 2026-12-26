@@ -6176,6 +6176,8 @@
   "d4e09351930b6f94": ["'", ["name"], "' jest pusty albo nie udało się go odczytać."],
   "c6ccb0295c76cfbb": ["Duże wklejenie załączono jako ", ["name"]],
   "e21de5544877528d": [["size"], " · Użyj ", ["shortcut"], ", aby zostawić duże wklejenie w treści."],
+  "8ea3045370b2935f": "Only a smaller copy was attached",
+  "4fb3700092f71423": [["names"], " is over 50 MB, so the full-size original was not kept."],
   "019717b4c58809c6": ["'", ["name"], "' jest za duży do załączenia, nawet po kompresji."],
   "0fcedfe017ea763a": ["Nie udało się przywrócić ", ["names"], ": kompozytor jest na limicie ", ["limit"], " załączników."],
   "7761fa9716fb211b": "Wklejony tekst jest za duży na tę wiadomość",

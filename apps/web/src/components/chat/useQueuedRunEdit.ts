@@ -16,6 +16,8 @@ import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contrac
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type ChatAttachment,
+  imageOriginalOf,
+  isImageOriginalAttachment,
 } from "@t3tools/contracts/chatAttachment";
 import type {
   ComposerContextRecord,
@@ -327,11 +329,13 @@ export function useQueuedRunEdit(input: {
   const editingAttachments =
     editing === null
       ? null
-      : editing.existingAttachments.map((attachment) => ({
-          attachment,
-          url: urlByAttachmentId.get(attachment.id) ?? null,
-          contextIds: attachmentContextIds(attachment),
-        }));
+      : editing.existingAttachments
+          .filter((attachment) => !isImageOriginalAttachment(attachment))
+          .map((attachment) => ({
+            attachment,
+            url: urlByAttachmentId.get(attachment.id) ?? null,
+            contextIds: attachmentContextIds(attachment),
+          }));
   const existingAttachmentIds = new Set(
     (editing?.existingAttachments ?? []).map((attachment) => attachment.id),
   );
@@ -339,7 +343,10 @@ export function useQueuedRunEdit(input: {
     editing === null
       ? []
       : editing.originalAttachments
-          .filter((attachment) => !existingAttachmentIds.has(attachment.id))
+          .filter(
+            (attachment) =>
+              !existingAttachmentIds.has(attachment.id) && !isImageOriginalAttachment(attachment),
+          )
           .map((attachment) => ({
             attachment,
             contextIds: attachmentContextIds(attachment),
@@ -581,8 +588,10 @@ export function useQueuedRunEdit(input: {
     const contextIds = removed ? attachmentContextIdsForRecord(editing?.context, removed) : [];
     queuedRunEdits.update(editKey, (current) => ({
       ...current,
+      // A shrunk image's kept original goes with it.
       existingAttachments: current.existingAttachments.filter(
-        (attachment) => attachment.id !== attachmentId,
+        (attachment) =>
+          attachment.id !== attachmentId && imageOriginalOf(attachment) !== attachmentId,
       ),
     }));
     if (editing !== null && contextIds.length > 0) {
@@ -601,6 +610,9 @@ export function useQueuedRunEdit(input: {
       const keptIds = new Set([
         ...current.existingAttachments.map((entry) => entry.id),
         attachment.id,
+        ...current.originalAttachments
+          .filter((entry) => imageOriginalOf(entry) === attachment.id)
+          .map((entry) => entry.id),
       ]);
       // Filtering the originals keeps the restored attachment in its original position.
       return {
