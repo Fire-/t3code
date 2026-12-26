@@ -386,6 +386,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "one": ["Intentó consultar las preferencias del entorno ", ["count"], " vez"], "other": ["Intentó consultar las preferencias del entorno ", ["count"], " veces"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "one": ["Actualizó las preferencias del entorno ", ["count"], " vez"], "other": ["Actualizó las preferencias del entorno ", ["count"], " veces"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "one": ["Intentó actualizar las preferencias del entorno ", ["count"], " vez"], "other": ["Intentó actualizar las preferencias del entorno ", ["count"], " veces"] }]],
+  "311843e9a825e524": [["count", "plural", { "one": ["Consultó los límites de uso ", ["count"], " vez"], "other": ["Consultó los límites de uso ", ["count"], " veces"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "one": ["Intentó consultar los límites de uso ", ["count"], " vez"], "other": ["Intentó consultar los límites de uso ", ["count"], " veces"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "one": ["Consultó los temas ", ["count"], " vez"], "other": ["Consultó los temas ", ["count"], " veces"] }]],
   "1b154eba05367b3e": [["count", "plural", { "one": ["Intentó consultar los temas ", ["count"], " vez"], "other": ["Intentó consultar los temas ", ["count"], " veces"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Cambió el tema ", ["count"], " vez"], "other": ["Cambió el tema ", ["count"], " veces"] }]],

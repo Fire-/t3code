@@ -130,6 +130,7 @@ import {
   stoppedDelegatedTasksNote,
   stoppedPullRequestWatchesNote,
 } from "./RestartBackgroundNote.ts";
+import { pendingUsageNote, untoldUsageNotices } from "./usageWatch.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -2213,6 +2214,22 @@ export const layer: Layer.Layer<
             pullRequests: projection.thread.pullRequests,
             compactionMessageIds: compactionMessageIds(),
           });
+      const untoldUsage = (
+        records: Pick<OrchestrationV2ThreadProjection, "runs" | "attempts" | "providerTurns">,
+      ) =>
+        untoldUsageNotices({
+          ...records,
+          watch: projection.thread.usageWatch,
+          now: usageReadAt,
+        });
+      const usageReadAt = DateTime.toEpochMillis(yield* DateTime.now);
+      const waitingUsage = compactionMessageIds().has(run.userMessageId)
+        ? []
+        : untoldUsage(projection);
+      const usageNotices =
+        waitingUsage.length > 0 && projection.omittedCompletedRuns
+          ? untoldUsage(yield* fullTurnRecords)
+          : waitingUsage;
       const turnContext = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -2225,6 +2242,7 @@ export const layer: Layer.Layer<
         stoppedPullRequestWatches.length === 0
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
+        usageNotices.length === 0 ? "" : pendingUsageNote(usageNotices),
         scheduledContext,
       ]
         .filter((part) => part !== "")
@@ -3336,6 +3354,14 @@ export const layer: Layer.Layer<
           runtimeMode: projection.thread.runtimeMode,
           interactionMode: projection.thread.interactionMode,
         },
+        // Not the time now: a notice saved since the prompt was put together still has to be told.
+        ...(usageNotices.length === 0
+          ? {}
+          : {
+              usageNoticesToldAt: DateTime.makeUnsafe(
+                Math.max(...usageNotices.map((line) => Date.parse(line.at))),
+              ),
+            }),
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {
         ...rootNode,

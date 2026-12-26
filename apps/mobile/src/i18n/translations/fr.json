@@ -3425,6 +3425,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "one": ["Tentative de vérifier les préférences de l’environnement ", ["count"], " fois"], "other": ["Tentative de vérifier les préférences de l’environnement ", ["count"], " fois"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "one": ["Préférences de l’environnement mises à jour ", ["count"], " fois"], "other": ["Préférences de l’environnement mises à jour ", ["count"], " fois"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "one": ["Tentative de mettre à jour les préférences de l’environnement ", ["count"], " fois"], "other": ["Tentative de mettre à jour les préférences de l’environnement ", ["count"], " fois"] }]],
+  "311843e9a825e524": [["count", "plural", { "one": ["Limites d’utilisation vérifiées ", ["count"], " fois"], "other": ["Limites d’utilisation vérifiées ", ["count"], " fois"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "one": ["Tentative de vérifier les limites d’utilisation ", ["count"], " fois"], "other": ["Tentative de vérifier les limites d’utilisation ", ["count"], " fois"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "one": ["Thèmes vérifiés ", ["count"], " fois"], "other": ["Thèmes vérifiés ", ["count"], " fois"] }]],
   "1b154eba05367b3e": [["count", "plural", { "one": ["Tentative de vérifier les thèmes ", ["count"], " fois"], "other": ["Tentative de vérifier les thèmes ", ["count"], " fois"] }]],
   "bc21d23c12125114": [["count", "plural", { "one": ["Thème défini ", ["count"], " fois"], "other": ["Thème défini ", ["count"], " fois"] }]],

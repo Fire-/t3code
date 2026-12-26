@@ -3414,6 +3414,8 @@
   "81c1f92a33fcdda4": [["count", "plural", { "other": ["환경 기본 설정 확인 ", ["count"], "회 시도함"] }]],
   "a6d75673728ca8b7": [["count", "plural", { "other": ["환경 기본 설정 ", ["count"], "회 업데이트함"] }]],
   "4c021f76b1e2d51b": [["count", "plural", { "other": ["환경 기본 설정 업데이트 ", ["count"], "회 시도함"] }]],
+  "311843e9a825e524": [["count", "plural", { "other": ["사용량 한도 ", ["count"], "회 확인함"] }]],
+  "7c4bf6476ff07980": [["count", "plural", { "other": ["사용량 한도 확인 ", ["count"], "회 시도함"] }]],
   "5c1b76d71d997bd9": [["count", "plural", { "other": ["테마 ", ["count"], "회 확인함"] }]],
   "1b154eba05367b3e": [["count", "plural", { "other": ["테마 확인 ", ["count"], "회 시도함"] }]],
   "bc21d23c12125114": [["count", "plural", { "other": ["테마 ", ["count"], "회 설정함"] }]],

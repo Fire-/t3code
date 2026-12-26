@@ -97,6 +97,7 @@ import {
   type PullRequestWatchUntil,
   ThreadLinkedPullRequest,
 } from "@t3tools/contracts/threadPullRequest";
+import type { ThreadUsageWatch } from "@t3tools/contracts/threadUsageWatch";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -223,7 +224,9 @@ import {
 import {
   isBufferedProviderNotification,
   isLaunchCompletion,
+  isReturnableNotice,
   isUnreadSteer,
+  isUsageNotice,
   isUndeliveredMailboxSteer,
 } from "./NotificationMailbox.ts";
 import { EventSinkV2, type ReactorEventStream } from "./EventSink.ts";
@@ -301,6 +304,7 @@ import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import { usageNoticeDelivery, usageNoticeText, withPendingNotices } from "./usageWatch.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -877,6 +881,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request.watch":
     case "thread.pull-request-watch.sync":
     case "thread.pull-request-watch.checks-reopen":
+    case "thread.usage-watch.set":
+    case "thread.usage-watch.sync":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
     case "thread.workspace.move":
@@ -1402,6 +1408,22 @@ function usageLimitHoldsQueue(
   if (now === undefined) return false;
   const resetAt = latestRootProviderFailure(limited, projection.turnItems)?.resetAt;
   return resetAt != null && Date.parse(resetAt) > DateTime.toEpochMillis(now);
+}
+
+/** The thread's last turn stopped on the usage limit of the model it still has, and that limit holds. */
+function modelOutSinceLastTurn(
+  { runs, turnItems, thread }: OrchestrationV2ThreadProjection,
+  now: DateTime.Utc,
+): boolean {
+  const limited = usageLimitBlockedRun(runs, turnItems, null);
+  if (
+    limited?.modelSelection.instanceId !== thread.modelSelection.instanceId ||
+    limited.modelSelection.model !== thread.modelSelection.model
+  ) {
+    return false;
+  }
+  const resetAt = latestRootProviderFailure(limited, turnItems)?.resetAt;
+  return resetAt == null || !(Date.parse(resetAt) <= DateTime.toEpochMillis(now));
 }
 
 function pullRequestSnapshotEndsWatch(
@@ -4642,7 +4664,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         messageId: message.id,
         steerFollowUpOfRunId: run.id,
         steerFollowUpAfterRunOrdinal: afterRunOrdinal,
-        ...(message.followsThreadSelection === true || isLaunchCompletion(message)
+        ...(message.followsThreadSelection === true || isReturnableNotice(message)
           ? {}
           : { modelSelection: steer?.modelSelection ?? run.modelSelection }),
         text: message.text,
@@ -5483,6 +5505,137 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     },
   );
+
+  const usageWatchThread = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "thread.usage-watch.set" | "thread.usage-watch.sync" }
+    >,
+  ) {
+    return yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+  });
+
+  const dispatchUsageWatchSet = Effect.fn("orchestrationV2.dispatch.usageWatchSet")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.usage-watch.set" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* usageWatchThread(command);
+    if (command.watch === null && thread.usageWatch == null) return;
+    if (command.watch !== null && (thread.archivedAt !== null || thread.deletedAt !== null)) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: `Thread ${command.threadId} is archived or deleted and cannot watch usage limits.`,
+      });
+    }
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: yield* DateTime.now,
+      payload: { ...thread, usageWatch: command.watch },
+    });
+  });
+
+  // Decided under the thread lock, so a turn that ends meanwhile cannot turn a steer into a new turn.
+  const dispatchUsageWatchSync = Effect.fn("orchestrationV2.dispatch.usageWatchSync")(function* (
+    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.usage-watch.sync" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const thread = yield* usageWatchThread(command);
+    const watch = thread.usageWatch;
+    if (
+      watch == null ||
+      watch.startedAt !== command.startedAt ||
+      thread.archivedAt !== null ||
+      thread.deletedAt !== null ||
+      thread.handoff?.state === "departing" ||
+      thread.handoff?.state === "departed"
+    ) {
+      return;
+    }
+    const now = yield* DateTime.now;
+    const { notice } = command;
+    const saveWatch = (next: Partial<ThreadUsageWatch>) =>
+      emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, usageWatch: { ...watch, windows: command.windows, ...next } },
+      });
+    if (notice === undefined) {
+      yield* saveWatch({});
+      return;
+    }
+    const projection = yield* getProjectionWithPendingEvents(command.threadId, events);
+    const active = projection.runs.findLast((run) => run.status === "running");
+    const providerSessionId = projection.providerThreads.find(
+      (row) => row.id === active?.providerThreadId,
+    )?.providerSessionId;
+    const session =
+      providerSessionId == null
+        ? Option.none()
+        : yield* providerSessions
+            .get(providerSessionId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+    const steerable =
+      active !== undefined &&
+      Option.isSome(session) &&
+      unattendedSteerAllowed(projection, active.id, active.modelSelection, false) &&
+      !(yield* stopReachedRun(command, command.threadId, active.id));
+    const delivery = usageNoticeDelivery({
+      steerable,
+      wakeIdle: watch.wakeIdle,
+      dormant:
+        thread.settledOverride === "settled" ||
+        thread.settledAt !== null ||
+        (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now)),
+      spent:
+        notice.modelSpent === true ||
+        (notice.reset !== true && modelOutSinceLastTurn(projection, now)),
+    });
+    const text = usageNoticeText(notice.lines, notice.headroom);
+    yield* saveWatch({
+      lastNotice: { at: DateTime.formatIso(now), text, delivery },
+      ...(delivery === "next-turn"
+        ? { pending: withPendingNotices(watch, notice.lines, { at: DateTime.formatIso(now) }) }
+        : {}),
+    });
+    if (delivery === "next-turn") return;
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: notice.messageId,
+        text,
+        notification: notice.notification,
+        attachments: [],
+        dispatchMode:
+          delivery === "steer" && active !== undefined
+            ? { type: "steer_active", targetRunId: active.id }
+            : { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
 
   // Deleted after the share change commits: the files of waiting messages it dismissed or dropped.
   const releaseGuestAttachments = (
@@ -6424,6 +6577,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             archivedAt: now,
             titleRegeneration: null,
             guestShare: null,
+            usageWatch: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             updatedAt: now,
           };
@@ -8264,7 +8418,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           messageInput.providerTurnId !== null &&
           session.reportsSteerAcceptance &&
           message.delegatedCompletion === undefined &&
-          (message.notification === undefined || isLaunchCompletion(message));
+          (message.notification === undefined || isReturnableNotice(message));
         const turnItem: OrchestrationV2TurnItem = {
           createdBy: input.createdBy,
           creationSource: input.creationSource,
@@ -8999,6 +9153,72 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       stoppedFollowUp =
         source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
+      // A turn can end before it reads a usage notice. Unless its agent asked to be woken and the
+      // model can run, the notice waits for the next turn instead of starting one.
+      const usageWatch = projection.thread.usageWatch;
+      const now = yield* DateTime.now;
+      const notice =
+        isUsageNotice(command) && command.notification?.source.kind === "system"
+          ? command.notification.source
+          : undefined;
+      if (
+        notice !== undefined &&
+        (usageWatch?.wakeIdle !== true ||
+          stoppedFollowUp ||
+          notice.modelSpent === true ||
+          modelOutSinceLastTurn(projection, now))
+      ) {
+        const unread = yield* projectionStore
+          .getTurnItem({
+            threadId: command.threadId,
+            itemId: idAllocator.derive.userTurnItem({ messageId: command.messageId }),
+          })
+          .pipe(mapDispatchError(command));
+        // The end of the turn and the failed steer can both hand the notice back.
+        const takenBack = unread?.status === "cancelled";
+        if (unread !== null && !takenBack) {
+          yield* emit(
+            events,
+            command,
+          )({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            ...(unread.runId === null ? {} : { runId: unread.runId }),
+            ...(unread.nodeId === null ? {} : { nodeId: unread.nodeId }),
+            occurredAt: now,
+            payload: { ...unread, status: "cancelled", completedAt: now, updatedAt: now },
+          });
+        }
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          occurredAt: now,
+          payload:
+            takenBack || usageWatch == null || projection.thread.archivedAt !== null
+              ? projection.thread
+              : {
+                  ...projection.thread,
+                  usageWatch: {
+                    ...usageWatch,
+                    pending: withPendingNotices(
+                      usageWatch,
+                      notice.usageLines ?? [
+                        {
+                          key: command.messageId,
+                          at: DateTime.formatIso(now),
+                          text: command.text,
+                        },
+                      ],
+                      { at: DateTime.formatIso(now), takenBack: true },
+                    ),
+                  },
+                },
+        });
+        return;
+      }
       if (
         source === undefined ||
         command.dispatchMode.type !== "queue_after_active" ||
@@ -9613,6 +9833,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (command.createdBy !== "agent" ||
         (command.creationSource !== "server" && command.creationSource !== "provider") ||
         (dispatchMode.type !== "queue_after_active" &&
+          !(dispatchMode.type === "steer_active" && isUsageNotice(command)) &&
           !(
             command.restartContinuationOfRunId !== undefined &&
             dispatchMode.type === "start_immediately"
@@ -19785,6 +20006,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pull-request-watch.sync":
         yield* dispatchPullRequestWatchSync(command, events, effects);
         break;
+      case "thread.usage-watch.set":
+        yield* dispatchUsageWatchSet(command, events);
+        break;
+      case "thread.usage-watch.sync":
+        yield* dispatchUsageWatchSync(command, events, effects);
+        break;
       case "thread.guest-share.open":
       case "thread.guest-share.redeem":
       case "thread.guest-share.close":
@@ -20287,6 +20514,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.pull-request-watch.checks-reopen" ||
           // Stopping an unlinked or already-stopped watch, or repeating an active watch, changes nothing.
           command.type === "thread.pull-request.watch" ||
+          // Removing no watch, or a report for one since replaced, changes nothing.
+          command.type === "thread.usage-watch.set" ||
+          command.type === "thread.usage-watch.sync" ||
           command.type === "thread.interrupt.unresponsive" ||
           command.type === "thread.stop" ||
           (command.type === "run.interrupt" && command.allowAlreadySettled === true) ||
