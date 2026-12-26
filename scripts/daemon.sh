@@ -108,6 +108,13 @@ start_server() {
 	log "Started server from tier '$tier' (PID $server_pid) on $HOST:$PORT"
 }
 
+keep_crashed_server_log() {
+	[[ -s "$SERVER_LOG" ]] || return 0
+	if mv -f "$SERVER_LOG" "$SERVER_LOG.1"; then
+		log "Crashed server's output kept in $SERVER_LOG.1"
+	fi
+}
+
 stop_server() {
 	if [[ -n "${server_pid:-}" ]] && kill -0 "$server_pid" 2>/dev/null; then
 		log "Stopping server (PID $server_pid)..."
@@ -414,6 +421,7 @@ while true; do
 	# Crash recovery
 	if [[ -z "$server_pid" ]] || ! kill -0 "$server_pid" 2>/dev/null; then
 		crash_count=$((crash_count + 1))
+		keep_crashed_server_log
 		if [[ $crash_count -gt $MAX_CRASH_RETRIES ]]; then
 			log "Max crash retries ($MAX_CRASH_RETRIES) exceeded"
 			fallback

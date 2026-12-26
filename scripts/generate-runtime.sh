@@ -157,7 +157,8 @@ It restarts the server on crash, picks up new builds promoted by
 if a build will not boot, skipping pre-v2 builds after the v2 cutover. It re-execs itself when its script changes.
 Manage with: \`mise run daemon-status\`, \`daemon-stop\`, \`daemon-log\`,
 \`server-log\`, \`logs\`. Logs live in this directory: daemon.log (daemon,
-local time) and daemon.log.server (server, UTC).
+local time) and daemon.log.server (server, UTC). After a crash, the dead
+server's output moves to daemon.log.server.1 before the restart.
 
 ## Updating
 
