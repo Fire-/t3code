@@ -5257,6 +5257,28 @@ export function useThreadHasUnsentDraft(threadRef: ScopedThreadRef | null): bool
   return useUnsentDraftKeysStore((state) => (key === null ? false : state.keys.has(key)));
 }
 
+/**
+ * The model state a new thread's draft opens with, as useNewThreadHandler leaves it: the sticky
+ * model, then `seed` (the project's default or a usage-limit fallback), then `chosen`, a model
+ * picked before the draft existed.
+ */
+export function newThreadDraftModelState(
+  sticky: Pick<ComposerDraftStoreState, "stickyModelSelectionByProvider" | "stickyActiveProvider">,
+  seed: ModelSelection | null,
+  chosen: ModelSelection | null,
+): ComposerDraftModelState {
+  const modelSelectionByProvider: Partial<Record<ProviderInstanceId, ModelSelection>> =
+    compactModelSelectionByProvider(sticky.stickyModelSelectionByProvider);
+  let activeProvider = sticky.stickyActiveProvider;
+  for (const selection of [seed, chosen]) {
+    const normalized = normalizeModelSelection(selection);
+    if (!normalized) continue;
+    modelSelectionByProvider[normalized.instanceId] = normalized as ModelSelection;
+    activeProvider = normalized.instanceId;
+  }
+  return { activeProvider, modelSelectionByProvider, modelSelectionExplicit: chosen !== null };
+}
+
 export function useComposerDraftModelState(
   threadRef: ComposerThreadTarget,
 ): ComposerDraftModelState {

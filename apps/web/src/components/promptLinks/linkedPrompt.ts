@@ -14,20 +14,24 @@ import { hasPendingKeys } from "../chat/pendingKeys";
 import { countPreparingComposerImages } from "../chat/preparingComposerImages";
 import { toastManager } from "../ui/toast";
 
+export function hiddenCharactersMessage(count: number, m: M): string {
+  return m(
+    msg`${plural(
+      { count },
+      {
+        one: part`T3 Code removed ${{ count }} hidden character. Read the prompt before you send it.`,
+        other: part`T3 Code removed ${{ count }} hidden characters. Read the prompt before you send it.`,
+      },
+    )}`,
+  );
+}
+
 export function warnAboutHiddenCharacters(prompt: LinkedPrompt, m: M): void {
   if (prompt.hiddenCharacters === 0) return;
   toastManager.add({
     type: "warning",
     title: m(msg("This prompt had hidden characters, it may be malicious")),
-    description: m(
-      msg`${plural(
-        { count: prompt.hiddenCharacters },
-        {
-          one: part`T3 Code removed ${{ count: prompt.hiddenCharacters }} hidden character. Read the prompt before you send it.`,
-          other: part`T3 Code removed ${{ count: prompt.hiddenCharacters }} hidden characters. Read the prompt before you send it.`,
-        },
-      )}`,
-    ),
+    description: hiddenCharactersMessage(prompt.hiddenCharacters, m),
     timeout: 0,
   });
 }
