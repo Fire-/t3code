@@ -326,6 +326,62 @@ export function partitionThreadList<T extends PartitionableThread>(
   };
 }
 
+const NO_SUPERVISOR_ROWS: ReadonlyMap<string, string> = new Map();
+
+/**
+ * The row each supervised thread shows under, both as scoped thread keys. Only top rows list
+ * others, so a chain shows under its topmost supervisor. A thread keeps its own row while it is
+ * settled, snoozed, pinned or in a group its supervisor is not in, and while its supervisor is, or
+ * has no row in `scopedProjectKeys`. The thread's own project does not matter.
+ */
+export function supervisorRowKeys<
+  T extends PartitionableThread & Pick<EnvironmentThreadShell, "supervisorThreadId">,
+>(
+  input: Pick<
+    PartitionThreadListInput<T>,
+    "threads" | "now" | "scopedProjectKeys" | "delegatedUnderParent"
+  >,
+): ReadonlyMap<string, string> {
+  if (input.threads.every((thread) => thread.supervisorThreadId === null)) {
+    return NO_SUPERVISOR_ROWS;
+  }
+  const keyOf = (thread: T) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+  const open = new Map<string, T>();
+  for (const thread of filterVisibleThreadListThreads(input.threads, {
+    delegatedUnderParent: input.delegatedUnderParent,
+  })) {
+    if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now: input.now })) {
+      continue;
+    }
+    open.set(keyOf(thread), thread);
+  }
+  const supervisorOf = (thread: T) => {
+    if (thread.supervisorThreadId === null || thread.pinnedAt != null) return undefined;
+    const supervisor = open.get(
+      scopedThreadKey(scopeThreadRef(thread.environmentId, thread.supervisorThreadId)),
+    );
+    return thread.group && thread.group.id !== supervisor?.group?.id ? undefined : supervisor;
+  };
+  const scope = input.scopedProjectKeys ?? null;
+  const rows = new Map<string, string>();
+  for (const [key, thread] of open) {
+    if (thread.supervisorThreadId === null) continue;
+    const seen = new Set([key]);
+    let row: string | undefined;
+    for (let next = supervisorOf(thread); next !== undefined; next = supervisorOf(next)) {
+      const nextKey = keyOf(next);
+      if (seen.has(nextKey)) {
+        row = undefined;
+        break;
+      }
+      seen.add(nextKey);
+      if (scope === null || scope.has(`${next.environmentId}:${next.projectId}`)) row = nextKey;
+    }
+    if (row !== undefined) rows.set(key, row);
+  }
+  return rows;
+}
+
 function pushToSection<T>(
   section: ThreadListSection,
   thread: T,

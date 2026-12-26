@@ -1,5 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import {
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import {
   threadGroupPinnable,
   threadGroupPullRequestCount,
@@ -92,6 +95,7 @@ interface Outline {
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   input: 0,
+  action: 0,
   approval: 1,
   request: 2,
   limited: 2,
@@ -100,7 +104,20 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   working: 4,
   waiting: 5,
 };
+const LAST_ATTENTION_RANK = 3;
 const UNREAD_DONE_RANK = 6;
+
+export function headingStatusRank(status: ThreadListStatus, unread: boolean): number {
+  return (
+    (status === "ready" && unread ? UNREAD_DONE_RANK : HEADING_STATUS_RANK[status]) ??
+    Number.POSITIVE_INFINITY
+  );
+}
+
+/** Whether the thread's row says it waits on the user or failed. */
+export function threadNeedsAttention(thread: Thread): boolean {
+  return headingStatusRank(resolveThreadListRowStatus(thread), false) <= LAST_ATTENTION_RANK;
+}
 
 /** The status of the member whose row status is most urgent, or null when none has one. */
 function resolveHeadingStatus(
@@ -117,13 +134,35 @@ function resolveHeadingStatus(
     const row = { ...thread, lastVisitedAt };
     const status = resolveThreadListRowStatus(row);
     const unread = status === "ready" && hasUnseenCompletion(row);
-    const rank =
-      status === "ready" ? (unread ? UNREAD_DONE_RANK : undefined) : HEADING_STATUS_RANK[status];
-    if (rank !== undefined && (best === null || rank < best.rank)) {
+    const rank = headingStatusRank(status, unread);
+    if (rank < (best?.rank ?? Number.POSITIVE_INFINITY)) {
       best = { status, unread, goal: thread.goal?.status === "active", rank };
     }
   }
   return best;
+}
+
+/**
+ * What a supervisor's row shows for the threads under it: one that waits on the user, failed or
+ * finished unseen. As with a subagent, the supervisor's live run may answer a question itself, so
+ * only one it cannot answer shows until that run ends.
+ */
+export function supervisedAttention(
+  supervisor: Pick<Thread, "runtime">,
+  supervised: readonly Thread[],
+  localLastVisitedAtById: Readonly<Record<string, string>> = {},
+) {
+  const supervisorIsLive = threadRuntimeIsActive(supervisor.runtime);
+  return resolveHeadingStatus(
+    supervised.filter((thread) => {
+      const status = resolveThreadListRowStatus(thread);
+      if (status === "input" && supervisorIsLive) {
+        return thread.source?.pendingRuntimeRequest?.userOnly === true;
+      }
+      return status === "ready" || threadNeedsAttention(thread);
+    }),
+    localLastVisitedAtById,
+  );
 }
 
 /** The group of a heading's row id. Undefined for a thread row. */
@@ -245,6 +284,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: Outline;
+  /** Threads under the group's rows, which a collapsed heading's status stands for too. */
+  supervisedThreads: readonly Thread[];
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -316,7 +357,7 @@ export function SidebarThreadGroup(props: {
     collapsed ? state.threadLastVisitedAtById : null,
   );
   const headingStatus = localLastVisitedAtById
-    ? resolveHeadingStatus(members, localLastVisitedAtById)
+    ? resolveHeadingStatus([...members, ...props.supervisedThreads], localLastVisitedAtById)
     : null;
   const status = headingStatus
     ? resolveThreadStatusPresentation(gt, { ...headingStatus, woke: false })
