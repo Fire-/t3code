@@ -12,6 +12,7 @@ import { renderedMarkdownFragmentId } from "~/components/chat/markdownFragments"
 import { hastPlainTextDeep } from "~/components/chat/markdownHast.logic";
 import { Spinner } from "~/components/ui/spinner";
 import { type MarkdownFileLinkMeta, normalizeMarkdownLinkHrefKey } from "~/markdown-links";
+import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { FileMarkdownPreview, fileMarkdownBaseDir } from "./FileMarkdownPreview";
 import { selectRenderedContentOnSelectAll } from "./fileSurfaceChrome";
@@ -228,6 +229,9 @@ export function ChunkedMarkdown(props: {
   readonly relativePath: string;
   readonly threadRef: ScopedThreadRef;
   readonly workspaceMutationId: string | null;
+  /** Receives the root that holds every piece; the list's scroller is its first child. */
+  readonly rootRef?: ((node: HTMLDivElement | null) => void) | undefined;
+  readonly contentClassName?: string | undefined;
   readonly onTaskListChange?:
     | ((input: { readonly markerOffset: number; readonly checked: boolean }) => void)
     | undefined;
@@ -322,6 +326,7 @@ export function ChunkedMarkdown(props: {
       ref={(node) => {
         containerRef.current = node;
         setContainer(node);
+        props.rootRef?.(node);
         if (!node) return;
         // Native Select All selects the whole page, so the copy event fires outside the preview.
         const { ownerDocument } = node;
@@ -329,6 +334,7 @@ export function ChunkedMarkdown(props: {
         ownerDocument.addEventListener("copy", copyWholeFile);
         return () => ownerDocument.removeEventListener("copy", copyWholeFile);
       }}
+      data-markdown-list-root="true"
       className="flex min-h-0 flex-1 flex-col"
       onClickCapture={handleFragmentClickCapture}
       onKeyDown={selectRenderedContentOnSelectAll}
@@ -368,13 +374,15 @@ export function ChunkedMarkdown(props: {
         data-workspace-focus-default
         data-file-content-focus
         className="h-full scrollbar-gutter-both outline-none"
-        contentContainerClassName="py-5"
+        contentContainerClassName={cn("py-5", props.contentClassName)}
         ListFooterComponent={props.loading ? spinner : null}
         renderItem={({ item, index }) => (
           <div className="pb-5" data-markdown-find-row={index}>
             {item.plainText === undefined ? (
               <FileMarkdownPreview
                 piece={item}
+                previous={pieces[index - 1]}
+                fileText={text}
                 cwd={props.cwd}
                 relativePath={props.relativePath}
                 threadRef={props.threadRef}

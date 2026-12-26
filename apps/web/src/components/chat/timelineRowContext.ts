@@ -28,6 +28,7 @@ import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
 import { type AssistantCitationTarget } from "./AssistantCitationSource";
+import type { TapPoint } from "~/lib/assistantTextSelection";
 import { type MessagesTimelineRow, type WorkGroupScrollAnchor } from "./MessagesTimeline.logic";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import type { TurnItemDetailSource } from "../../state/queries";
@@ -114,6 +115,10 @@ export interface TimelineRowSharedState {
   onWorktreeSetupWorkLocally: (() => void) | null;
   onOpenWorktreeSetupTerminal: ((terminalId: string) => void) | null;
   workGroupViewState: WorkGroupViewState;
+  /** A tap on a paragraph or list item of any message in the thread cites it whole. */
+  tapCiteOn: boolean;
+  /** Absent hides "Cite items": it is a touch mode, and nothing can be cited here. */
+  onToggleTapCite: (() => void) | undefined;
 }
 
 export interface TimelineRowActivityState {
@@ -132,6 +137,11 @@ export interface TimelineRowActivityState {
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
+
+/** Cites the tapped part of a message; only the touch Cite mode provides it. */
+export const TimelineTapCiteCtx = createContext<
+  ((target: EventTarget, point: TapPoint) => void) | null
+>(null);
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

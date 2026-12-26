@@ -1,9 +1,12 @@
-import { useMessages } from "gt-react";
-import { createContext, type ReactNode } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { TextQuoteIcon } from "lucide-react";
+import { createContext, use, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TimelineRowCtx } from "./timelineRowContext";
 
 export const MESSAGE_HEADING_LEVEL = 3;
 
@@ -12,6 +15,39 @@ export const OwnerMessageAuthorContext = createContext<string | undefined>(undef
 
 export function MessageAuthorHeading({ children }: { children: string }) {
   return <h3 className="sr-only select-none">{children}</h3>;
+}
+
+/** Marks a message whose paragraphs and list items a tap cites while "Cite items" is on. */
+export const TAP_CITE_AREA_CLASS_NAME =
+  "rounded-md outline-1 -outline-offset-1 outline-primary/50 outline-dashed [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10";
+
+/** "Cite items" on any message switches tap-to-cite for the whole thread. */
+export function TapCiteToggle({ text }: { text: string }) {
+  const { tapCiteOn, onToggleTapCite } = use(TimelineRowCtx);
+  const gt = useGT();
+  if (!onToggleTapCite || !text.trim()) return null;
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant={tapCiteOn ? "secondary" : "ghost-muted"}
+          aria-pressed={tapCiteOn}
+          onClick={onToggleTapCite}
+          aria-label={gt`Cite items`}
+        />
+      }
+      label={
+        <>
+          <T>Tap a paragraph or list item to cite it</T>
+        </>
+      }
+    >
+      <TextQuoteIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
 }
 
 export function TimelineRowTimestamp({
