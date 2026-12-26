@@ -1,6 +1,7 @@
 import * as NodeUtil from "node:util";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
+import { backgroundJobIdOfTask } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -4537,7 +4538,10 @@ export const layerWithOptions = (
                   }),
                   projectionStore.getThreadShell(threadId),
                   ({ runs }, shell) =>
-                    runs.length > 0 || (shell?.pendingBackgroundTasks?.length ?? 0) > 0,
+                    runs.length > 0 ||
+                    (shell?.pendingBackgroundTasks ?? []).some(
+                      (task) => backgroundJobIdOfTask(task) === null,
+                    ),
                 ).pipe(
                   // An unreadable thread may still be working; never kill it unseen.
                   Effect.orElseSucceed(() => true),

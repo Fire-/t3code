@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { subagentCardDetail } from "@t3tools/client-runtime/state/subagent-display";
 import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import {
@@ -9,18 +14,22 @@ import {
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { pullRequestAuthorPriority } from "@t3tools/client-runtime/thread-pull-requests";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import type { BackgroundJobId } from "@t3tools/contracts/backgroundJobs";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import {
+  backgroundJobIdOfTask,
   isPullRequestWatchTask,
   pullRequestWatchTaskId,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as DateTime from "effect/DateTime";
 import * as Haptics from "expo-haptics";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import * as Dialog from "../../components/ui/Dialog";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -30,7 +39,9 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useChildThreadInputs } from "../../state/entities";
 import { useLinkedThreadReach } from "../../state/linkedThread";
 import { useReconciledThreadPullRequests } from "../../state/pull-request-observations";
+import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { PullRequestDiffStats } from "../pull-requests/PullRequestPresentation";
 import { pullRequestListReviewStatus } from "../pull-requests/pullRequestList";
 import {
@@ -56,6 +67,46 @@ function AgentElapsed({
   return elapsed ? (
     <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
   ) : null;
+}
+
+function StopJobButton({
+  environmentId,
+  threadId,
+  jobId,
+  title,
+}: BackgroundWorkTarget & { readonly jobId: BackgroundJobId; readonly title: string }) {
+  const gt = useGT();
+  const m = useMessages();
+  const canStop = useAtomValue(serverEnvironment.stopBackgroundJob.permissionAtom(environmentId));
+  const stopJob = useAtomCommand(serverEnvironment.stopBackgroundJob, { reportFailure: false });
+  const [stopping, setStopping] = useState(false);
+  const disabled = !canStop || stopping;
+  const stop = async () => {
+    setStopping(true);
+    const result = await stopJob({ environmentId, input: { threadId, jobId } });
+    setStopping(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      Dialog.alert(
+        gt`Could not stop the background job`,
+        errorDisplayMessage(squashAtomCommandFailure(result), m) ?? gt`Try again.`,
+      );
+    }
+  };
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt`Stop ${{ title }}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={10}
+      onPress={() => void stop()}
+      className={cn("shrink-0 py-1 active:opacity-60", disabled && "opacity-40")}
+    >
+      <Text className="font-t3-medium text-xs">
+        {stopping ? gt`Stopping...` : gt({ context: "verb, button" })`Stop`}
+      </Text>
+    </Pressable>
+  );
 }
 
 type BackgroundWorkTarget = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
@@ -219,12 +270,30 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                 const command = commandDisplayText(pending?.command ?? execution?.input ?? "");
                 const title =
                   command && (!pending?.description || command === item.label) ? null : item.label;
+                const jobId = backgroundJobIdOfTask(item);
                 const showHeader = !!title || item.needsUserAction;
-                const elapsed = execution?.startedAt ? (
-                  <AgentElapsed environmentId={target.environmentId} subagent={execution} />
-                ) : null;
                 const actionLabel =
                   title ?? gt({ context: "noun, a running shell command" })`Command`;
+                const elapsed = execution?.startedAt ? (
+                  <AgentElapsed environmentId={target.environmentId} subagent={execution} />
+                ) : pending?.startedAt ? (
+                  <AgentElapsed
+                    environmentId={target.environmentId}
+                    subagent={{
+                      status: "running",
+                      startedAt: DateTime.makeUnsafe(pending.startedAt),
+                      completedAt: null,
+                    }}
+                  />
+                ) : null;
+                const controls = (
+                  <>
+                    {elapsed}
+                    {jobId === null ? null : (
+                      <StopJobButton {...target} jobId={jobId} title={actionLabel} />
+                    )}
+                  </>
+                );
                 return (
                   <View key={item.taskId} className="gap-1.5">
                     {showHeader ? (
@@ -245,7 +314,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                             title
                           )}
                         </Text>
-                        {elapsed}
+                        {controls}
                       </View>
                     ) : null}
                     {command || execution ? (
@@ -254,7 +323,7 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
                           <BackgroundCommand
                             command={command}
                             theme={themeAppearance}
-                            elapsed={showHeader ? null : elapsed}
+                            controls={showHeader ? null : controls}
                           />
                         ) : null}
                         {streams && execution?.status === "running" ? (
@@ -317,11 +386,11 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
 function BackgroundCommand({
   command,
   theme,
-  elapsed,
+  controls,
 }: {
   command: string;
   theme: "light" | "dark";
-  elapsed: ReactNode;
+  controls: ReactNode;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
@@ -354,7 +423,7 @@ function BackgroundCommand({
           ) : null}
         </View>
       </Pressable>
-      {elapsed}
+      {controls}
     </View>
   );
 }

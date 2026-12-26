@@ -1,16 +1,23 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
+import {
+  atomCommandFailureMessage,
+  isAtomCommandInterrupted,
+} from "@t3tools/client-runtime/state/runtime";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import type { BackgroundJobId } from "@t3tools/contracts/backgroundJobs";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
 import {
+  backgroundJobIdOfTask,
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages } from "gt-react";
+import { getMessages, T, useGT, useMessages } from "gt-react";
 import { useId, useState, type ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
@@ -19,7 +26,10 @@ import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useChildThreadInputs, useQuietThreadShell } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { BackgroundWorkStatus } from "./AgentElapsed";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
 import { ShellCommandBlock } from "./ShellCommandBlock";
@@ -224,6 +234,48 @@ export function BackgroundWorkDetailsTrigger(props: BackgroundWorkCommonProps) {
   );
 }
 
+function StopJobButton({
+  environmentId,
+  threadId,
+  jobId,
+  title,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  jobId: BackgroundJobId;
+  title: string;
+}) {
+  const gt = useGT();
+  const canStop = useAtomValue(serverEnvironment.stopBackgroundJob.permissionAtom(environmentId));
+  const stopJob = useAtomCommand(serverEnvironment.stopBackgroundJob, {
+    label: "background job stop",
+  });
+  const [stopping, setStopping] = useState(false);
+  const stop = async () => {
+    setStopping(true);
+    const result = await stopJob({ environmentId, input: { threadId, jobId } });
+    setStopping(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Could not stop the background job`,
+          description: atomCommandFailureMessage(result, await getMessages()),
+        }),
+      );
+    }
+  };
+  return (
+    <InlineButton
+      aria-label={stopping ? undefined : gt`Stop ${{ title }}`}
+      disabled={!canStop || stopping}
+      onClick={() => void stop()}
+    >
+      {stopping ? <T>Stopping...</T> : <T context="verb, stops background work">Stop</T>}
+    </InlineButton>
+  );
+}
+
 function BackgroundWorkDetailsContent(
   props: BackgroundWorkDetailsProps & { readonly panelId: string },
 ) {
@@ -319,24 +371,38 @@ function BackgroundWorkDetailsContent(
               {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
                 const isLast = index === other.length - 1 && watches.length === 0;
                 const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
+                const jobId = backgroundJobIdOfTask(task);
                 const status = (
-                  <BackgroundWorkStatus
-                    environmentId={props.environmentId}
-                    label={
-                      waiting
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`
-                    }
-                    timing={
-                      item?.startedAt
-                        ? {
-                            status: waiting && item.status === "running" ? "waiting" : item.status,
-                            startedAt: DateTime.formatIso(item.startedAt),
-                            completedAt: null,
-                          }
-                        : null
-                    }
-                  />
+                  <>
+                    <BackgroundWorkStatus
+                      environmentId={props.environmentId}
+                      label={
+                        waiting
+                          ? gt({ context: "status of background work" })`Waiting`
+                          : gt({ context: "status of background work" })`Running`
+                      }
+                      timing={
+                        item?.startedAt
+                          ? {
+                              status:
+                                waiting && item.status === "running" ? "waiting" : item.status,
+                              startedAt: DateTime.formatIso(item.startedAt),
+                              completedAt: null,
+                            }
+                          : task.startedAt
+                            ? { status: "running", startedAt: task.startedAt, completedAt: null }
+                            : null
+                      }
+                    />
+                    {jobId === null ? null : (
+                      <StopJobButton
+                        environmentId={props.environmentId}
+                        threadId={props.threadId}
+                        jobId={jobId}
+                        title={title}
+                      />
+                    )}
+                  </>
                 );
                 return (
                   <BackgroundWorkBranchRow key={task.taskId} isLast={isLast}>

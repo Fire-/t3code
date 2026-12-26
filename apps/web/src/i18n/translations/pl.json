@@ -471,6 +471,12 @@
   "89dca2d0c13ec76a": [
     ["count", "plural", { "few": ["Próbowano sprawdzić status zadania ", ["count"], " razy"], "many": ["Próbowano sprawdzić status zadania ", ["count"], " razy"], "one": ["Próbowano sprawdzić status zadania ", ["count"], " raz"], "other": ["Próbowano sprawdzić status zadania ", ["count"], " razy"] }]
   ],
+  "194e3b09240057fa": [["count", "plural", { "few": ["Uruchomiono ", ["count"], " zadania w tle"], "many": ["Uruchomiono ", ["count"], " zadań w tle"], "one": ["Uruchomiono ", ["count"], " zadanie w tle"], "other": ["Uruchomiono ", ["count"], " zadania w tle"] }]],
+  "687ba539ec826335": [["count", "plural", { "few": ["Próbowano uruchomić ", ["count"], " zadania w tle"], "many": ["Próbowano uruchomić ", ["count"], " zadań w tle"], "one": ["Próbowano uruchomić ", ["count"], " zadanie w tle"], "other": ["Próbowano uruchomić ", ["count"], " zadania w tle"] }]],
+  "e40827d93ad39647": [["count", "plural", { "few": ["Sprawdzono zadania w tle ", ["count"], " razy"], "many": ["Sprawdzono zadania w tle ", ["count"], " razy"], "one": ["Sprawdzono zadania w tle ", ["count"], " raz"], "other": ["Sprawdzono zadania w tle ", ["count"], " razy"] }]],
+  "8a835c1877fcb121": [["count", "plural", { "few": ["Próbowano sprawdzić zadania w tle ", ["count"], " razy"], "many": ["Próbowano sprawdzić zadania w tle ", ["count"], " razy"], "one": ["Próbowano sprawdzić zadania w tle ", ["count"], " raz"], "other": ["Próbowano sprawdzić zadania w tle ", ["count"], " razy"] }]],
+  "2432ed39d733c06d": [["count", "plural", { "few": ["Zatrzymano ", ["count"], " zadania w tle"], "many": ["Zatrzymano ", ["count"], " zadań w tle"], "one": ["Zatrzymano ", ["count"], " zadanie w tle"], "other": ["Zatrzymano ", ["count"], " zadania w tle"] }]],
+  "bb924d6a0b02c17d": [["count", "plural", { "few": ["Próbowano zatrzymać ", ["count"], " zadania w tle"], "many": ["Próbowano zatrzymać ", ["count"], " zadań w tle"], "one": ["Próbowano zatrzymać ", ["count"], " zadanie w tle"], "other": ["Próbowano zatrzymać ", ["count"], " zadania w tle"] }]],
   "52e7d684c3a53745": [["count", "plural", { "few": ["Zaktualizowano oczekiwania w tle ", ["count"], " razy"], "many": ["Zaktualizowano oczekiwania w tle ", ["count"], " razy"], "one": ["Zaktualizowano oczekiwania w tle ", ["count"], " raz"], "other": ["Zaktualizowano oczekiwania w tle ", ["count"], " razy"] }]],
   "2658f051a485969e": [
     [
@@ -13480,6 +13486,8 @@
   "15dd6ee655517763": "Nie udało się wznowić mowy.",
   "f6b33f6c6ccc404d": "Działania na zaznaczeniu",
   "a64fc1719e73c34e": "Czytaj od tego miejsca",
+  "dacceee87026fa1a": "Nie udało się zatrzymać zadania w tle",
+  "c93a9e02cc5ca579": ["Zatrzymaj ", ["title"]],
   "96596a9c1cf43dcc": "Nie udało się przeczytać na głos",
   "a5f0bcfda41e0b8c": "Wznów czytanie",
   "945aec5c9eb93728": "Wstrzymaj czytanie",

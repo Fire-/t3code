@@ -879,6 +879,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pull-request-watch.checks-reopen":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
+    case "thread.background-jobs.sync":
     case "thread.workspace.move":
     case "thread.project.adopt-folder":
     case "thread.runtime-mode.set":
@@ -992,6 +993,18 @@ function delegatedTasksStopEffect(command: {
       type: "delegated-tasks.stop",
       ...(command.reason === undefined ? {} : { reason: command.reason }),
     },
+  };
+}
+
+function backgroundJobsStopEffect(command: {
+  readonly commandId: CommandId;
+  readonly threadId: ThreadId;
+}): PendingOrchestrationEffectV2 {
+  return {
+    id: `effect:${command.commandId}:background-jobs.stop`,
+    commandId: command.commandId,
+    threadId: command.threadId,
+    request: { type: "background-jobs.stop" },
   };
 }
 
@@ -5665,6 +5678,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.pull-request.watch"
           | "thread.pull-request-watch.sync"
           | "thread.pull-request-watch.checks-reopen"
+          | "thread.background-jobs.sync"
           | "thread.pull-request.sync"
           | "thread.title.regeneration.complete"
           | "thread.runtime-mode.set"
@@ -6843,6 +6857,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
           return changed ? { ...thread, pullRequests } : thread;
         }
+        case "thread.background-jobs.sync":
+          return { ...thread, backgroundJobs: command.jobs };
         case "thread.pull-request.watch":
         case "thread.pull-request-watch.sync": {
           const key = normalizeThreadPullRequestKey(command);
@@ -7097,6 +7113,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
         case "thread.metadata.update":
+        case "thread.background-jobs.sync":
         case "thread.title.regeneration.complete":
           return "thread.metadata-updated" as const;
         case "thread.pull-request.link":
@@ -17650,6 +17667,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       )
         ? Effect.void
         : Ref.update(effects, (existing) => [...existing, delegatedTasksStopEffect(command)]);
+    // Stopping a turn leaves the jobs it started; with no turn, they are what Stop is for.
+    if (
+      (projection.thread.backgroundJobs ?? []).length > 0 &&
+      !projection.runs.some((run) => ["preparing", "starting", "running"].includes(run.status))
+    ) {
+      yield* Ref.update(effects, (existing) => [...existing, backgroundJobsStopEffect(command)]);
+    }
     const latestRun = projection.runs.findLast((run) => run.status !== "queued");
     const target =
       projection.runs.findLast(
@@ -19780,6 +19804,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       }
       case "thread.pull-request-watch.checks-reopen":
+      case "thread.background-jobs.sync":
         yield* dispatchThreadMutation(command, events, effects);
         break;
       case "thread.pull-request-watch.sync":
