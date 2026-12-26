@@ -13,7 +13,13 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  privateBadge = false,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  privateBadge?: boolean;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -51,6 +57,7 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
           ])
         }
         triggerAriaLabel="Choose model"
+        privateBadge={privateBadge}
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
     </>
@@ -90,6 +97,19 @@ it("keeps composition keys out of model selection and dismissal", async () => {
   await expect.element(search).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("marks a private model beside its name and in the trigger's accessible name", async () => {
+  {
+    await using screen = await render(<Picker />);
+    await expect
+      .element(screen.getByRole("button", { name: "Choose model", exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Private", { exact: true })).not.toBeInTheDocument();
+  }
+  await using screen = await render(<Picker privateBadge />);
+  const trigger = screen.getByRole("button", { name: "Choose model, Private", exact: true });
+  await expect.element(trigger.getByText("Private", { exact: true })).toBeVisible();
 });
 
 it("locks background scroll on the owning pop-out window instead of the main window", async () => {

@@ -505,7 +505,9 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
   return (
     <Pressable
       onPress={() => openModelPicker(props.threadRef)}
-      accessibilityTitle={props.compact ? title : undefined}
+      accessibilityTitle={
+        props.compact ? [title, summary.privateLabel].filter(Boolean).join(", ") : undefined
+      }
       layout={{
         flexDirection: "row",
         alignItems: "center",
@@ -521,6 +523,9 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
       {summary.driver === null ? null : (
         <ProviderIcon driver={summary.driver} iconUrl={summary.iconUrl} size={16} />
       )}
+      {summary.privateLabel === null ? null : (
+        <Icon name="lock.fill" size={10} color={theme.secondary} />
+      )}
       {props.compact ? null : (
         <Text
           fontSize={13}
@@ -531,6 +536,11 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
           layout={{ flexShrink: 1 }}
         >
           {title}
+        </Text>
+      )}
+      {props.compact || summary.privateLabel === null ? null : (
+        <Text fontSize={11} color={theme.secondary} numberOfLines={1}>
+          {summary.privateLabel}
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />

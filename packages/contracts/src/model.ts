@@ -126,6 +126,13 @@ export type CustomModelEntry = typeof CustomModelEntry.Type;
 export const CustomModelSetting = Schema.Union([Schema.String, CustomModelEntry]);
 export type CustomModelSetting = typeof CustomModelSetting.Type;
 
+/** The user's saved Private choice for a model wins; without one, the provider's default applies. */
+export const isModelPrivate = (
+  privateModels: Readonly<Record<string, boolean>> | undefined,
+  slug: string,
+  privateByDefault: boolean | undefined,
+): boolean => privateModels?.[slug] ?? privateByDefault === true;
+
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const COPILOT_DRIVER_KIND = ProviderDriverKind.make("githubCopilot");

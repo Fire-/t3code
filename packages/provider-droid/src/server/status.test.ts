@@ -216,6 +216,7 @@ const settings = (overrides: Partial<DroidSettings> = {}): DroidSettings => ({
   enabled: true,
   binaryPath: "droid",
   customModels: [],
+  privateModels: {},
   hideBuiltInSubagents: true,
   ...overrides,
 });
@@ -409,6 +410,50 @@ describe("buildDroidModelsFromListModels", () => {
       models.map((model) => [model.slug, model.byok]),
       [
         ["custom:unrouted", true],
+        ["claude-opus-5-5", undefined],
+      ],
+    );
+  });
+
+  it("offers a Private default on custom models only: on for a local model server, off for a hub proxy", () => {
+    const models = buildDroidModelsFromListModels(
+      {
+        models: [
+          listedModel({
+            id: "custom:Inkling-2-Mini-(local)-0",
+            isCustom: true,
+            upstreamModelId: "inkling-2-mini",
+            modelProvider: "generic-chat-completion-api",
+          }),
+          listedModel({
+            id: "custom:Opus-5.5-(hub)-1",
+            isCustom: true,
+            upstreamModelId: "claude-opus-5-5",
+            modelProvider: "anthropic",
+          }),
+          listedModel({ id: "claude-opus-5-5" }),
+        ],
+      },
+      [
+        {
+          id: "custom:Inkling-2-Mini-(local)-0",
+          model: "inkling-2-mini",
+          provider: "generic-chat-completion-api",
+          endpoint: "http://127.0.0.1:8347",
+        },
+        {
+          id: "custom:Opus-5.5-(hub)-1",
+          model: "claude-opus-5-5",
+          provider: "anthropic",
+          endpoint: "http://127.0.0.1:8317",
+        },
+      ],
+    );
+    assert.deepEqual(
+      models.map((model) => [model.slug, model.privateByDefault]),
+      [
+        ["custom:Inkling-2-Mini-(local)-0", true],
+        ["custom:Opus-5.5-(hub)-1", false],
         ["claude-opus-5-5", undefined],
       ],
     );

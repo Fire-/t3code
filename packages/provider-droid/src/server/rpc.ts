@@ -108,6 +108,11 @@ export interface DroidRpcRuntimeOptions {
   /** Runs once the process exists, in the runtime's scope. */
   readonly onSpawn?: (pid: number) => Effect.Effect<void, never, Scope.Scope>;
   readonly grace?: Partial<DroidRpcGrace>;
+  /**
+   * Start Droid with `--no-telemetry --no-cloud-sync`. Droid refuses to start when the
+   * organization requires either, and that refusal must reach the caller: never retry without them.
+   */
+  readonly privateRun?: boolean;
 }
 
 export class DroidRpcResponseError extends Schema.TaggedError<DroidRpcResponseError>()(
@@ -264,6 +269,8 @@ interface RuntimeState {
 
 type TerminationReason = "process_exit" | "malformed_output" | "transport_error";
 
+export const DROID_PRIVATE_RUN_FLAGS = ["--no-telemetry", "--no-cloud-sync"] as const;
+
 // One warning per process: every thread spawns its own runtime, and they all see the same Droid.
 let protocolMismatchWarned = false;
 
@@ -323,6 +330,7 @@ export const makeDroidRpcRuntime = Effect.fn("makeDroidRpcRuntime")(function* (
       options.cwd,
       "--settings",
       settingsPath,
+      ...(options.privateRun === true ? DROID_PRIVATE_RUN_FLAGS : []),
     ],
   };
   const wrapped = options.wrapLaunch === undefined ? launch : yield* options.wrapLaunch(launch);

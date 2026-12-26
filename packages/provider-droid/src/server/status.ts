@@ -36,7 +36,11 @@ import {
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 
-import { type DroidCustomModelRoute, readDroidCustomModelRoutes } from "./factorySettings.ts";
+import {
+  type DroidCustomModelRoute,
+  droidModelPrivateByDefault,
+  readDroidCustomModelRoutes,
+} from "./factorySettings.ts";
 import { makeDroidRpcRuntime } from "./rpc.ts";
 import { droidReasoningEfforts } from "./sessionSettings.ts";
 
@@ -172,7 +176,12 @@ export function buildDroidModelsFromListModels(
         ...(slug === DROID_DEFAULT_MODEL_SLUG ? { isDefault: true } : {}),
         capabilities: reasoningCapabilities(entry),
         ...(route ? { endpoint: route.endpoint, routeModelId: route.model } : {}),
-        ...(entry.isCustom === true ? { byok: true } : {}),
+        ...(entry.isCustom === true
+          ? {
+              byok: true,
+              privateByDefault: droidModelPrivateByDefault(routes, slug),
+            }
+          : {}),
       },
     ];
   });
