@@ -87,7 +87,7 @@ export function AssistantCitationCommentEditor({
       mountedRef.current = false;
     };
   }, []);
-  const { environmentId, projectId } = use(ComposerContextActionsContext);
+  const { environmentId, projectId, threadId } = use(ComposerContextActionsContext);
   const updateComment = (text: string) => {
     setComment(text);
     onDraftChange?.(text);
@@ -95,6 +95,8 @@ export function AssistantCitationCommentEditor({
   const speech = useTextFieldSpeech({
     environmentId: environmentId ?? citation.environmentId,
     projectId,
+    threadId: environmentId ? threadId : citation.threadId,
+    citedText: citation.text,
     ownerKey:
       speechTarget?.ownerKey ??
       JSON.stringify([

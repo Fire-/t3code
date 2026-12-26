@@ -1,5 +1,7 @@
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  type SpeechConversationContext,
   type SpeechStreamEvent,
 } from "@t3tools/contracts/speech";
 import { expect, it, vi } from "vite-plus/test";
@@ -23,7 +25,11 @@ class TestSocket extends EventTarget {
 function connect(
   bufferedAudio?: Float32Array,
   canSend = () => true,
-  wire: { readonly audioEncoding?: "pcm16"; readonly partialText?: boolean } = {},
+  wire: {
+    readonly audioEncoding?: "pcm16";
+    readonly partialText?: boolean;
+    readonly conversation?: SpeechConversationContext;
+  } = {},
 ) {
   const socket = new TestSocket();
   const abort = new AbortController();
@@ -149,4 +155,16 @@ it("sends negotiated PCM16 in merged frames and accepts acknowledgements without
   socket.receive({ type: "finished", text: "hello" });
   await expect(final).resolves.toBe("hello");
   expect(onText).not.toHaveBeenCalled();
+});
+
+it("sends conversation context in the start frame when provided", async () => {
+  const { socket, stream } = connect(undefined, undefined, {
+    conversation: {
+      threadId: ThreadId.make("thread-1"),
+      projectId: ProjectId.make("project-1"),
+    },
+  });
+  const final = stream.finish();
+  socket.receive({ type: "finished", text: "done" });
+  await expect(final).resolves.toBe("done");
 });
