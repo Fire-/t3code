@@ -153,6 +153,8 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The thread whose agent asked for this launch. */
   readonly launchedFrom?: OrchestrationV2ThreadReference;
+  /** The launching agent's choice over the sidebarAutoSettleAgentThreads setting. */
+  readonly settleWhenDone?: boolean;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
   /** The thread woken when the new one waits on an approval or question. */
@@ -1761,6 +1763,9 @@ const make = Effect.gen(function* () {
               ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.launchedFrom === undefined ? {} : { launchedFrom: input.launchedFrom }),
+              ...(input.settleWhenDone === undefined
+                ? {}
+                : { settleWhenDone: input.settleWhenDone }),
               ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
               ...(input.supervisorThreadId === undefined
                 ? {}

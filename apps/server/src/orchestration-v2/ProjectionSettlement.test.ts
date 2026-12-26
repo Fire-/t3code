@@ -14,24 +14,38 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2PendingBackgroundTask,
   OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as TestClock from "effect/testing/TestClock";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeMcpTestBaseLayer } from "../../testkit/McpToolkitSupport.ts";
 import {
   gitManagerTestLayer,
   pullRequestServiceTestLayer,
 } from "../../testkit/PullRequestFixtures.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -826,4 +840,320 @@ it.effect("sql: settlement candidate sweep walks active shell index without temp
       [newer],
     );
   }).pipe(Effect.provide(layerSql)),
+);
+
+/** Only the methods a sweep over threads without pull requests calls. */
+const partialService = <Identifier, Service>(
+  tag: Context.Key<Identifier, Service>,
+  methods: Partial<Service>,
+) => Layer.succeed(tag, methods as Service);
+
+const layerLaunchSettlement = (options: {
+  readonly settings: Partial<ServerSettingsValue>;
+  readonly events: Stream.Stream<OrchestrationV2DomainEvent>;
+  readonly dispatch: Orchestrator.OrchestratorV2["Service"]["dispatch"];
+  readonly busyTerminals: ReadonlySet<ThreadId>;
+}) =>
+  Layer.mergeAll(
+    layerSql,
+    NodeServices.layer,
+    NodeCrypto.layer,
+    ServerSettings.layerTest({
+      sidebarAutoSettleAfterDays: null,
+      sidebarAutoSettleOnMerge: false,
+      ...options.settings,
+    }),
+    partialService(Orchestrator.OrchestratorV2, {
+      streamReactorEvents: () => options.events,
+      dispatch: options.dispatch,
+    }),
+    partialService(ProjectStore.ProjectStoreV2, { listShells: () => Effect.succeed([]) }),
+    partialService(GitManager.GitManager, {}),
+    partialService(PullRequestService.PullRequestService, {
+      subscribeMerges: Effect.succeed(Stream.never),
+      subscribeRefreshes: Stream.never,
+    }),
+    partialService(RepositoryIdentityResolver.RepositoryIdentityResolver, {}),
+    partialService(TerminalManager.TerminalManager, {
+      hasActiveSubprocess: ({ threadId }) =>
+        Effect.sync(() => options.busyTerminals.has(ThreadId.make(threadId))),
+    }),
+    partialService(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {}),
+    partialService(PendingSettleScripts.PendingSettleScripts, { unstarted: [] }),
+  );
+
+const launched = {
+  createdBy: "agent",
+  creationSource: "mcp",
+} satisfies Partial<OrchestrationV2AppThread>;
+
+/** Runs the real service over the stored threads and reports which ones it settles. */
+const launchSettlement = Effect.fn(function* (
+  settings: Partial<ServerSettingsValue>,
+  body: (harness: {
+    readonly settled: ReadonlyArray<ThreadId>;
+    readonly busyTerminals: Set<ThreadId>;
+    readonly rejectNext: Set<ThreadId>;
+    /** Resolves once the service handled the event and every sweep it started. */
+    readonly publish: (event: OrchestrationV2DomainEvent) => Effect.Effect<void>;
+    readonly finishRun: (
+      threadId: ThreadId,
+    ) => Effect.Effect<void, ProjectionStore.ProjectionStoreV2Error>;
+    readonly nextSweep: Effect.Effect<void>;
+  }) => Effect.Effect<
+    void,
+    ProjectionStore.ProjectionStoreV2Error,
+    ProjectionStore.ProjectionStoreV2
+  >,
+) {
+  const events = yield* Queue.unbounded<{
+    readonly event: OrchestrationV2DomainEvent;
+    readonly handled: Deferred.Deferred<void>;
+  }>();
+  const settled: Array<ThreadId> = [];
+  const busyTerminals = new Set<ThreadId>();
+  const rejectNext = new Set<ThreadId>();
+  yield* Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const service = yield* ThreadSettlementService.make;
+    yield* service.start();
+    const publish = Effect.fnUntraced(function* (event: OrchestrationV2DomainEvent) {
+      const handled = yield* Deferred.make<void>();
+      yield* Queue.offer(events, { event, handled });
+      yield* Deferred.await(handled);
+      yield* service.drain;
+    });
+    yield* body({
+      settled,
+      busyTerminals,
+      rejectNext,
+      publish,
+      finishRun: Effect.fnUntraced(function* (threadId) {
+        const run = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+        yield* publish({
+          id: EventId.make(`event:finish:${run.id}`),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: old,
+          payload: run,
+        });
+      }),
+      nextSweep: TestClock.adjust("1 minute").pipe(Effect.andThen(service.drain)),
+    });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      layerLaunchSettlement({
+        settings,
+        busyTerminals,
+        events: Stream.fromQueue(events).pipe(
+          Stream.flatMap(({ event, handled }) =>
+            Stream.concat(
+              Stream.succeed(event),
+              Stream.fromEffectDrain(Deferred.succeed(handled, undefined)),
+            ),
+          ),
+        ),
+        dispatch: (command) =>
+          Effect.suspend(() => {
+            assert.equal(command.type, "thread.auto-settle");
+            if (command.type !== "thread.auto-settle") return Effect.die("unexpected command");
+            if (rejectNext.delete(command.threadId)) {
+              return Effect.fail(
+                new Orchestrator.OrchestratorDispatchError({
+                  commandId: command.commandId,
+                  commandType: command.type,
+                  cause: "The thread changed before automatic settlement.",
+                }),
+              );
+            }
+            settled.push(command.threadId);
+            return Effect.succeed({ sequence: 1, storedEvents: [] });
+          }),
+      }),
+    ),
+  );
+});
+
+it.effect.each([
+  { enabled: true, name: "on" },
+  { enabled: false, name: "off" },
+])("with the agent-launched setting $name, settles only launched threads that ask", ({ enabled }) =>
+  launchSettlement(
+    { sidebarAutoSettleAgentThreads: enabled },
+    Effect.fnUntraced(function* ({ settled, finishRun }) {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const finished = Effect.fnUntraced(function* (
+        name: string,
+        overrides: Partial<OrchestrationV2AppThread>,
+        status: OrchestrationV2Run["status"] = "completed",
+      ) {
+        const threadId = yield* createThread(name, overrides);
+        yield* createRun(threadId, status);
+        return threadId;
+      });
+      const follows = yield* finished("launched", launched);
+      const optedIn = yield* finished("opted-in", { ...launched, settleWhenDone: true });
+      const others = [
+        yield* finished("opted-out", { ...launched, settleWhenDone: false }),
+        yield* finished("from-user", { settleWhenDone: true }),
+        yield* finished("moved-here", { ...launched, historyOrigin: "v1_import" }),
+        yield* finished("workflow-step", {
+          ...launched,
+          lineage: {
+            parentThreadId: null,
+            relationshipToParent: null,
+            rootThreadId: ThreadId.make("thread:settlement:workflow-step"),
+            workflowStep: true,
+          },
+        }),
+        yield* finished("fork", {
+          ...launched,
+          lineage: {
+            parentThreadId: follows,
+            relationshipToParent: "fork",
+            rootThreadId: follows,
+          },
+        }),
+        yield* finished("pinned", { ...launched, pinnedAt: old }),
+        yield* finished("never-auto-settle", { ...launched, autoSettleDisabledAt: old }),
+        yield* finished("failed", launched, "failed"),
+        yield* finished("interrupted", launched, "interrupted"),
+      ];
+      const asking = yield* finished("asking", launched);
+      yield* store.apply({
+        id: EventId.make("event:settlement:asking"),
+        type: "runtime-request.updated",
+        threadId: asking,
+        occurredAt: old,
+        payload: {
+          id: RuntimeRequestId.make("request:settlement:asking"),
+          nodeId: NodeId.make("node:settlement:asking"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "not_resumable", reason: "Process stopped" },
+          createdAt: old,
+          resolvedAt: null,
+        },
+      });
+      for (const threadId of [...others, asking, optedIn, follows]) yield* finishRun(threadId);
+      assert.deepEqual(settled, enabled ? [optedIn, follows] : [optedIn]);
+    }),
+  ),
+);
+
+it.effect("a launched thread with a queued run settles after that run, not before", () =>
+  launchSettlement(
+    {},
+    Effect.fnUntraced(function* ({ settled, publish, finishRun }) {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* createThread("queued-launch", launched);
+      yield* createRun(threadId);
+      yield* createRun(threadId, "queued", 2);
+      const [first, second] = (yield* store.getThreadProjection(threadId)).runs;
+      const update = (run: OrchestrationV2Run, step: string) =>
+        ({
+          id: EventId.make(`event:queued-launch:${step}`),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: old,
+          payload: run,
+        }) satisfies OrchestrationV2DomainEvent;
+      yield* publish(update(first!, "first"));
+      assert.deepEqual(settled, []);
+
+      const finished = {
+        ...second!,
+        status: "completed" as const,
+        startedAt: old,
+        completedAt: old,
+      };
+      yield* store.apply(update(finished, "second"));
+      yield* finishRun(threadId);
+      assert.deepEqual(settled, [threadId]);
+    }),
+  ),
+);
+
+it.effect("a finished launched thread settles once its background work or terminal ends", () =>
+  launchSettlement(
+    {},
+    Effect.fnUntraced(function* (harness) {
+      const { settled, busyTerminals, rejectNext, publish, finishRun, nextSweep } = harness;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const waiting = yield* createThread("awaits-work", launched);
+      yield* createRun(waiting);
+      const roster = (tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>, step: string) =>
+        ({
+          id: EventId.make(`event:awaits-work:${step}`),
+          type: "provider-thread.updated",
+          threadId: waiting,
+          occurredAt: old,
+          payload: {
+            id: ProviderThreadId.make("provider-thread:awaits-work"),
+            appThreadId: waiting,
+            ownerNodeId: null,
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId,
+            providerSessionId: null,
+            nativeThreadRef: null,
+            nativeConversationHeadRef: null,
+            status: "idle",
+            firstRunOrdinal: null,
+            lastRunOrdinal: null,
+            handoffIds: [],
+            forkedFrom: null,
+            createdAt: old,
+            updatedAt: old,
+            pendingBackgroundTasks: [...tasks],
+          },
+        }) satisfies OrchestrationV2DomainEvent;
+      yield* store.apply(roster([{ taskId: "build", kind: "command", awaited: true }], "started"));
+      yield* finishRun(waiting);
+      assert.deepEqual(settled, []);
+      const ended = roster([], "ended");
+      yield* store.apply(ended);
+      yield* publish(ended);
+      assert.deepEqual(settled, [waiting]);
+
+      const terminal = yield* createThread("busy-terminal", launched);
+      yield* createRun(terminal);
+      busyTerminals.add(terminal);
+      const raced = yield* createThread("raced", launched);
+      yield* createRun(raced);
+      rejectNext.add(raced);
+      yield* finishRun(terminal);
+      yield* finishRun(raced);
+      assert.deepEqual(settled, [waiting]);
+      busyTerminals.clear();
+      yield* nextSweep;
+      assert.deepEqual(new Set(settled), new Set([waiting, terminal, raced]));
+      assert.equal(settled.length, 3);
+    }),
+  ),
+);
+
+it.effect("unpinning a launched thread after its run finished does not settle it", () =>
+  launchSettlement(
+    {},
+    Effect.fnUntraced(function* ({ settled, finishRun, nextSweep }) {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* createThread("unpinned-later", { ...launched, pinnedAt: old });
+      yield* createRun(threadId);
+      yield* finishRun(threadId);
+      yield* store.apply({
+        id: EventId.make("event:unpinned-later"),
+        type: "thread.unpinned",
+        threadId,
+        occurredAt: old,
+        payload: { ...(yield* store.getThread(threadId)), pinnedAt: null },
+      });
+      yield* nextSweep;
+      assert.deepEqual(settled, []);
+    }),
+  ),
 );

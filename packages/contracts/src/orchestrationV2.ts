@@ -643,6 +643,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   /** The thread whose agent launched this one as a thread of its own. Not on shells. */
   launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
+  /** The launching agent's choice over the sidebarAutoSettleAgentThreads setting. Not on shells. */
+  settleWhenDone: Schema.optional(Schema.Boolean),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   /** The thread woken when this one, not delegated, waits on an approval or question. */
   supervisorThreadId: Schema.optional(Schema.NullOr(ThreadId)),
@@ -3758,6 +3760,8 @@ export const OrchestrationV2Command = Schema.Union([
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
     /** Only the server sets this, for a thread another thread's agent launched. */
     launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
+    /** Only the server sets this, for a thread another thread's agent launched. */
+    settleWhenDone: Schema.optional(Schema.Boolean),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     /** Only the server sets this, for a thread its launching agent supervises. */

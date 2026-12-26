@@ -1812,6 +1812,8 @@
   "a2311e0445c5d648": "Adia as threads até os limites de uso delas serem redefinidos. Ative a retomada automática para continuar o agente após a redefinição.",
   "c3f360650bc87130": "Concluir automaticamente",
   "b30df6c651944a20": "Concluir automaticamente threads mescladas",
+  "cf095d64865e20dd": "Concluir threads iniciadas por agentes quando terminarem",
+  "bfcfcffc106d3154": "As threads que seus agentes iniciam são concluídas quando uma execução termina e nada está esperando por você. Execuções com falha ou interrompidas continuam na barra lateral, e uma nova mensagem traz a thread de volta.",
   "2cbe9321e5d8acd4": "Concluir automaticamente threads inativas",
   "0aa9a814847ee5cd": "Dias inativos",
   "330452831840724c": "Entre ambientes",

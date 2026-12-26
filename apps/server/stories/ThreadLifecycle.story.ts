@@ -137,6 +137,35 @@ describe("Spec: Thread Lifecycle (Settle and Archive)", () => {
     );
   });
 
+  it.effect.each([
+    { sender: "user", options: {} },
+    { sender: "agent", options: { createdBy: "agent", creationSource: "mcp" } },
+  ] as const)("a later message from the $sender brings back an auto-settled thread", (row) => {
+    const story = Story.make({ name: `lifecycle-auto-settle-return-${row.sender}` });
+    const t1 = Thread.ref(`auto-settle-return-${row.sender}`);
+    return story(
+      Story.runningTurn(t1, "do the work"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.when(Thread.autoSettle(t1)),
+      Story.call(Provider.unloadThread, { threadId: t1 }),
+      Story.succeed(Provider.unloadThread),
+      Story.projection(t1, (p) => {
+        assert.equal(p.thread.settledOverride, "settled");
+      }),
+
+      Story.when(Thread.send(t1, "one more thing", row.options)),
+      Story.call(Provider.startTurn, { threadId: t1, text: /one more thing/ }),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(t1)),
+      Story.projection(t1, (p) => {
+        assert.isNull(p.thread.settledOverride);
+        assert.isNull(p.thread.settledAt);
+        assert.isNotNull(p.thread.unsettledAt);
+        assert.equal(p.runs.at(-1)?.status, "running");
+      }),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
   it.effect("unsettles a settled native child when the parent resumes its task", () => {
     const story = Story.make({ name: "lifecycle-native-child-resume" });
     const parent = Thread.ref("native-resume-parent");

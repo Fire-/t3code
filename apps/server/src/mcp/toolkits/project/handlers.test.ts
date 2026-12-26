@@ -575,8 +575,15 @@ it.effect("a worker launched by a thread gets its tool overrides and supervision
       ]);
 
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+      yield* call("t3_thread_launch", {
+        projectId,
+        title: "Stays open",
+        modelSelection,
+        settleWhenDone: false,
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+      expect(launched.map((launch) => launch.settleWhenDone)).toEqual([undefined, false]);
     }),
   ),
 );
