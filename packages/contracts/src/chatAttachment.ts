@@ -172,6 +172,8 @@ const chatFileAttachmentFields = (maxBytes: number) => ({
   ),
   /** Keep path-only so agents inspect selectively without consuming the context folding preserves. */
   source: Schema.optional(PastedTextAttachmentSource),
+  /** Never sent to a provider as native media, e.g. webhook files the user has not approved uploading. */
+  pathOnly: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /** Files an agent tool may name stay within the usual cap. */
@@ -220,6 +222,15 @@ export const ChatUnknownAttachment = Schema.Struct({
   sizeBytes: NonNegativeInt,
 });
 export type ChatUnknownAttachment = typeof ChatUnknownAttachment.Type;
+
+/** Adapters may inline other files as native media blocks; these reach agents only as saved paths. */
+export function isPathOnlyAttachment(attachment: ChatAttachment): boolean {
+  if (attachment.type !== "file") return false;
+  return (
+    ("pathOnly" in attachment && attachment.pathOnly === true) ||
+    ("source" in attachment && attachment.source?._tag === "pasted-text")
+  );
+}
 
 export const UploadChatImageAttachment = Schema.Struct({
   id: Schema.optional(ChatAttachmentId),
