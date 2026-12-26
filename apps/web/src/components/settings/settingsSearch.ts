@@ -763,6 +763,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("speech voice transcript cleanup provider model post-processing")],
   },
   {
+    id: "speech-keep-recordings",
+    title: msg("Keep recordings"),
+    to: "/settings/voice",
+    scope: "environment",
+    searchTerms: [msg("speech voice dictation save audio wav transcript archive test eval debug")],
+  },
+  {
     id: "speech-correction-word",
     title: msg("Correction cue"),
     to: "/settings/voice",
