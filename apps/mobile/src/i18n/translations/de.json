@@ -3085,6 +3085,7 @@
   "6af062189346cfa1": ["Installiere die Origin CLI mit ", ["install"], " und führe dann ", ["login"], " aus."],
   "795d518c8f085157": ["Installiere ", ["fj"], " 0.6 oder neuer von ", ["fjUrl"], " und führe ", ["fjLogin"], " aus, oder installiere ", ["gt"], " 2.0 oder neuer von ", ["gtUrl"], " und führe ", ["gtLogin"], " für jeden Forgejo- oder Gitea-Server aus."],
   "b7670144df114730": ["Installiere die GitCafe CLI mit ", ["install"], " und führe dann ", ["login"], " aus, speichere ein Token in den Einstellungen oder setze ", ["variable"], " auf dem Server."],
+  "a55615d428b41f8b": ["Installiere die Tangled CLI mit ", ["install"], " oder ", ["brew"], " und führe dann ", ["login"], " aus."],
   "95195e5e89d4070e": ["Installiere die TanStack Source CLI mit ", ["install"], " und führe dann ", ["login"], " aus, speichere ein Token in den Einstellungen oder setze ", ["variable"], " auf dem Server."],
   "abf30d2b57772b3b": "Niedrig",
   "bba997742bff6876": "Mittel",

@@ -142,6 +142,10 @@ const LOGIN_SHELL_ENV_NAMES = [
   "AZURE_CONFIG_DIR",
   "GH_CONFIG_DIR",
   "GLAB_CONFIG_DIR",
+  "TANGLED_CONFIG_DIR",
+  "TANGLED_STATE_DIR",
+  "TANGLED_CACHE_DIR",
+  "TANGLED_USER",
 ] as const;
 const WINDOWS_PROFILE_ENV_NAMES = [
   "PATH",
@@ -631,6 +635,10 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "AZURE_CONFIG_DIR",
       "GH_CONFIG_DIR",
       "GLAB_CONFIG_DIR",
+      "TANGLED_CONFIG_DIR",
+      "TANGLED_STATE_DIR",
+      "TANGLED_CACHE_DIR",
+      "TANGLED_USER",
       "T3CODE_TELEMETRY_ENABLED",
       "T3CODE_TELEMETRY_TIER",
       "DO_NOT_TRACK",

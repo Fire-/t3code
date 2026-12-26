@@ -13,6 +13,20 @@ it.each([
   ],
   ["https://codeberg.org/acme/web/issues/3", "forgejo", "codeberg.org", "acme/web", "3"],
   [
+    "https://tangled.org/tangled.org/core/issues/5052",
+    "tangled",
+    "tangled.org",
+    "tangled.org/core",
+    "5052",
+  ],
+  [
+    "https://tangled.sh/@Acme.Test/web/issues/3lzq4w5qk2c2a",
+    "tangled",
+    "tangled.org",
+    "acme.test/web",
+    "3lzq4w5qk2c2a",
+  ],
+  [
     "https://dev.azure.com/acme/Web%20App/_workitems/edit/9",
     "azure-devops",
     "dev.azure.com",
