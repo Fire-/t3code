@@ -2396,6 +2396,7 @@ export const layer: Layer.Layer<
             return handoffBudget({
               tokenCap,
               modelContextWindow,
+              ignoreAutoCompactThreshold: session.handoffsIgnoreAutoCompact,
               userText: turnContext === "" ? userText : `${turnContext}\n\n${userText}`,
               attachments: promptAttachments,
               providerThread: budgetProviderThread,

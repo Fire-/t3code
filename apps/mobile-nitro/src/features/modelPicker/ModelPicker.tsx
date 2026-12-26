@@ -3,6 +3,7 @@ import {
   withRememberedModelOptions,
   withStoredModelOptions,
 } from "@t3tools/client-runtime/model-option-memory";
+import { selectionRunsPrivate } from "@t3tools/client-runtime/model-privacy";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   isReasoningSelect,
@@ -157,6 +158,8 @@ export function useThreadPicks(ref: ThreadRef | null) {
     /** The model saved on the thread, whatever the composer has picked since. */
     stored: shell?.modelSelection ?? null,
     current,
+    /** The instance whose provider already runs the thread private. */
+    privateInstanceId: shell?.privateInstanceId,
     runtimeMode:
       settings.runtimeMode ??
       shell?.runtimeMode ??
@@ -168,16 +171,25 @@ const NO_SHELL = Atom.make(null);
 const NO_PROJECT = Atom.make(null);
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
 
-/** What the composer chip shows: the model's short name and its reasoning effort. */
+/** What the composer chip shows: the model's short name, its reasoning effort, and whether it runs private. */
 export function useModelSummary(ref: ThreadRef) {
   const m = useMessages();
-  const { current, selection } = useThreadPicks(ref);
+  const { current, selection, config, privateInstanceId } = useThreadPicks(ref);
   const effort = optionDescriptors(current, selection).find(isReasoningSelect);
+  const runsPrivate = selectionRunsPrivate({
+    threadPrivateInstanceId: privateInstanceId,
+    selection,
+    providers: config?.providers,
+    settings: config?.settings,
+  });
   return {
     driver: current?.driver ?? null,
     iconUrl: current?.providerIconUrl ?? null,
     label: current?.shortName ?? selection?.model ?? m(msg("Model")),
     effortLabel: getProviderOptionCurrentLabel(effort, selection),
+    privateLabel: runsPrivate
+      ? m(msg({ context: "badge on a model that runs privately" })`Private`)
+      : null,
   };
 }
 

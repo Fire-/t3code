@@ -689,6 +689,7 @@
   "bad8d825cfbc6c4c": "Auto",
   "782f53e41d8cb118": "Full access",
   "c64ab020a8d1c210": "Model",
+  "c9f3d12ba7277b29": "Private",
   "aaefb2f83f151149": "Default",
   "0487e070e5500e83": "Legacy",
   "7c8d8879807f87f4": "Show less",
@@ -6093,8 +6094,11 @@
   "16bc6f6dc21e6167": "Select a connected environment.",
   "703c4066fe412be9": ["Remove ", ["name"], " from favorites"],
   "ff2683cc0fc0098e": ["Add ", ["name"], " to favorites"],
+  "01c1270169d8840d": "Private",
+  "61bb9fcc5ca8f5f1": ["Run ", ["name"], " privately"],
   "01c4c228140e4c4d": ["Move ", ["name"]],
   "8108b43f25cfe8f1": "Custom models are always shown in the picker",
+  "78b8836068e85fa0": "Threads on this model run with the provider's telemetry and cloud sync off, and stay private after a model switch.",
   "4072ed310308636f": ["Enter code ", { "i": 1, "v": "v" }, " on the sign-in page."],
   "b10ae6065e6c2f3f": "Unavailable on this platform",
   "2c4a1f91841daf05": "One thread, same conversation",
@@ -7788,5 +7792,7 @@
   "bb1270b2126e33f3": ["On ", ["count"], " environments"],
   "7411bdeb7cecff5d": ["Sign out all other clients on ", ["environment"], "?"],
   "a3ba97233cdeb61c": ["Sign out all other clients on ", ["count"], " environments?"],
-  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."]
+  "5effc6199cade99e": ["Links from other machines stop working: ", ["machines"], "."],
+  "d446fbc25302a60a": "Hide built-in subagents",
+  "fdfc8a4d04f9b597": "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread."
 }
