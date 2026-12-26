@@ -25,6 +25,8 @@ import {
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2ThreadProjection,
+  orchestrationV2UserWaits,
+  orchestrationV2WorkClock,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
@@ -554,6 +556,13 @@ export function deriveThreadStructureRuntime(
     latestMatchingRun(projection, (run) => INTERRUPTIBLE_RUN_STATUSES.has(run.status))?.id ?? null;
   const failureItem = latestRootProviderFailureItem(latestRunProjection, projection.turnItems);
   const activityStatus = (liveActivityRun ?? latestRunProjection)?.status ?? "idle";
+  const activityClock =
+    liveActivityRun === null
+      ? null
+      : orchestrationV2WorkClock(
+          orchestrationV2RunWorkStartedAt(liveActivityRun),
+          orchestrationV2UserWaits(projection.runtimeRequests),
+        );
   return {
     status: usageLimitedRun
       ? "failed"
@@ -561,10 +570,9 @@ export function deriveThreadStructureRuntime(
         ? "idle"
         : activityStatus,
     activeRunId,
-    activityStartedAt:
-      liveActivityRun === null
-        ? null
-        : DateTime.formatIso(orchestrationV2RunWorkStartedAt(liveActivityRun)),
+    activityStartedAt: activityClock === null ? null : DateTime.formatIso(activityClock.startedAt),
+    activityPausedAt:
+      activityClock?.pausedAt == null ? null : DateTime.formatIso(activityClock.pausedAt),
     providerInstanceId: projection.thread.providerInstanceId,
     providerName: providerSession?.driver ?? null,
     ...threadErrorSummary(failureItem?.failure ?? null, sessionError),
