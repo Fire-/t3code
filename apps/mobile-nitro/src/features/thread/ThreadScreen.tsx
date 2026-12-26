@@ -219,7 +219,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
-import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
+import { AutoRetryCard, UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
   useWorktreeSetup,
@@ -1310,6 +1310,13 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         {shell ? (
           <UsageLimitRecoveryCard
             key={shell.latestRun?.runId}
+            thread={shell}
+            environmentId={environmentId}
+          />
+        ) : null}
+        {shell ? (
+          <AutoRetryCard
+            key={`auto-retry:${shell.latestRun?.runId}`}
             thread={shell}
             environmentId={environmentId}
           />

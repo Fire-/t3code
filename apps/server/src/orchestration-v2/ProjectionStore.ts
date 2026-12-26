@@ -51,6 +51,7 @@ import {
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2AppThread,
+  type OrchestrationV2AutoRetry,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ExecutionNode,
@@ -273,6 +274,12 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 };
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
+
+export type ProjectionAutoRetryCandidate = {
+  readonly id: ThreadId;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly autoRetry: OrchestrationV2AutoRetry;
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -1088,6 +1095,14 @@ export interface ProjectionStoreV2Shape {
   }) => Effect.Effect<ReadonlyArray<LimitRecoveryRow>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
+    now: DateTime.Utc,
+  ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  readonly getAutoRetryCandidates: (options: {
+    readonly threadId?: ThreadId;
+    readonly now: DateTime.Utc;
+  }) => Effect.Effect<ReadonlyArray<ProjectionAutoRetryCandidate>, ProjectionStoreV2Error>;
+  /** Epoch ms of the next due automatic provider retry after `now`, if any. */
+  readonly getAutoRetryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
   readonly getSettlementCandidates: (
@@ -2789,6 +2804,7 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
+    autoRetry: projection.thread.autoRetry ?? null,
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -3073,6 +3089,7 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
+    autoRetry: input.state.thread.autoRetry ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -7834,6 +7851,76 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (value): value is number => value != null,
         );
         return wakes.length === 0 ? null : Math.round(Math.min(...wakes));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const autoRetryIndexPredicate = sql`
+      CASE WHEN json_valid(pending.payload_json) THEN
+        json_extract(pending.payload_json, '$.autoRetry') IS NOT NULL
+        ELSE 0 END
+    `;
+    const getAutoRetryCandidates = Effect.fn("ProjectionStore.getAutoRetryCandidates")(
+      function* (options: Parameters<ProjectionStoreV2Shape["getAutoRetryCandidates"]>[0]) {
+        const nowIso = DateTime.formatIso(options.now);
+        const rows = yield* sql<ThreadPayloadRow>`
+          SELECT t.payload_json, t.updated_at
+          FROM orchestration_v2_projection_threads t
+          WHERE t.thread_id IN (
+            SELECT pending.thread_id FROM orchestration_v2_projection_threads pending
+            INDEXED BY orchestration_v2_projection_threads_auto_retry_idx
+            WHERE pending.deleted_at IS NULL
+              AND ${autoRetryIndexPredicate}
+          )
+          AND t.deleted_at IS NULL
+          AND json_valid(t.payload_json)
+          AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+          AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+          AND json_extract(t.payload_json, '$.autoRetry.providerInstanceId') IS t.provider_instance_id
+          AND julianday(json_extract(t.payload_json, '$.autoRetry.retryAt')) <= julianday(${nowIso})
+          ${options.threadId === undefined ? sql`` : sql`AND t.thread_id = ${options.threadId}`}
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+            WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+          )
+        `;
+        const candidates: Array<ProjectionAutoRetryCandidate> = [];
+        for (const row of rows) {
+          const thread = yield* decodeThreadRow(row);
+          if (thread.autoRetry == null) continue;
+          candidates.push({
+            id: thread.id,
+            providerInstanceId: thread.providerInstanceId,
+            autoRetry: thread.autoRetry,
+          });
+        }
+        return candidates;
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getAutoRetryWakeAt = Effect.fn("ProjectionStore.getAutoRetryWakeAt")(
+      function* (now: DateTime.Utc) {
+        const rows = yield* sql<{ readonly retry_at: string | null }>`
+        SELECT MIN(json_extract(t.payload_json, '$.autoRetry.retryAt')) AS retry_at
+        FROM orchestration_v2_projection_threads t
+        WHERE t.thread_id IN (
+          SELECT pending.thread_id FROM orchestration_v2_projection_threads pending
+          INDEXED BY orchestration_v2_projection_threads_auto_retry_idx
+          WHERE pending.deleted_at IS NULL
+            AND ${autoRetryIndexPredicate}
+        )
+        AND t.deleted_at IS NULL
+        AND json_valid(t.payload_json)
+        AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+        AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+        AND json_extract(t.payload_json, '$.autoRetry.providerInstanceId') IS t.provider_instance_id
+        AND julianday(json_extract(t.payload_json, '$.autoRetry.retryAt')) > julianday(${DateTime.formatIso(now)})
+      `;
+        const retryAt = rows[0]?.retry_at;
+        if (retryAt == null) return null;
+        const parsed = Date.parse(retryAt);
+        return Number.isFinite(parsed) ? parsed : null;
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -14722,6 +14809,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               settledOverride: state.thread.settledOverride,
               updatedAt: state.updatedAt,
               status: state.latestRunStatus,
+              autoRetry: state.thread.autoRetry ?? null,
               activityRunStatus: state.activityRunStatus,
               latestRunCompletedAt: state.latestRunCompletedAt,
               latestRunStopRequested: state.latestRunStopRequested,
@@ -15283,6 +15371,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      getAutoRetryCandidates: readOnReader(getAutoRetryCandidates),
+      getAutoRetryWakeAt: readOnReader(getAutoRetryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       endDeletedThreadProviderWork,
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
