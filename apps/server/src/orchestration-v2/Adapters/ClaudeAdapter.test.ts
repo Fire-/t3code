@@ -4778,6 +4778,35 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("sends memory once, last, and reloads the process only when it changes", () =>
+    Effect.gen(function* () {
+      const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
+      const appendOf = () => {
+        const prompt = h.claude.latestOptions()?.systemPrompt;
+        return typeof prompt === "object" && "append" in prompt ? prompt.append : undefined;
+      };
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, launchArgs: "--append-system-prompt 'Be brief'" },
+      });
+      yield* h.startTurn("One");
+      yield* h.finishTurn();
+      const without = appendOf();
+
+      yield* h.startTurn("Two", { runtimePolicy: { memory } });
+      yield* h.finishTurn();
+      assert.equal(appendOf(), `${without}\n\n${memory}`);
+      yield* h.startTurn("Three", { runtimePolicy: { memory } });
+      yield* h.finishTurn();
+      assert.equal(h.claude.processCount(), 2);
+
+      // The user removed the fact from open threads.
+      const removed = memory.replace("Tests run with vitest", "[removed]");
+      yield* h.startTurn("Four", { runtimePolicy: { memory: removed } });
+      assert.equal(h.claude.processCount(), 3);
+      assert.equal(appendOf(), `${without}\n\n${removed}`);
+      assert.notInclude(encodeJsonString(h.claude.offers()), "t3_memory");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
   // regression: #63203 Claude Code reports T3's own move as "manually backgrounded by user"
   it.effect("tells Claude that T3 can cause a move reported as backgrounded by the user", () =>
     Effect.gen(function* () {

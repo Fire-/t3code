@@ -34,10 +34,7 @@ import {
   trimAsciiWhitespace,
 } from "@t3tools/contracts/baseSchemas";
 import { clampManagedRuntimeMode } from "@t3tools/contracts/managedPolicy";
-import type {
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  OrchestrationV2ThreadReference,
-} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2ThreadLaunchWorkspaceStrategy } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   type ScheduledTask,
@@ -114,11 +111,6 @@ import {
   useQuietThreadShellSelector,
   useThreadModelSelection,
 } from "../../state/entities";
-import { buildThreadRouteParams } from "../../threadRoutes";
-import { linkedThreadRouteParams } from "../../linkedThreadSurface";
-import { useLinkedThreadOpen } from "../../state/linkedThreadView";
-import { useThreadTitle } from "../../state/threadTitles";
-import { threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
@@ -138,6 +130,7 @@ import { readEnvironmentScope } from "~/state/session";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
+import { SettingsThreadLink } from "./SettingsThreadLink";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import {
   WEBHOOK_SIGNATURE_DEFAULTS,
@@ -1066,7 +1059,7 @@ function ScheduledTaskRow({
             </Badge>
           ) : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
-            <ScheduledTaskThreadLink
+            <SettingsThreadLink
               environmentId={environmentId}
               reference={{ threadId: task.threadId }}
             />
@@ -1076,10 +1069,7 @@ function ScheduledTaskRow({
               <T>
                 Scheduled by{" "}
                 <Var>
-                  <ScheduledTaskThreadLink
-                    environmentId={environmentId}
-                    reference={task.createdFrom}
-                  />
+                  <SettingsThreadLink environmentId={environmentId} reference={task.createdFrom} />
                 </Var>
               </T>
             </span>
@@ -1147,36 +1137,6 @@ function ScheduledTaskRow({
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
-
-function ScheduledTaskThreadLink({
-  environmentId,
-  reference,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly reference: OrchestrationV2ThreadReference;
-}) {
-  const gt = useGT();
-  const ref = threadReferenceRef(reference, environmentId);
-  const title = useThreadTitle(ref, environmentId) || reference.title?.trim() || gt`Open thread`;
-  const open = useLinkedThreadOpen(environmentId, ref.environmentId);
-  const linkProps = {
-    className: "max-w-64 truncate underline underline-offset-2 hover:text-foreground",
-    dir: textDirection(title),
-  };
-  return open === "direct" ? (
-    <Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} {...linkProps}>
-      {title}
-    </Link>
-  ) : (
-    <Link
-      to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
-      params={linkedThreadRouteParams({ viaEnvironmentId: environmentId, ...ref })}
-      {...linkProps}
-    >
-      {title}
-    </Link>
-  );
-}
 
 function WebhookDeliveriesDialog({
   environmentId,

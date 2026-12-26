@@ -4198,6 +4198,28 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("sends memory last in the instructions, and only when it changes", () =>
+    Effect.gen(function* () {
+      const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
+      const { thread } = yield* openResumed([
+        ...promptSeq(),
+        execOk(),
+        ...req("session.instructions.entry.put", {
+          sessionID: SESSION,
+          key: "t3-code",
+          value: `${buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model })}\n\n${memory}`,
+        }),
+        ...promptSeq(),
+        execOk(),
+        ...promptSeq(),
+        execOk(),
+      ]);
+      for (const runtimePolicy of [{}, { memory }, { memory }]) {
+        const turn = yield* thread.startTurn("hi", { runtimePolicy });
+        assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      }
+    }),
+  );
   it.effect("keeps a thread's own MCP servers and skill switches in step with settings", () =>
     Effect.gen(function* () {
       const mcp = yield* McpProviderSessions.McpProviderSessions;

@@ -1275,6 +1275,10 @@ export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
+/** `facts`: saved facts only. `full`: also the thread timeline. */
+export const AgentMemoryMode = Schema.Literals(["off", "facts", "full"]);
+export type AgentMemoryMode = typeof AgentMemoryMode.Type;
+
 /** `on-request`: agents report only when the user asks. `auto`: they also report on their own. */
 export const AgentFeedbackMode = Schema.Literals(["off", "on-request", "auto"]);
 export type AgentFeedbackMode = typeof AgentFeedbackMode.Type;
@@ -1345,6 +1349,8 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "speechProjectCustomWords",
   "mcpServers",
   "disabledSkills",
+  "agentMemory",
+  "agentMemoryModelSelection",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1389,6 +1395,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
+  agentMemory: ForwardCompatibleOptional(AgentMemoryMode),
+  agentMemoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1416,6 +1424,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
   "reviewGuideModelSelection",
   "pullRequestMergeMethod",
   "sidebarAutoSettleAfterDays",
+  "agentMemoryModelSelection",
 ]);
 
 /** Free bytes from which a database is worth reclaiming, offline or by faster automatic shrinking. */
@@ -1562,6 +1571,11 @@ export const ServerSettings = Schema.Struct({
   ),
   responseStreamingMode: ResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
+  ),
+  agentMemory: AgentMemoryMode.pipe(Schema.withDecodingDefault(Effect.succeed("full" as const))),
+  // Null follows textGenerationModelSelection. A picked model is never swapped for another one.
+  agentMemoryModelSelection: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(
@@ -2388,6 +2402,8 @@ export const ServerSettingsPatch = Schema.Struct({
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   deleteOldToolCalls: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
+  agentMemory: Schema.optionalKey(AgentMemoryMode),
+  agentMemoryModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   telemetryTier: Schema.optionalKey(TelemetryTier),
   telemetryTierUpdatedAt: Schema.optionalKey(IsoDateTime),

@@ -17,6 +17,7 @@ import {
   gradeSample,
   makeSample,
   McpToolUseCase,
+  memoryNote,
   mockOutput,
   normalizeToolInput,
   normalizeToolName,
@@ -324,6 +325,34 @@ it("rebuilds the template from this checkout and sends a child T3's task prompt"
   const prompt = buildMessages(makeSample(childCase, base)).at(-1)?.content.at(-1);
   assert.equal(prompt?.text, taskPrompt({ task: childCase.prompt, role: "implementation" }));
   assert.notEqual(prompt?.text, childCase.prompt);
+});
+
+it("gives a thread T3's memory note last, with only the facts that fit", () => {
+  const cases = new Map(
+    NodeFS.readFileSync(new URL("cases/memory.ndjson", import.meta.url), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => decodeDeviceCase(line))
+      .map((testCase) => [testCase.id, testCase.setup]),
+  );
+  const memory = memoryNote(cases.get("changed-fact-supersedes-the-old-one")!);
+  assert.include(memory, "- F3: Staging deploys from the `develop` branch.");
+  const base = buildBase(template, {
+    model: "claude-sonnet-5-5",
+    keepUserInstructions: false,
+    memory,
+  });
+  assert.isTrue(String(base.system[1]?.text).endsWith(`\n\n${memory}`));
+
+  // Every new thread gets the note. The answer to this case must not already be in it.
+  assert.include(memoryNote({ role: "top" }), "More: memory_search, memory_zoom.");
+  const full = memoryNote(cases.get("past-decision-searches-memory")!);
+  assert.include(full, "- F11: ");
+  assert.notInclude(full, "F5");
+  assert.include(
+    memoryNote(cases.get("timeline-line-opens-its-thread")!),
+    "- N4+1 (Oct 28): Moved failed-invoice retries",
+  );
 });
 
 it("answers simple mocked commands itself and gives the simulator the sample's history", () => {

@@ -28,6 +28,7 @@ import {
   resolveReviewGuideModelSelection,
   resolveSourceControlWriterModelSelection,
   resolveSpeechPostProcessingModelSelection,
+  isLocalTextGenerator,
 } from "./serverSettings.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
@@ -762,6 +763,21 @@ describe("resolveSpeechPostProcessingModelSelection", () => {
   });
 });
 
+describe("isLocalTextGenerator", () => {
+  it.each([
+    ["openaiCompatible", "http://127.0.0.1:8318/v1", true],
+    ["openaiCompatible", "http://localhost:11434/v1", true],
+    ["openaiCompatible", "http://[::1]:8080/v1", true],
+    ["openaiCompatible", "http://192.168.1.20:8080/v1", false],
+    ["openaiCompatible", "https://localhost.example.com/v1", false],
+    ["anthropic", "http://127.0.0.1:8317/v1", false],
+  ] as const)("%s at %s: %s", (kind, baseUrl, local) => {
+    const id = ProviderInstanceId.make("generator");
+    const settings = { textGenerators: { [id]: { kind, baseUrl, apiKey: "", enabled: true } } };
+    expect(isLocalTextGenerator(settings, id)).toBe(local);
+    expect(isLocalTextGenerator(settings, ProviderInstanceId.make("codex"))).toBe(false);
+  });
+});
 describe("resolveReviewGuideModelSelection", () => {
   it("falls back when the saved review guide provider cannot investigate a checkout", () => {
     const writer = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-luna");

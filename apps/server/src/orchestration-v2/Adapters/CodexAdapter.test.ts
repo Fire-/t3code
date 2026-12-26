@@ -317,6 +317,29 @@ describe("CodexAdapter runtime policy", () => {
     }),
   );
 
+  it.effect("sends memory as its own entry, with or without T3 Code's MCP tools", () =>
+    Effect.gen(function* () {
+      const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
+      const build = (hasT3Mcp: boolean, policy: { readonly memory?: string }) =>
+        CodexAdapter.buildCodexTurnStartParams({
+          nativeThreadId: "native-memory",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: {
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: "/work/app",
+            ...policy,
+          },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          hasT3Mcp,
+        });
+      const entry = { t3_code_memory: { kind: "application" as const, value: memory } };
+      assert.isUndefined((yield* build(false, {})).additionalContext);
+      assert.deepEqual((yield* build(false, { memory })).additionalContext, entry);
+      const plain = (yield* build(true, {})).additionalContext;
+      assert.deepEqual((yield* build(true, { memory })).additionalContext, { ...plain, ...entry });
+    }),
+  );
   it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
     Effect.gen(function* () {
       const workspace = {
@@ -429,8 +452,21 @@ describe("CodexAdapter native protocol logging", () => {
       yield* protocolLogger({
         direction: "outgoing",
         stage: "decoded",
-        payload: { id: 3, method: "turn/start", params: { threadId: "native-2" } },
+        payload: {
+          id: 3,
+          method: "turn/start",
+          params: {
+            threadId: "native-2",
+            additionalContext: {
+              t3_code_memory: {
+                kind: "application",
+                value: "<t3_memory>\n- F1: private fact\n</t3_memory>",
+              },
+            },
+          },
+        },
       });
+      assert.notInclude(encodeUnknownJson(writes), "private fact");
       yield* protocolLogger({
         direction: "incoming",
         stage: "decoded",
@@ -2716,8 +2752,10 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
           ...CODEX_TEST_MODEL_SELECTION,
           options: [{ id: "cyberAccessProgram", value: "standard" }],
         };
+        const memory = "<t3_memory>\n- F1: Tests run with vitest\n</t3_memory>";
         const { thread, controller } = yield* openCodexHarness({
           scenario: `context-compaction-${restores}`,
+          runtimePolicy: { memory },
           models: Effect.succeed<ReadonlyArray<ServerProviderModel>>([
             {
               slug: modelSelection.model,
@@ -2778,6 +2816,15 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
         if (restores) {
           yield* Deferred.await(restoreRequested);
           assert.deepEqual(wireOrder, ["item/completed", "turn/completed", "thread/inject_items"]);
+          const restored = controller
+            .requests()
+            .find((request) => request.method === "thread/inject_items");
+          const params = restored?.params as { readonly items: Array<unknown> } | undefined;
+          assert.deepInclude(params?.items ?? [], {
+            type: "message",
+            role: "developer",
+            content: [{ type: "input_text", text: `<t3_code_memory>${memory}</t3_code_memory>` }],
+          });
         } else {
           assert.isFalse(
             controller.requests().some((request) => request.method === "thread/inject_items"),
