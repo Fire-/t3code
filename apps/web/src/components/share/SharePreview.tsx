@@ -16,6 +16,7 @@ import type {
 import { resolveOlderSettledScopes } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -50,6 +51,7 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ShareContentCard } from "./ShareContentCard";
+import { ShareModelPicker } from "./ShareModelPicker";
 import {
   SCRATCH_DESTINATION,
   ShareDestinationPicker,
@@ -90,6 +92,11 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
   const [now] = useState(() => Date.now());
   const [message, setMessage] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  // Not remembered: each share, and each project picked, starts on the model a new thread gets.
+  const [modelPick, setModelPick] = useState<{
+    readonly destination: string;
+    readonly selection: ModelSelection;
+  } | null>(null);
   const [delivering, setDelivering] = useState<"send" | "compose" | null>(null);
   // Mounts older settled threads matching the query, which shells may leave out.
   useThreadSearch(connected, query, { titlesOnly: true });
@@ -139,6 +146,8 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
     project?.environmentId ??
     (picked === SCRATCH_DESTINATION ? scratchId : null);
   const config = environmentId === null ? undefined : configs.get(environmentId);
+  const chosenModel =
+    project !== undefined && modelPick?.destination === picked ? modelPick.selection : null;
   const threadDraft = useComposerDraftStore((store) =>
     thread === undefined
       ? null
@@ -184,6 +193,7 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
     if (target === null) return null;
     const opened = await handleNewThread(scopeProjectRef(target.environmentId, target.id), {
       replace: true,
+      ...(chosenModel === null ? {} : { modelSelection: chosenModel }),
     });
     return opened?.draftId ?? null;
   };
@@ -292,6 +302,18 @@ export function SharePreview({ share }: { readonly share: ReceivedShare }) {
         onChange={(event) => setMessage(event.target.value)}
       />
       {hint === null ? null : <p className="text-muted-foreground text-xs">{hint}</p>}
+      {project !== undefined && config !== undefined && picked !== null ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-muted-foreground text-xs">{gt`Model`}</span>
+          <ShareModelPicker
+            project={project}
+            serverSettings={config.settings}
+            now={now}
+            pick={chosenModel}
+            onPick={(selection) => setModelPick({ destination: picked, selection })}
+          />
+        </div>
+      ) : null}
       <div className="flex items-center gap-2">
         <Button disabled={disabled || sendBlock !== null} onClick={() => void deliver("send")}>
           {delivering === "send" ? <T>Sending…</T> : <T>Send</T>}

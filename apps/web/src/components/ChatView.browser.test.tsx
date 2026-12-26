@@ -20,6 +20,7 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
@@ -33,6 +34,7 @@ import {
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -62,6 +64,7 @@ import {
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { receivedSharesAtom, removeShare } from "~/sharing/shareInbox";
 import {
   addPreparingComposerImages,
   removePreparingComposerImages,
@@ -1794,4 +1797,194 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+const GPT_55: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+const OPUS: ModelSelection = { instanceId: CLAUDE, model: "claude-opus-4-6" };
+const CLAUDE_WITH_THINKING = {
+  ...CLAUDE_PROVIDER,
+  models: [
+    {
+      slug: "claude-opus-4-6",
+      name: "Claude Opus 4.6",
+      isCustom: false,
+      capabilities: createModelCapabilities({
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Thinking",
+            type: "select",
+            role: "reasoning",
+            currentValue: "medium",
+            options: [
+              { id: "low", label: "Low" },
+              { id: "medium", label: "Medium", isDefault: true },
+              { id: "high", label: "High" },
+            ],
+          },
+        ],
+      }),
+    },
+  ],
+};
+const SHARE_PROVIDERS = [CODEX_PROVIDER, CLAUDE_WITH_THINKING];
+// A new thread otherwise waits to read the project's t3.json, which this server never answers.
+const LOCAL_WORKSPACE = { defaultThreadEnvMode: "local" };
+
+/** Puts a share in the inbox the service worker fills from Android's share sheet. */
+async function receiveShare(id: string, text: string): Promise<AsyncDisposable> {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("t3code-share-inbox", 1);
+    request.onupgradeneeded = () =>
+      request.result
+        .createObjectStore("shares", { keyPath: "id" })
+        .createIndex("createdAt", "createdAt");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  await new Promise<void>((resolve, reject) => {
+    const transaction = database.transaction("shares", "readwrite");
+    // Far ahead, so the inbox's week-long expiry never drops it.
+    const createdAt = Date.parse("2099-01-01T00:00:00.000Z");
+    transaction.objectStore("shares").put({ id, createdAt, title: "", text, url: "", files: [] });
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+  database.close();
+  appAtomRegistry.refresh(receivedSharesAtom);
+  return { [Symbol.asyncDispose]: () => removeShare(id) };
+}
+
+const shareModelTrigger = () => page.getByRole("button", { name: /^(GPT|Claude)/ });
+const shareSend = () => page.getByRole("button", { name: "Send", exact: true });
+// A project row reads its title then "New thread"; a thread row in it names the project too.
+const shareProjectRow = (title: string) =>
+  page.getByRole("radio", { name: new RegExp(`^${title}\\s*New thread`) });
+// A share joins a draft another test left in "render" instead of sending, so these get their own.
+const shareProject = (title: string) => ({ id: ProjectId.make(`project-${title}`), title });
+const rememberedModels = () => {
+  const { stickyActiveProvider, stickyModelSelectionByProvider, stickyOptionsByModelByProvider } =
+    useComposerDraftStore.getState();
+  return { stickyActiveProvider, stickyModelSelectionByProvider, stickyOptionsByModelByProvider };
+};
+
+/** Clicks a destination's row, as a user does; without the app stylesheet its radio has no size. */
+async function pickShareDestination(radio: ReturnType<typeof page.getByRole>) {
+  await expect.element(radio).toBeInTheDocument();
+  const row = radio.element().closest("label");
+  if (!row) throw new Error("share destination row missing");
+  await userEvent.click(row);
+}
+
+it.each([
+  {
+    name: "the project's default",
+    title: "inbox-project-default",
+    projectDefault: OPUS,
+    expected: "Claude Opus 4.6",
+  },
+  {
+    name: "the user's default",
+    title: "inbox-user-default",
+    projectDefault: null,
+    expected: "GPT-5.5",
+  },
+])(
+  "a share sent to a new thread in a project starts on $name, shown before Send and sent unchanged",
+  async ({ title, projectDefault, expected }) => {
+    const project = shareProject(title);
+    using _environment = installFakeEnvironment([], {
+      extraProjects: [project],
+      providers: SHARE_PROVIDERS,
+      settings: {
+        ...LOCAL_WORKSPACE,
+        defaultModelSelection: GPT_55,
+        ...(projectDefault
+          ? {
+              projectSettingsOverrides: { [project.id]: { defaultModelSelection: projectDefault } },
+            }
+          : {}),
+      },
+    });
+    using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      Effect.interrupt,
+    );
+    await using _share = await receiveShare(`share-${title}`, "Read this later");
+    await using _app = await openApp(`/share?id=share-${title}`);
+
+    await pickShareDestination(shareProjectRow(title));
+    await expect.element(shareModelTrigger()).toHaveAccessibleName(new RegExp(`^${expected}`));
+    await userEvent.click(shareSend());
+
+    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    expect(launch.calls[0]?.modelSelection).toMatchObject(projectDefault ?? GPT_55);
+    expect(launch.calls[0]?.initialMessage?.text).toContain("Read this later");
+  },
+);
+
+it("a model and thinking level picked on the share screen reach the new thread and nothing else", async () => {
+  const project = shareProject("inbox-pick");
+  using _environment = installFakeEnvironment([], {
+    extraProjects: [project],
+    providers: SHARE_PROVIDERS,
+    settings: { ...LOCAL_WORKSPACE, defaultModelSelection: GPT_55 },
+  });
+  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.interrupt,
+  );
+  await using _share = await receiveShare("share-pick", "Fix the flaky test");
+  await using _app = await openApp("/share?id=share-pick");
+  const remembered = rememberedModels();
+  const message = page.getByRole("textbox", { name: "Add a message" });
+  await userEvent.fill(message, "Start with the logs");
+
+  await pickShareDestination(shareProjectRow(project.title));
+  await userEvent.click(shareModelTrigger());
+  await userEvent.fill(page.getByPlaceholder("Search models..."), "Opus");
+  await userEvent.click(page.getByRole("option", { name: /Claude Opus 4\.6/ }));
+  await userEvent.click(page.getByRole("radio", { name: "High" }));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(shareModelTrigger()).toHaveAccessibleName(/^Claude Opus 4\.6, .*High/);
+  // Opening and closing the picker leaves the share as it was.
+  await expect.element(message).toHaveValue("Start with the logs");
+  await expect.element(page.getByText("Fix the flaky test")).toBeVisible();
+
+  await userEvent.click(shareSend());
+  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+  expect(launch.calls[0]?.modelSelection).toEqual({
+    ...OPUS,
+    options: [{ id: "effort", value: "high" }],
+  });
+  // Not remembered: the next new thread anywhere still starts where it did.
+  expect(rememberedModels()).toEqual(remembered);
+});
+
+it("sharing into an existing thread shows no model picker and sends on the thread's model", async () => {
+  const thread = threadWithHistory("share-existing", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: SHARE_PROVIDERS,
+    settings: { defaultModelSelection: OPUS },
+  });
+  await using _share = await receiveShare("share-existing", "Same bug again");
+  await using _app = await openApp("/share?id=share-existing");
+
+  await pickShareDestination(shareProjectRow("render"));
+  await expect.element(shareModelTrigger()).toBeVisible();
+  await pickShareDestination(page.getByRole("radio", { name: new RegExp(thread.title) }));
+  await expect.element(shareModelTrigger()).not.toBeInTheDocument();
+
+  await userEvent.click(shareSend());
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        threadId: thread.id,
+        text: expect.stringContaining("Same bug again"),
+        modelSelection: thread.modelSelection,
+      }),
+    ),
+  );
 });

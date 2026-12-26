@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -164,20 +165,16 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         return;
       }
     }
-    // The picker lists an unavailable or hidden model only as the active selection, so re-picking keeps it.
-    const resolvedModel = resolveAppModelSelectionForInstance(
+    const nextModelSelection = resolveComposerModelPick({
       instanceId,
-      settings,
-      providerStatuses,
       model,
-      {
-        preserveUnavailableSelection: true,
-        preserveHiddenSelection:
-          threadHasStarted(activeThread) &&
-          activeThread.modelSelection.instanceId === instanceId &&
-          activeThread.modelSelection.model === model,
-      },
-    );
+      settings,
+      providers: providerStatuses,
+      threadSelection: activeThread.modelSelection,
+      threadStarted: threadHasStarted(activeThread),
+      rememberedOptions:
+        useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId],
+    });
     const storedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draft = draftModelSelectionApplies(storedDraft, threadHasStarted(activeThread))
       ? storedDraft
@@ -189,37 +186,16 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     const shownSelection =
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
     if (
-      !resolvedModel ||
+      !nextModelSelection ||
       (instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
-        shownSelection.model === resolvedModel)
+        shownSelection.model === nextModelSelection.model)
     ) {
       // Re-picking the shown model keeps its options and saves it again if that save failed.
-      if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+      if (nextModelSelection && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
-    const rememberedOptions =
-      useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[resolvedModel];
-    const threadSelection = activeThread.modelSelection;
-    // This pick replaces the stored options, so the thread's own model carries them over.
-    const pickOptions =
-      rememberedOptions !== undefined && rememberedOptions.length > 0
-        ? rememberedOptions
-        : threadSelection.instanceId === instanceId &&
-            entry !== undefined &&
-            isSameModel(
-              { providers: providerStatuses, selectedProvider: entry.driver, settings },
-              threadSelection,
-              { instanceId, model: resolvedModel },
-            )
-          ? threadSelection.options
-          : undefined;
-    const nextModelSelection = normalizeSelectionOptions(
-      createModelSelection(instanceId, resolvedModel, pickOptions),
-      entry?.driver,
-      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
-    );
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
       {
         hasStartedSession: activeRuntime !== null,
@@ -299,4 +275,56 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     onStartFromOriginChange,
     openProviderSetupStable,
   };
+}
+
+/**
+ * The selection a pick of `model` on `instanceId` makes. Its options are the ones remembered for
+ * that model, else the thread's own when it is the same model. Null when the model is not offered.
+ */
+export function resolveComposerModelPick(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+  readonly settings: UnifiedSettings;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly threadSelection: ModelSelection;
+  readonly threadStarted: boolean;
+  readonly rememberedOptions:
+    | Partial<Record<string, ReadonlyArray<ProviderOptionSelection>>>
+    | undefined;
+}): ModelSelection | null {
+  const { instanceId, model, settings, providers, threadSelection } = input;
+  // The picker lists an unavailable or hidden model only as the active selection, so re-picking keeps it.
+  const resolvedModel = resolveAppModelSelectionForInstance(
+    instanceId,
+    settings,
+    providers,
+    model,
+    {
+      preserveUnavailableSelection: true,
+      preserveHiddenSelection:
+        input.threadStarted &&
+        threadSelection.instanceId === instanceId &&
+        threadSelection.model === model,
+    },
+  );
+  if (!resolvedModel) return null;
+  const entry = providers.find((snapshot) => snapshot.instanceId === instanceId);
+  const rememberedOptions = input.rememberedOptions?.[resolvedModel];
+  // This pick replaces the stored options, so the thread's own model carries them over.
+  const pickOptions =
+    rememberedOptions !== undefined && rememberedOptions.length > 0
+      ? rememberedOptions
+      : threadSelection.instanceId === instanceId &&
+          entry !== undefined &&
+          isSameModel({ providers, selectedProvider: entry.driver, settings }, threadSelection, {
+            instanceId,
+            model: resolvedModel,
+          })
+        ? threadSelection.options
+        : undefined;
+  return normalizeSelectionOptions(
+    createModelSelection(instanceId, resolvedModel, pickOptions),
+    entry?.driver,
+    entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+  );
 }
