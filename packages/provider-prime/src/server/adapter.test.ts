@@ -4060,6 +4060,34 @@ describe("PrimeAdapterV2", () => {
       assert.equal(thread.nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+  it.effect("marks the prompt as offered before it reaches Prime", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const commandsAtOffer: Array<ReadonlyArray<string>> = [];
+      yield* startTurn(
+        {
+          ...runtime,
+          startTurn: (turnInput) =>
+            runtime.startTurn({
+              ...turnInput,
+              onPromptOffer: Effect.sync(() => {
+                commandsAtOffer.push(fake.commandLog());
+              }),
+            }),
+        },
+        providerThread,
+      );
+      yield* fake.takeRequest("prompt");
+      assert.equal(commandsAtOffer.length, 1);
+      assert.notInclude(commandsAtOffer[0]!, "prompt");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;

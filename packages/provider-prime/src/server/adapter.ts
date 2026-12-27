@@ -3369,6 +3369,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               failure: null,
               rejectedPromptFailure: null,
             };
+            if (payload !== null) yield* turnInput.onPromptOffer ?? Effect.void;
             // Only the install/send/start-event boundary excludes the event
             // pump. Earlier correlated requests must leave the pump free so
             // project trust, login, and session-switch dialogs can be shown
