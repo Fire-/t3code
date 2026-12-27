@@ -9149,6 +9149,93 @@ describe("Prime settle engine", () => {
     );
 
     it.effect(
+      "keeps the session for a running child, and only for the thread and session that own it",
+      () =>
+        Effect.gen(function* () {
+          const open = yield* openTurn();
+          const { fake, record, runtime, providerThread } = open;
+          const otherThread = {
+            ...providerThread,
+            id: ProviderThreadId.make("other-provider-thread"),
+          };
+          const pins = Effect.all({
+            session: runtime.hasPendingBackgroundWork!,
+            thread: runtime.hasPendingBackgroundWorkForThread!(providerThread, {
+              includeSubagents: true,
+            }),
+            other: runtime.hasPendingBackgroundWorkForThread!(otherThread, {
+              includeSubagents: true,
+            }),
+            // A run's ingestion follows the child's own item, so this probe leaves children out.
+            ingestion: runtime.hasPendingBackgroundWorkForThread!(providerThread),
+          });
+          const none = { session: false, thread: false, other: false, ingestion: false };
+          const childStatus = (status: string) =>
+            record(
+              (event) => event.type === "subagent.updated" && event.subagent.status === status,
+            );
+          yield* open.begin();
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit(childUpdate({ status: "running" }));
+          yield* replyText(fake, "spawned a scout");
+          yield* fake.emit(agentEnd());
+          yield* record((event) => event.type === "turn.terminal");
+          assert.deepEqual(yield* pins, { ...none, session: true, thread: true });
+
+          yield* fake.emit(childUpdate({ status: "done", answerPreview: "155 repos found" }));
+          yield* childStatus("completed");
+          assert.deepEqual(yield* pins, none);
+
+          yield* fake.emit(childUpdate({ status: "running" }));
+          yield* childStatus("running");
+          assert.isTrue((yield* pins).session);
+          fake.queueState(recordedIdleState("/fake/.prime/agent/sessions/other.jsonl"));
+          yield* runtime.resumeThread({ providerThread });
+          assert.deepEqual(yield* pins, none);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect.each([
+      { child: "running", cause: "an error reply", continues: true },
+      { child: "done", cause: "an error reply", continues: undefined },
+      { child: "running", cause: "Prime's exit", continues: undefined },
+    ])(
+      "a turn failed by $cause with a $child child reports childTurnsContinue=$continues",
+      (testCase) =>
+        Effect.gen(function* () {
+          const open = yield* openTurn();
+          const { fake, record } = open;
+          yield* open.begin();
+          yield* fake.emit({ type: "agent_start" });
+          yield* fake.emit(childUpdate({ status: "running" }));
+          if (testCase.child === "done") yield* fake.emit(childUpdate({ status: "done" }));
+          if (testCase.cause === "an error reply") {
+            yield* fake.emit({
+              type: "message_end",
+              message: { role: "assistant", stopReason: "error", errorMessage: "Invalid API key" },
+            });
+            yield* fake.emit(agentEnd());
+          } else {
+            yield* fake.closeStdout;
+          }
+          const terminal = yield* record((event) => event.type === "turn.terminal");
+          assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "failed");
+          assert.equal(
+            terminal.type === "turn.terminal" ? terminal.childTurnsContinue : undefined,
+            testCase.continues,
+          );
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    // Releasing the session, as a worktree handoff does, settles open tool calls only with this flag.
+    it.effect("declares that its tool calls end with its process", () =>
+      Effect.gen(function* () {
+        const { runtime } = yield* openRuntime(yield* makeFakePrime);
+        assert.isTrue(runtime.backgroundTasksEndWithProcess);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect(
       "[VAL-RLM-001] two threads whose children share Prime's session-local child id keep distinct subagents and items",
       () =>
         Effect.gen(function* () {

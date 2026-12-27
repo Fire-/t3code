@@ -579,6 +579,8 @@ interface PrimeRlmChildState {
   readonly startedAt: DateTime.Utc;
   signature: string;
   terminal: boolean;
+  /** Its session was replaced or its process died, so it cannot be running whatever Prime last said. */
+  lost: boolean;
 }
 
 interface PrimeWake {
@@ -702,6 +704,13 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       let unsolicitedActivityDetected = false;
       let pendingWake: PrimeWake | null = null;
       const rlmChildren = new Map<string, PrimeRlmChildState>();
+      const hasRunningRlmChild = (owns: (turn: ActivePrimeTurn) => boolean = () => true) =>
+        [...rlmChildren.values()].some(
+          (child) => !child.terminal && !child.lost && owns(child.turn),
+        );
+      const loseRlmChildren = () => {
+        for (const child of rlmChildren.values()) child.lost = true;
+      };
       // Prime emits session_action_update only on change, so the latest
       // snapshot is session state that outlives any single turn.
       let latestSessionActions: PrimeSessionActionSnapshot | null = null;
@@ -1857,6 +1866,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             failureItemOrdinal: itemOrdinal(turn, failureItemId),
             status: "failed",
             failure,
+            ...(!closed && !stopRequested && hasRunningRlmChild((owner) => owner === turn)
+              ? { childTurnsContinue: true }
+              : {}),
             ...(turn.activeProviderRetry === null
               ? {}
               : {
@@ -2055,6 +2067,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           startedAt: updatedAt,
           signature,
           terminal: view.terminal,
+          lost: false,
         };
         record.signature = signature;
         record.terminal = view.terminal;
@@ -2765,6 +2778,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                   protocolError("Prime transport closed during rollback"),
                 );
               pendingWake = null;
+              loseRlmChildren();
               const interrupted = state?.activeTurn?.interrupted === true;
               const exitMessage = primeExitMessage(cause);
               if (state?.activeTurn != null) {
@@ -2916,6 +2930,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           // Even a failed lifecycle operation can change Prime's native session.
           // Never leave the old app binding or model defaults usable afterward.
           threadState = null;
+          loseRlmChildren();
           latestGoal = undefined;
           appliedModel = null;
           appliedThinking = null;
@@ -3103,12 +3118,21 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           return sessionEntity;
         },
         events: Stream.fromQueue(events),
-        hasPendingBackgroundWork: Effect.sync(() => pendingWake !== null || activeBackgroundJobs),
+        backgroundTasksEndWithProcess: true,
+        // An RLM child dies with the session's worker, so the session stays loaded for it.
+        hasPendingBackgroundWork: Effect.sync(
+          () => pendingWake !== null || activeBackgroundJobs || hasRunningRlmChild(),
+        ),
         // Schedules can sit idle for hours, so they pin only the session's
         // idle release, never a run's ingestion.
-        hasPendingBackgroundWorkForThread: (providerThread) =>
+        hasPendingBackgroundWorkForThread: (providerThread, probe) =>
           Effect.sync(
-            () => pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id,
+            () =>
+              (pendingWake !== null && pendingWake.state.providerThread.id === providerThread.id) ||
+              (probe?.includeSubagents === true &&
+                hasRunningRlmChild(
+                  (turn) => turn.turnInput.providerThread.id === providerThread.id,
+                )),
           ),
         getModelContextWindow: (selection) => {
           if (selection.instanceId !== options.instanceId) return undefined;
@@ -3735,6 +3759,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                           "Prime rollback ownership changed during its fork",
                         );
                       lastNativeThreadId = forkSessionFile;
+                      loseRlmChildren();
                       appliedModel = null;
                       appliedThinking = null;
                       requestedSessionName = null;
