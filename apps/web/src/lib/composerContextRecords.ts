@@ -25,8 +25,13 @@ import {
   type ReviewCommentContextRecord,
   type TerminalContextRecord,
   type ThreadContextRecord,
+  type ReviewCommentQuote,
 } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import {
+  ASSISTANT_CITATION_CONTEXT_LENGTH,
+  ASSISTANT_CITATION_MAX_TEXT_LENGTH,
+} from "@t3tools/contracts/assistantCitations";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
@@ -110,6 +115,30 @@ function diffRangeLabel(
     : resolve(msg({ context: "line range in a diff" })`L${{ start }} to L${{ end }}`);
 }
 
+/** How much of a quote a chip shows, the same budget reply Cite gives its quotes. */
+const REVIEW_QUOTE_LABEL_CHARS = 64;
+
+/** A quote's first words, so cited passages read apart when one file has several chips. */
+function reviewCommentQuoteLabel(quote: ReviewCommentQuote): string {
+  const preview = quote.exact.replace(/\s+/g, " ").trim();
+  if (preview.length <= REVIEW_QUOTE_LABEL_CHARS) return preview;
+  let end = REVIEW_QUOTE_LABEL_CHARS;
+  const previous = preview.charCodeAt(end - 1);
+  const next = preview.charCodeAt(end);
+  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
+  return `${preview.slice(0, end)}…`;
+}
+
+/** The rendered-view cite's accessible name keeps the file and its lines beside the quote. */
+export function reviewCommentQuoteAccessibleName(
+  comment: ReviewCommentPresentation,
+  resolve: MessageResolver = mSource,
+): string {
+  return resolve(
+    msg`File comment, ${{ file: basename(comment.filePath) }} ${{ range: reviewCommentRangeText(comment.rangeLabel, resolve) }}: ${{ quote: reviewCommentQuoteLabel(comment.quote!) }}`,
+  );
+}
+
 /** Without `resolve` the label stays English, for records sent to the agent. */
 export function reviewCommentContextLabel(
   comment: ReviewCommentPresentation,
@@ -119,6 +148,8 @@ export function reviewCommentContextLabel(
   if (isPullRequestSummaryContext(comment) && pullRequestNumber !== null) {
     return `#${pullRequestNumber}`;
   }
+  // Sibling cites from one file label alike; a quote is what reads them apart.
+  if (comment.quote !== undefined) return reviewCommentQuoteLabel(comment.quote);
   const diffRange = /^([+-]?)(\d+)(?: to \1(\d+))?$/u.exec(comment.rangeLabel);
   const rangeLabel = diffRange
     ? diffRangeLabel(diffRange[2]!, diffRange[3], diffRange[1] === "-", resolve)
@@ -131,6 +162,7 @@ export function reviewCommentContextLabel(
 const REVIEW_SECTION_TITLES: ReadonlyMap<string, string> = new Map([
   ["File comment", msg("File comment")],
   ["File excerpt", msg("File excerpt")],
+  ["HTML render", msg("HTML render")],
   ["Review guide", msg("Review guide")],
 ]);
 
@@ -467,7 +499,22 @@ export function reviewCommentContextRecord(
     ...(comment.fenceLanguage !== undefined
       ? { fenceLanguage: clampReviewCommentFenceLanguage(comment.fenceLanguage) }
       : {}),
+    ...(comment.quote !== undefined ? { quote: clampReviewCommentQuote(comment.quote) } : {}),
     ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
+  };
+}
+
+/** The quote's wire bounds match an assistant citation's, so a quote always encodes. */
+function clampReviewCommentQuote(quote: ReviewCommentQuote): ReviewCommentQuote {
+  const context = (value: string) => {
+    const clipped = value.slice(0, ASSISTANT_CITATION_CONTEXT_LENGTH);
+    const last = clipped.charCodeAt(clipped.length - 1);
+    return last >= 0xd800 && last <= 0xdbff ? clipped.slice(0, -1) : clipped;
+  };
+  return {
+    exact: clampContextText(quote.exact, ASSISTANT_CITATION_MAX_TEXT_LENGTH),
+    prefix: context(quote.prefix),
+    suffix: context(quote.suffix),
   };
 }
 
@@ -747,6 +794,7 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
     text: record.text,
     diff: record.diff,
     ...(record.fenceLanguage !== undefined ? { fenceLanguage: record.fenceLanguage } : {}),
+    ...(record.quote !== undefined ? { quote: record.quote } : {}),
     ...(record.pullRequest !== undefined ? { pullRequest: record.pullRequest } : {}),
   };
 }

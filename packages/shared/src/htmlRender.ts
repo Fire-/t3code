@@ -1,3 +1,5 @@
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
+
 import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
@@ -13,6 +15,9 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   SELECTION_METHOD,
+  CLEAR_SELECTION_METHOD,
+  TAP_CITE_METHOD,
+  TAP_CITE_MODE_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   INERT_LINKS_FRAGMENT_KEY,
@@ -26,6 +31,7 @@ import {
   escape,
   nativeOpenImage,
   selection,
+  tapCite,
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
@@ -635,6 +641,118 @@ export function injectHtmlRenderBootstrap(html: string): string {
   return `<!doctype html><head>${markup}</head>${html}`;
 }
 
+const FRAME_SELECTION_METHOD = "t3/notifications/frame-selection";
+const FRAME_SELECTION_CONTEXT_LENGTH = 64;
+// One past the longest cite, so an overlong selection still reads as too long.
+const FRAME_SELECTION_MAX_TEXT_LENGTH = ASSISTANT_CITATION_MAX_TEXT_LENGTH + 1;
+
+export interface FrameSelectionRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/**
+ * What a sandboxed page says the reader selected. The page writes it, so its text is a claim:
+ * a cite takes only text it finds in the page's source.
+ */
+export interface FrameSelectionReport {
+  readonly text: string;
+  /** Text just before and after the selection, to tell repeated quotes apart. */
+  readonly before: string;
+  readonly after: string;
+  /** In the frame's viewport. */
+  readonly bounds: FrameSelectionRect;
+  /** Where the selection's last line ends, in the frame's viewport. */
+  readonly end: { readonly x: number; readonly y: number };
+  readonly touch: boolean;
+}
+
+/**
+ * Reports the page's text selection to its parent, which cannot read an opaque-origin frame, and
+ * clears it when the parent asks. Before and after context grows from the selection's own nodes,
+ * so a long page is not serialized on every change.
+ */
+export const FRAME_SELECTION_SCRIPT = `<script>(function(){var p=window.parent,f=0,had=0,touch=false,N=${FRAME_SELECTION_MAX_TEXT_LENGTH},C=${FRAME_SELECTION_CONTEXT_LENGTH};if(p===window)return;function around(r,after){var n=after?r.endContainer:r.startContainer,c=document.createRange(),t="";for(;n;n=n.parentNode){try{if(after){c.setStart(r.endContainer,r.endOffset);c.setEnd(n,n.nodeType===3?n.length:n.childNodes.length)}else{c.setStart(n,0);c.setEnd(r.startContainer,r.startOffset)}t=String(c)}catch(e){break}if(t.length>=C||n===document.body)break}return after?t.slice(0,C):t.slice(-C)}function post(q){p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(FRAME_SELECTION_METHOD)},params:q},"*")}function report(){f=0;var s=getSelection(),r=s&&s.rangeCount&&!s.isCollapsed?s.getRangeAt(0):null,t=r?String(s):"";if(!t.trim()){if(had){had=0;post(null)}return}had=1;var b=r.getBoundingClientRect(),l=r.getClientRects(),e=l[l.length-1]||b;post({text:t.slice(0,N),before:around(r,false),after:around(r,true),bounds:{left:b.left,top:b.top,right:b.right,bottom:b.bottom},end:{x:e.right,y:e.bottom},touch:touch})}function queue(){if(!f)f=requestAnimationFrame(report)}addEventListener("pointerdown",function(e){touch=e.pointerType!=="mouse"},true);document.addEventListener("selectionchange",queue);addEventListener("scroll",queue,{passive:true,capture:true});addEventListener("resize",queue);addEventListener("message",function(e){var d=e.data,s;if(e.source!==p||!d||d.jsonrpc!=="2.0"||d.method!==${JSON.stringify(CLEAR_SELECTION_METHOD)})return;s=getSelection();if(s)s.removeAllRanges()})})();</script>`;
+
+function readFrameSelectionRect(value: unknown): FrameSelectionRect | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { left, top, right, bottom } = value as Record<string, unknown>;
+  return isFiniteNumber(left) &&
+    isFiniteNumber(top) &&
+    isFiniteNumber(right) &&
+    isFiniteNumber(bottom)
+    ? { left, top, right, bottom }
+    : undefined;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** Undefined for any other message; null once the page's selection is gone. */
+export function readFrameSelection(data: unknown): FrameSelectionReport | null | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== FRAME_SELECTION_METHOD) return undefined;
+  if (params === null) return null;
+  if (typeof params !== "object") return undefined;
+  const { text, before, after, bounds, end, touch } = params as Record<string, unknown>;
+  const rect = readFrameSelectionRect(bounds);
+  if (
+    typeof text !== "string" ||
+    text.trim().length === 0 ||
+    typeof before !== "string" ||
+    typeof after !== "string" ||
+    typeof touch !== "boolean" ||
+    rect === undefined ||
+    typeof end !== "object" ||
+    end === null
+  ) {
+    return undefined;
+  }
+  const { x, y } = end as Record<string, unknown>;
+  if (!isFiniteNumber(x) || !isFiniteNumber(y)) return undefined;
+  return {
+    text: text.slice(0, FRAME_SELECTION_MAX_TEXT_LENGTH),
+    before: before.slice(-FRAME_SELECTION_CONTEXT_LENGTH),
+    after: after.slice(0, FRAME_SELECTION_CONTEXT_LENGTH),
+    bounds: rect,
+    end: { x, y },
+    touch,
+  };
+}
+
+export function frameClearSelectionMessage() {
+  return { jsonrpc: "2.0", method: CLEAR_SELECTION_METHOD } as const;
+}
+
+/** Turns "Cite items" on or off in a sandboxed page; while on, a tap reports the tapped item. */
+export function frameTapCiteModeMessage(on: boolean) {
+  return { jsonrpc: "2.0", method: TAP_CITE_MODE_METHOD, params: { on } } as const;
+}
+
+/** The item a page says the reader tapped, with the text around it. A claim, like a selection. */
+export function readFrameTapCite(
+  data: unknown,
+): Pick<FrameSelectionReport, "text" | "before" | "after"> | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== TAP_CITE_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { text, before, after } = params as Record<string, unknown>;
+  return typeof text === "string" &&
+    text.trim() !== "" &&
+    text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH &&
+    typeof before === "string" &&
+    before.length <= FRAME_SELECTION_CONTEXT_LENGTH &&
+    typeof after === "string" &&
+    after.length <= FRAME_SELECTION_CONTEXT_LENGTH
+    ? { text, before, after }
+    : undefined;
+}
+
 export interface FilePreviewScroll {
   readonly x: number;
   readonly y: number;
@@ -643,9 +761,10 @@ export interface FilePreviewScroll {
 /**
  * Appended after a served workspace page so it lands at the end of the body without changing
  * the doctype. A preview frame is an opaque origin, so only the page can report and restore its
- * scroll position across the reload that follows each workspace change.
+ * scroll position across the reload that follows each workspace change. It also carries the
+ * selection reporter, so a cite can quote the page.
  */
-export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>${filePreviewScroll}</script>`;
+export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>${filePreviewScroll}${tapCite}</script>${FRAME_SELECTION_SCRIPT}`;
 
 export function readFilePreviewScroll(data: unknown): FilePreviewScroll | undefined {
   if (typeof data !== "object" || data === null) return undefined;
@@ -676,7 +795,7 @@ export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
 }
 
 export const HTML_RENDER_SELECTION_PARAM = "t3-selection";
-export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}</script>`;
+export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}${tapCite}</script>`;
 export const HTML_RENDER_NATIVE_SELECTION_SCRIPT = `${selection}true;`;
 
 export function readHtmlRenderSelection(data: unknown) {
@@ -684,7 +803,7 @@ export function readHtmlRenderSelection(data: unknown) {
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { text, left, top, bottom } = params as Record<string, unknown>;
+  const { text, left, top, bottom, touch } = params as Record<string, unknown>;
   if (
     typeof text !== "string" ||
     text.length > 8001 ||
@@ -696,7 +815,7 @@ export function readHtmlRenderSelection(data: unknown) {
     !Number.isFinite(bottom)
   )
     return undefined;
-  return text.trim() ? { text, left, top, bottom } : null;
+  return text.trim() ? { text, left, top, bottom, touch: touch === true } : null;
 }
 
 /** Whether a selection message was sent because the page scrolled, not because it lost focus. */

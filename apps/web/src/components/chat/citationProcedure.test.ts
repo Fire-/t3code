@@ -107,6 +107,26 @@ describe("loadCitedHistory", () => {
     expect(history.loads).toBe(20);
   });
 
+  it("finds a quote of the user's own message only on a user message", async () => {
+    const ownMessage = { ...notLoaded, message: "user" } satisfies CitedThreadSnapshot;
+    const quoteOfOwn = (snapshot: CitedThreadSnapshot) =>
+      loadCitedHistory({
+        signal: new AbortController().signal,
+        author: "user",
+        readThread: async () => snapshot,
+        loadThrough: async () => ({ _tag: "noop" }),
+      });
+    await expect(quoteOfOwn(ownMessage)).resolves.toEqual({ _tag: "found" });
+    await expect(scriptedHistory([ownMessage]).run()).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to an assistant response",
+    });
+    await expect(quoteOfOwn({ ...notLoaded, message: "assistant" })).resolves.toMatchObject({
+      _tag: "failed",
+      title: "The citation does not refer to one of your messages",
+    });
+  });
+
   it("reports an unavailable response once the thread has no more history", async () => {
     const history = scriptedHistory([notLoaded, { ...notLoaded, hasMoreHistory: false }]);
     await expect(history.run()).resolves.toMatchObject({
@@ -219,5 +239,20 @@ describe("resolveCitationPhase", () => {
       _tag: "ready",
       rowId: "cited-row",
     });
+  });
+  it("is ready on the user's own message for a quote of it, and fails on a reply", () => {
+    const userEntry: TimelineEntry = { ...entry, message: { ...entry.message, role: "user" } };
+    const userRow = { ...row, message: userEntry.message } as MessagesTimelineRow;
+    const own = (entries: ReadonlyArray<TimelineEntry>, rows: ReadonlyArray<MessagesTimelineRow>) =>
+      resolveCitationPhase({
+        history: { _tag: "found" },
+        messageId,
+        author: "user",
+        entries,
+        rows,
+      });
+    expect(own([userEntry], [userRow])).toEqual({ _tag: "ready", rowId: "cited-row" });
+    expect(own([entry], [row])).toEqual({ _tag: "failed" });
+    expect(phase({ entries: [userEntry], rows: [userRow] })).toEqual({ _tag: "failed" });
   });
 });

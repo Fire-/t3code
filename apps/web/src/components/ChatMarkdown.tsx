@@ -95,12 +95,16 @@ import React, {
   useState,
   type ReactNode,
 } from "react";
-import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import {
+  parseAssistantCitationHref,
+  parseTaskCitationHref,
+} from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
+import { TaskCitationEmbed } from "./chat/TaskCitationChip";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
 import {
@@ -1665,6 +1669,16 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
       );
     }
+    const taskCitation = href ? parseTaskCitationHref(href) : null;
+    if (taskCitation) {
+      return (
+        <TaskCitationEmbed
+          taskCitation={taskCitation}
+          leading={leadsBlock()}
+          trailing={endsBlock()}
+        />
+      );
+    }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId) : null;
     if (threadLink) {
       const written = hastPlainTextDeep(node);
@@ -2275,6 +2289,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
     if (!codeBlock) {
       return <pre {...props}>{children}</pre>;
     }
+    // A code block replaces the <pre>, so its source offsets ride on a wrapper instead.
+    const dataProps = props as Record<string, unknown>;
+    const sourceOffsetProps =
+      dataProps["data-source-start"] !== undefined
+        ? {
+            "data-source-start": dataProps["data-source-start"],
+            "data-source-end": dataProps["data-source-end"],
+          }
+        : null;
 
     const language = extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node, text));
@@ -2317,8 +2340,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </MarkdownMermaidCodeBlock>
       );
     }
-    if (previewMarkdownFences && /^(?:markdown|md)$/i.test(language)) {
-      return (
+    const codeBlockElement =
+      previewMarkdownFences && /^(?:markdown|md)$/i.test(language) ? (
         <PreviewableMarkdownFence
           code={codeBlock.code}
           language={language}
@@ -2327,23 +2350,26 @@ const CHAT_MARKDOWN_COMPONENTS = {
         >
           {highlightedCode}
         </PreviewableMarkdownFence>
+      ) : (
+        <MarkdownCodeBlock
+          code={codeBlock.code}
+          language={language}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          onRunShellCommand={
+            onRunShellCommand && !isStreaming && isClosedCodeFence(node, text, codeBlock.code)
+              ? onRunShellCommand
+              : undefined
+          }
+          isStreaming={isStreaming}
+        >
+          {highlightedCode}
+        </MarkdownCodeBlock>
       );
-    }
-    return (
-      <MarkdownCodeBlock
-        code={codeBlock.code}
-        language={language}
-        fenceTitle={fenceTitle}
-        theme={resolvedTheme}
-        onRunShellCommand={
-          onRunShellCommand && !isStreaming && isClosedCodeFence(node, text, codeBlock.code)
-            ? onRunShellCommand
-            : undefined
-        }
-        isStreaming={isStreaming}
-      >
-        {highlightedCode}
-      </MarkdownCodeBlock>
+    return sourceOffsetProps ? (
+      <div {...sourceOffsetProps}>{codeBlockElement}</div>
+    ) : (
+      codeBlockElement
     );
   },
 } satisfies MarkdownComponents;

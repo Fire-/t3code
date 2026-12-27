@@ -15,11 +15,14 @@ import {
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
-import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantMessageOpening,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -34,12 +37,23 @@ import { cn } from "~/lib/utils";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { readEnvironmentThreadsWithFamily, readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
-import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
-import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import {
+  TimelineRowCtx,
+  TimelineRowActivityCtx,
+  TimelineTapCiteCtx,
+  type TimelineRow,
+} from "./timelineRowContext";
+import {
+  MESSAGE_HEADING_LEVEL,
+  MessageAuthorHeading,
+  TAP_CITE_AREA_CLASS_NAME,
+  TapCiteToggle,
+} from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
+  const onTapCite = use(TimelineTapCiteCtx);
   const gt = useGT();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
@@ -50,6 +64,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const emptyResponse = !row.message.streaming && text.trim().length === 0;
   const messageText = emptyResponse && !row.suppressEmptyResponse ? gt`(empty response)` : text;
+  const completedEarlierReply =
+    !row.showAssistantMeta &&
+    !row.assistantMetaBelow &&
+    !row.message.streaming &&
+    hasSubstantialReplyText(text);
 
   return (
     <>
@@ -62,9 +81,15 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
             const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-            if (reading)
+            if (reading) {
               void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+              return;
+            }
+            if (ctx.tapCiteOn) onTapCite?.(event.target, { x: event.clientX, y: event.clientY });
           }}
+          {...(ctx.tapCiteOn
+            ? { "data-tap-cite": "true", className: TAP_CITE_AREA_CLASS_NAME }
+            : {})}
         >
           <AssistantCitationSource
             messageId={row.message.id}
@@ -119,18 +144,20 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         </div>
         {!row.showAssistantMeta &&
         !row.assistantMetaBelow &&
+        !completedEarlierReply &&
         row.projectedItem?.item.status === "interrupted" ? (
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {row.showAssistantMeta ? (
+        {row.showAssistantMeta || completedEarlierReply ? (
           <AssistantMessageMeta
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
-            showCopyButton={row.showAssistantCopyButton}
+            showCopyButton={row.showAssistantCopyButton || completedEarlierReply}
             copyStreaming={row.assistantCopyStreaming}
+            showForkButton={row.showAssistantMeta}
           />
         ) : null}
       </div>
@@ -155,6 +182,18 @@ export function HomeWidgetTimelineRow() {
         </p>
       </div>
     </div>
+  );
+}
+
+// A completed earlier reply earns its own meta bar only when its text is more
+// than a short narration line like "Let me check the tests."
+function hasSubstantialReplyText(text: string): boolean {
+  const trimmed = text.trim();
+  return (
+    trimmed.length >= 180 ||
+    /\n\s*\n/.test(trimmed) ||
+    /^(?:[-*+]|\d+[.)])[ \t]/m.test(trimmed) ||
+    /^#{1,6}[ \t]/m.test(trimmed)
   );
 }
 
@@ -269,6 +308,7 @@ function AssistantMessageMeta({
   message,
   showCopyButton,
   copyStreaming,
+  showForkButton = true,
   alwaysVisible = false,
 }: {
   className?: string;
@@ -276,6 +316,7 @@ function AssistantMessageMeta({
   message: ChatMessage;
   showCopyButton: boolean;
   copyStreaming: boolean;
+  showForkButton?: boolean;
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
@@ -299,7 +340,7 @@ function AssistantMessageMeta({
         showCopyButton={showCopyButton}
         streaming={copyStreaming}
       />
-      {projectedItem?.item.type === "assistant_message" ? (
+      {showForkButton && projectedItem?.item.type === "assistant_message" ? (
         <AssistantForkButton projectedItem={projectedItem} />
       ) : null}
       {!message.streaming && projectedItem ? (
@@ -313,6 +354,7 @@ function AssistantMessageMeta({
           windowsDrivePaths={ctx.windowsDrivePaths}
         />
       )}
+      {!message.streaming ? <TapCiteToggle text={message.text} /> : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -442,16 +484,36 @@ export function HtmlRenderTimelineRow({
   const { onAppFullscreenChange } = ctx;
   const onFullscreenChange = (fullscreen: boolean) => onAppFullscreenChange(row.id, fullscreen);
   const { threadRef } = ctx;
-  const selectionAction = (action: typeof ctx.onCiteAssistantText) =>
-    threadRef && action
-      ? (text: string) => action(htmlRenderCitation(threadRef, row.id, text))
+  const laneRef = useRef<HTMLDivElement>(null);
+  // The page's text is out of reach, so a comment opened by touch hangs on the whole visual.
+  const commentAnchor = (): AssistantCitationSourceAnchor | undefined => {
+    const source = laneRef.current?.querySelector<HTMLElement>("[data-assistant-citation-source]");
+    const viewport = source?.closest<HTMLElement>("[data-assistant-citation-viewport]");
+    if (!source || !viewport) return undefined;
+    const range = source.ownerDocument.createRange();
+    range.selectNodeContents(source);
+    return { source, range, viewport, textInFrame: true };
+  };
+  const onCiteText = ctx.onCiteAssistantText;
+  const onCite =
+    threadRef && onCiteText
+      ? (text: string, touch = false) =>
+          onCiteText(
+            htmlRenderCitation(threadRef, row.id, text),
+            touch ? commentAnchor() : undefined,
+          )
+      : undefined;
+  const onAsk = ctx.onAskAssistantTextInSideChat;
+  const onAskInSideChat =
+    threadRef && onAsk
+      ? (text: string) => onAsk(htmlRenderCitation(threadRef, row.id, text))
       : undefined;
 
   if (ctx.renderHtmlRender) {
     return <div className="min-w-0 px-1">{ctx.renderHtmlRender(row)}</div>;
   }
   return (
-    <div className="html-preview-lane relative min-w-0 px-1">
+    <div ref={laneRef} className="html-preview-lane relative min-w-0 px-1">
       <AssistantCitationSource
         messageId={MessageId.make(row.id)}
         itemKey={row.id}
@@ -461,8 +523,10 @@ export function HtmlRenderTimelineRow({
         textInFrame
       >
         <HtmlRenderFrame
-          onCite={selectionAction(ctx.onCiteAssistantText)}
-          onAskInSideChat={selectionAction(ctx.onAskAssistantTextInSideChat)}
+          onCite={onCite}
+          touchCiteAnchor={ctx.citeChipAnchor}
+          tapCiteOn={ctx.tapCiteOn}
+          onAskInSideChat={onAskInSideChat}
           key={row.htmlRender.attachmentId}
           environmentId={ctx.activeThreadEnvironmentId}
           htmlRender={row.htmlRender}

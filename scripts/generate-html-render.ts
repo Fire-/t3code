@@ -43,6 +43,7 @@ export const generateHtmlRender = Effect.fn("generateHtmlRender")(function* (che
           "filePreviewScroll.js",
           "nativeOpenImage.js",
           "selection.js",
+          "tapCite.js",
         ],
         outdir: "dist",
         write: false,
