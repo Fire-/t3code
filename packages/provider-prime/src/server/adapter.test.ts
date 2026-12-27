@@ -4216,6 +4216,110 @@ describe("PrimeAdapterV2", () => {
       assert.notInclude(fake.commandLog(), "prompt");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+  const selectionWithThinking = (model: string): ModelSelection => ({
+    instanceId: PRIME_INSTANCE_ID,
+    model,
+    options: [{ id: "thinking", value: "high" }],
+  });
+  /** Runs one turn with `selection` to its terminal and returns what was sent for the selection. */
+  const openSelectionRuntime = Effect.fnUntraced(function* () {
+    const fake = yield* makeFakePrime;
+    fake.queueState({ model: { provider: "anthropic", id: "model-z" } });
+    const { runtime, takeEvent } = yield* openRuntime(fake);
+    const providerThread = yield* runtime.ensureThread({
+      threadId: THREAD_ID,
+      modelSelection: modelSelection("default"),
+      runtimePolicy,
+    });
+    let runOrdinal = 0;
+    const turn = Effect.fnUntraced(function* (selection: ModelSelection) {
+      runOrdinal += 1;
+      const from = fake.allRequests().length;
+      yield* startTurn(
+        runtime,
+        providerThread,
+        selection.model,
+        [],
+        `prompt ${runOrdinal}`,
+        selection,
+        runOrdinal,
+      );
+      yield* fake.takeRequest("prompt");
+      const sent = fake
+        .allRequests()
+        .slice(from)
+        .flatMap((request) =>
+          request["type"] === "set_model"
+            ? [`model ${request["provider"]}/${request["modelId"]}`]
+            : request["type"] === "set_thinking_level"
+              ? [`thinking ${request["level"]}`]
+              : [],
+        );
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit(agentEnd());
+      yield* takeEvent((event) => event.type === "turn.terminal");
+      return sent;
+    });
+    return { fake, turn };
+  });
+
+  it.effect.each([
+    {
+      change: "model",
+      state: { model: { provider: "openai", id: "model-b" }, thinkingLevel: "minimal" },
+      resent: ["model anthropic/model-a", "thinking high"],
+    },
+    {
+      change: "thinking level",
+      state: { model: { provider: "anthropic", id: "model-a" }, thinkingLevel: "minimal" },
+      resent: ["thinking high"],
+    },
+  ])("reapplies the selection after an extension changes the $change", ({ state, resent }) =>
+    Effect.gen(function* () {
+      const { fake, turn } = yield* openSelectionRuntime();
+      const selection = selectionWithThinking("anthropic/model-a");
+      yield* turn(selection);
+      fake.queueState(state);
+      assert.deepEqual(yield* turn(selection), resent);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { target: "anthropic/model-b", sent: "model anthropic/model-b" },
+    { target: "default", sent: "model anthropic/model-z" },
+  ])("sets explicit thinking again after switching to $target", ({ target, sent }) =>
+    Effect.gen(function* () {
+      const { turn } = yield* openSelectionRuntime();
+      yield* turn(selectionWithThinking("anthropic/model-a"));
+      assert.deepEqual(yield* turn(selectionWithThinking(target)), [sent, "thinking high"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("waits for a slow extension hook on set_model", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      fake.deferNextModelSelection();
+      const started = yield* startTurn(runtime, providerThread, "anthropic/model-a").pipe(
+        Effect.forkChild,
+      );
+      const request = yield* fake.takeRequest("set_model");
+      yield* TestClock.adjust(Duration.seconds(20));
+      yield* fake.emit({
+        type: "response",
+        id: request["id"],
+        command: "set_model",
+        success: true,
+      });
+      yield* Fiber.join(started);
+      yield* fake.takeRequest("prompt");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;

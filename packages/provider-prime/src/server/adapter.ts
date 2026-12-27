@@ -3092,6 +3092,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         }
         if (baselineThinking === null && appliedThinking === null) {
           baselineThinking = recordString(stateData, "thinkingLevel") ?? null;
+          appliedThinking = baselineThinking;
         }
         // switch_session accepts a file path, not Prime's display session UUID.
         const nativeId = recordString(stateData, "sessionFile");
@@ -3148,9 +3149,31 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
 
       const applySelection = Effect.fnUntraced(function* (modelSelection: ModelSelection) {
         const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
+        // A Prime extension can change the model or thinking level without telling T3.
+        // Confirm cached selections against Prime before skipping them.
+        const inherits = modelSelection.model === PRIME_INHERIT_MODEL_SLUG;
+        const modelCached = !inherits && modelSelection.model === appliedModel;
+        // A model switch sets the thinking level again, so it has nothing to confirm.
+        const switchesModel = inherits ? appliedModel !== null : !modelCached;
+        let modelDrifted = false;
+        if (
+          !switchesModel &&
+          (modelCached || (thinking !== undefined && thinking === appliedThinking))
+        ) {
+          const state = yield* request({ type: "get_state" });
+          const stateModel = recordField(state, "model");
+          const primeModel = `${recordString(stateModel, "provider")}/${recordString(stateModel, "id")}`;
+          modelDrifted = modelCached && primeModel !== appliedModel;
+          appliedThinking = recordString(state, "thinkingLevel") ?? null;
+        }
         if (modelSelection.model === PRIME_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
-            const restoredModel = yield* request({ type: "set_model", ...baselineModel });
+            // set_model awaits extension model_select hooks, which can be as slow as session hooks.
+            const restoredModel = yield* request(
+              { type: "set_model", ...baselineModel },
+              PRIME_SESSION_TIMEOUT_MS,
+            );
+            appliedThinking = null;
             contextWindow = rememberModelContextWindow(restoredModel);
             appliedModel = null;
             const updatedAt = yield* DateTime.now;
@@ -3163,25 +3186,25 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           }
           if (
             thinking === undefined &&
-            appliedThinking !== null &&
             baselineThinking !== null &&
             appliedThinking !== baselineThinking
           ) {
             yield* request({ type: "set_thinking_level", level: baselineThinking });
-            appliedThinking = null;
+            appliedThinking = baselineThinking;
           }
-        } else if (modelSelection.model !== appliedModel) {
+        } else if (modelDrifted || modelSelection.model !== appliedModel) {
           const parsed = parsePrimeModelSlug(modelSelection.model);
           if (parsed === null) {
             return yield* protocolError(
               `Prime model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request({
-            type: "set_model",
-            provider: parsed.provider,
-            modelId: parsed.modelId,
-          });
+          const selectedModel = yield* request(
+            { type: "set_model", provider: parsed.provider, modelId: parsed.modelId },
+            PRIME_SESSION_TIMEOUT_MS,
+          );
+          // Prime carries the level over and clamps it to the target model.
+          appliedThinking = null;
           contextWindow = rememberModelContextWindow(selectedModel);
           appliedModel = modelSelection.model;
           const updatedAt = yield* DateTime.now;
