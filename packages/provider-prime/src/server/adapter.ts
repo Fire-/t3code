@@ -571,7 +571,13 @@ function primeApprovalRequestKind(title: string): "command" | "file-change" {
 interface PrimeThreadState {
   providerThread: OrchestrationV2ProviderThread;
   activeTurn: ActivePrimeTurn | null;
+  /** Files an extension moved this thread off (ctx.newSession); queued turns may still name them. */
+  readonly supersededSessionFiles: Set<string>;
 }
+
+const isLiveSessionOf = (state: PrimeThreadState, nativeId: string | null | undefined) =>
+  nativeId === state.providerThread.nativeThreadRef?.nativeId ||
+  (nativeId != null && state.supersededSessionFiles.has(nativeId));
 
 interface PrimeRlmChildState {
   readonly turn: ActivePrimeTurn;
@@ -1922,6 +1928,28 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         if (backgroundJobs !== undefined) activeBackgroundJobs = backgroundJobs;
       });
 
+      // Extensions can move Prime to another session file (ctx.newSession); resume that one.
+      const adoptLiveSessionFile = (state: PrimeThreadState, stateData: unknown) => {
+        const sessionFile = recordString(stateData, "sessionFile");
+        const previousFile = state.providerThread.nativeThreadRef?.nativeId;
+        if (sessionFile === undefined || sessionFile === previousFile) return;
+        if (previousFile != null) state.supersededSessionFiles.add(previousFile);
+        state.supersededSessionFiles.delete(sessionFile);
+        state.providerThread = {
+          ...state.providerThread,
+          nativeThreadRef: providerRef(sessionFile),
+        };
+        lastNativeThreadId = sessionFile;
+      };
+
+      /** For Stop, which settles without the idle probe that otherwise reports the file. */
+      const readLiveSessionFile = Effect.fnUntraced(function* (state: PrimeThreadState) {
+        adoptLiveSessionFile(
+          state,
+          yield* request({ type: "get_state" }, 2_000).pipe(Effect.orElseSucceed(() => undefined)),
+        );
+      });
+
       const scheduleSettleProbe = (
         turn: ActivePrimeTurn,
         settleAfterAgentActivity = false,
@@ -2499,6 +2527,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             if (turn === null) return;
             if (turn.interrupted) {
               if (state === null) return;
+              yield* readLiveSessionFile(state);
               yield* refreshBackgroundJobs;
               yield* finalizeTurn(state);
               return;
@@ -2716,6 +2745,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 if (typeof event["backgroundJobs"] === "boolean") {
                   activeBackgroundJobs = event["backgroundJobs"];
                 }
+                adoptLiveSessionFile(state, event["data"]);
                 yield* finalizeTurn(state);
               }
               return;
@@ -3020,7 +3050,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 createdAt,
                 updatedAt: createdAt,
               };
-        threadState = { providerThread, activeTurn: null };
+        threadState = { providerThread, activeTurn: null, supersededSessionFiles: new Set() };
         if (publish)
           yield* emit({
             type: "provider_thread.updated",
@@ -3191,10 +3221,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 `Prime provider thread ${turnInput.providerThread.id} already has an active turn`,
               );
             }
-            if (
-              state.providerThread.nativeThreadRef?.nativeId !==
-              turnInput.providerThread.nativeThreadRef?.nativeId
-            ) {
+            if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)) {
               return yield* protocolError("Prime turn requested for a different native session");
             }
             // The orchestrator adopts a fork under its already-allocated row.
@@ -3286,8 +3313,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 closed ||
                 stopRequested ||
                 rollbackBarrier !== null ||
-                state.providerThread.nativeThreadRef?.nativeId !==
-                  turnInput.providerThread.nativeThreadRef?.nativeId
+                !isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)
               ) {
                 return yield* protocolError("Prime turn ownership changed before it could start");
               }
@@ -3296,7 +3322,10 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 return yield* protocolError("Prime native wake belongs to a different app thread");
               }
               pendingWake = null;
-              state.providerThread = turnInput.providerThread;
+              state.providerThread = {
+                ...turnInput.providerThread,
+                nativeThreadRef: state.providerThread.nativeThreadRef,
+              };
               state.activeTurn = activeTurn;
               activeTurn.adoptedWake = wake !== null && !continuation;
               if (payload !== null) {
@@ -3472,7 +3501,17 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               }
               // Holding the event permit lets a finalize that is already
               // running finish before the kill.
-              yield* sessionEventPermit.withPermits(1)(connection.terminate);
+              yield* sessionEventPermit.withPermits(1)(
+                Effect.gen(function* () {
+                  const state = threadState;
+                  if (state?.activeTurn === turn) {
+                    // Probes answered before Stop may carry a file the extension already left.
+                    turn.settleProbeGeneration += 1;
+                    yield* readLiveSessionFile(state);
+                  }
+                  yield* connection.terminate;
+                }),
+              );
               return;
             }
             yield* request({ type: "abort" }).pipe(
