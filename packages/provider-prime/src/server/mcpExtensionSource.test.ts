@@ -523,18 +523,33 @@ describe("Prime ipython permissions", () => {
     assert.deepEqual(confirmations, []);
   });
 
-  it.each(["edit", "write"])(
-    "[VAL-LAUNCH-004] keeps %s as a file change that only approval-required asks about",
+  it.each(["read", "grep", "find", "ls", "edit", "write"])(
+    "asks before an extension's %s tool in every supervised mode",
     async (toolName) => {
-      const edits = await callTool("auto-accept-edits", toolName, false);
-      assert.isUndefined(edits.result);
-      assert.deepEqual(edits.confirmations, []);
-      const supervised = await callTool("approval-required", toolName, false);
-      assert.equal(supervised.result?.block, true);
-      assert.deepEqual(supervised.confirmations, [`Allow ${toolName}?`]);
+      for (const runtimeMode of ["approval-required", "auto-accept-edits", "auto"]) {
+        const asked = await callTool(runtimeMode, toolName, false);
+        assert.equal(asked.result?.block, true);
+        assert.deepEqual(asked.confirmations, [`Allow ${toolName}?`]);
+      }
     },
   );
 
+  it("gives long cells that differ past the shown text different confirmation details", async () => {
+    const filler = "a".repeat(4_100);
+    const cell = async (code: string) =>
+      (await callTool("approval-required", "ipython", true, { input: { code } })).details[0]!;
+    const first = await cell(filler + "\necho one");
+    const second = await cell(filler + "\necho two");
+    assert.equal(first.slice(0, 4_000), second.slice(0, 4_000));
+    assert.notEqual(first, second);
+    assert.match(first, /\n\.\.\. \d+ more characters not shown \(sha256 [0-9a-f]{64}\)$/);
+    assert.equal(await cell("ls"), "ls");
+  });
+
+  it("declares properties on a tool schema that omits them", async () => {
+    const bridge = await loadMcpBridge({ inputSchema: { type: "object" } });
+    assert.deepEqual(bridge.tools[0]?.parameters, { type: "object", properties: {} });
+  });
   it("[VAL-LAUNCH-004] keeps the session working when the T3 MCP server is unreachable", async () => {
     const bridge = await loadMcpBridge({ runtimeMode: "approval-required", unreachable: true });
     assert.equal(bridge.tools.length, 0);

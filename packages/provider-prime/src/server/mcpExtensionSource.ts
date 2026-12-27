@@ -22,14 +22,12 @@ export function primeRuntimeMode(
   return mode === "auto" ? "approval-required" : mode;
 }
 
-/**
- * Prime tools whose confirmations the bridge raises as file-change approvals.
- * Auto-accept edits skips them; the adapter keys the approval kind off them.
- */
+/** Extension tools whose confirmations T3 raises as file-change approvals. */
 export const PRIME_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
 
 export const PRIME_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { Type } from "typebox";
@@ -41,11 +39,6 @@ const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PRIME_MCP_EXTENSION_PATH_ENV)};
 const RUNTIME_MODE_COMMAND = ${JSON.stringify(PRIME_RUNTIME_MODE_COMMAND)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PROTOCOL = "2025-06-18";
-// Prime's only built-in tool, ipython, can run shell commands and edit files
-// from one cell, so it must stay out of both sets and be confirmed like a command.
-const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
-const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PRIME_FILE_CHANGE_TOOLS)});
-
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -85,17 +78,27 @@ function runtimeMode(): RuntimeMode {
 // newline and quote, which makes multi-line code unreadable.
 const TOOL_SOURCE_KEYS = new Map([["ipython", "code"], ["bash", "command"]]);
 
-function toolInputSummary(toolName: string, input: unknown): string {
+function toolInputText(toolName: string, input: unknown): string {
   const sourceKey = TOOL_SOURCE_KEYS.get(toolName);
   if (sourceKey !== undefined && typeof input === "object" && input !== null) {
     const source = (input as Record<string, unknown>)[sourceKey];
-    if (typeof source === "string") return source.slice(0, 4_000);
+    if (typeof source === "string") return source;
   }
   try {
-    return JSON.stringify(input, null, 2).slice(0, 4_000);
+    return JSON.stringify(input, null, 2) ?? String(input);
   } catch {
-    return String(input).slice(0, 4_000);
+    return String(input);
   }
+}
+
+// T3 keys "Always allow this session" on this text, so a cut summary ends with the
+// full input's hash: calls that differ only past the cut get separate grants.
+function toolInputSummary(toolName: string, input: unknown): string {
+  const text = toolInputText(toolName, input);
+  if (text.length <= 4_000) return text;
+  const hash = NodeCrypto.createHash("sha256").update(text, "utf16le").digest("hex");
+  return text.slice(0, 4_000) + "\\n... " + (text.length - 4_000) +
+    " more characters not shown (sha256 " + hash + ")";
 }
 
 function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
@@ -116,7 +119,13 @@ function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
 function jsonSchemaToTypebox(schema: Record<string, unknown> | undefined) {
   const unsafe = (Type as { Unsafe?: (value: unknown) => unknown }).Unsafe;
   if (typeof unsafe === "function" && schema !== undefined) {
-    return unsafe(schema);
+    // Zero-argument MCP tools may omit "properties", which some OpenAI-compatible
+    // servers reject.
+    return unsafe({
+      ...schema,
+      type: schema.type ?? "object",
+      ...(schema.properties === undefined ? { properties: {} } : {}),
+    });
   }
   return Type.Object({}, { additionalProperties: true });
 }
@@ -375,10 +384,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     const mode = runtimeMode();
     if (mode === "full-access") return;
-    if ((event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
-      return;
-    }
-    if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
+    // Nothing is approved by name: Prime builds in only ipython, so a tool called
+    // read or edit comes from an extension and can do anything.
+    if ((event.toolName === "tool_search" && hasBuiltinToolSearch()) || isReadOnlyMcpTool(event.toolName)) {
       return;
     }
     const approved = await ctx.ui.confirm(

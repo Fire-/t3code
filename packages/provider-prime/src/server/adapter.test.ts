@@ -4178,6 +4178,44 @@ describe("PrimeAdapterV2", () => {
       assert.strictEqual(runtime.providerSession.capabilities.turns.supportsNativeResume, false);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+  it.effect("rejects Plan mode, which Prime does not have", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const planPolicy = { ...runtimePolicy, interactionMode: "plan" as const };
+      const adapter = yield* makeAdapter(fake);
+      const opened = yield* adapter
+        .openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy: planPolicy,
+        })
+        .pipe(Effect.flip);
+      assert.include(String(opened), "Plan mode");
+
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const started = yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        "Plan it",
+        undefined,
+        1,
+        THREAD_ID,
+        false,
+        undefined,
+        planPolicy,
+      ).pipe(Effect.flip);
+      assert.include(String(started.cause), "Plan mode");
+      assert.notInclude(fake.commandLog(), "prompt");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;

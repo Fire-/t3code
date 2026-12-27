@@ -3,10 +3,13 @@ import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 
 import {
   PRIME_T3_MCP_EXTENSION_FILENAME,
+  PRIME_T3_MCP_EXTENSION_SOURCE,
   T3_MCP_BEARER_ENV,
   T3_MCP_URL_ENV,
   T3_PRIME_RUNTIME_MODE_ENV,
@@ -245,6 +248,54 @@ describe("prime-agent T3 MCP injection", () => {
       assert.include(mcpSource, '"tools/call"');
       assert.include(mcpSource, "mcp__t3-code__");
       assert.include(mcpSource, "mcp__t3_code__");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("materializePrimeT3McpExtension", () => {
+  // A launch reads the extension while another materializes it; a truncate-then-write exposes an
+  // empty or partial permission hook.
+  it.live("never exposes a torn extension file to a concurrent reader", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-prime-atomic-" });
+      const file = `${directory}/${PRIME_T3_MCP_EXTENSION_FILENAME}`;
+      const torn: Array<number> = [];
+      const writer = yield* Effect.forkChild(
+        Effect.gen(function* () {
+          for (let index = 0; index < 120; index += 1) {
+            yield* fs.remove(file, { force: true });
+            yield* Effect.all(
+              [
+                materializePrimeT3McpExtension(directory),
+                materializePrimeT3McpExtension(directory),
+              ],
+              { concurrency: "unbounded" },
+            );
+          }
+        }),
+      );
+      const reader = yield* Effect.forkChild(
+        Effect.forever(
+          fs.readFileString(file).pipe(
+            Effect.option,
+            Effect.tap((text) =>
+              Effect.sync(() => {
+                // Missing between writes is fine; a successful read must be complete.
+                if (
+                  Option.isSome(text) &&
+                  text.value.length !== PRIME_T3_MCP_EXTENSION_SOURCE.length
+                ) {
+                  torn.push(text.value.length);
+                }
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* Fiber.join(writer);
+      yield* Fiber.interrupt(reader);
+      assert.deepEqual(torn, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

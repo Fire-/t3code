@@ -236,7 +236,16 @@ export const materializePrimeT3McpExtension = Effect.fn("materializePrimeT3McpEx
     const dest = primeT3McpExtensionDestPath(cacheDir);
     const existing = yield* fs.readFileString(dest).pipe(Effect.orElseSucceed(() => ""));
     if (existing !== PRIME_T3_MCP_EXTENSION_SOURCE) {
-      yield* fs.writeFileString(dest, PRIME_T3_MCP_EXTENSION_SOURCE);
+      // Concurrent launches read this file: stage it in a per-call directory and
+      // rename, so neither readers nor other writers see a partial file.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
+          const staging = `${stagingDir}/${PRIME_T3_MCP_EXTENSION_FILENAME}`;
+          yield* fs.writeFileString(staging, PRIME_T3_MCP_EXTENSION_SOURCE);
+          yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        }),
+      );
     }
     return dest;
   },

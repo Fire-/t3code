@@ -627,6 +627,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
     openSession: Effect.fn("PrimeAdapterV2.openSession")(function* (
       input: ProviderAdapter.ProviderAdapterOpenSessionInput,
     ) {
+      if (input.runtimePolicy.interactionMode === "plan")
+        return yield* protocolError("Prime does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
       const cwd = input.runtimePolicy.cwd ?? host.paths.cwd;
       const mcpSession = yield* mcpSessions.read(input.threadId);
@@ -3294,6 +3296,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           }),
         startTurn: Effect.fn("PrimeAdapter.startTurn")(
           function* (turnInput) {
+            if (turnInput.runtimePolicy.interactionMode === "plan")
+              return yield* protocolError("Prime does not support dedicated Plan mode");
             if (rollbackBarrier !== null)
               return yield* protocolError("Cannot start a Prime turn during rollback");
             const state = threadState;
