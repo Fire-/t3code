@@ -6,9 +6,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-execution";
 import { createQuestionHistoryProjector } from "@t3tools/client-runtime/state/thread-requests";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2ProjectedTurnItem,
-  OrchestrationV2ThreadProjection,
+import {
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ThreadProjection,
+  orchestrationV2UserWaits,
 } from "@t3tools/contracts/orchestrationV2";
 import { useRef, useState, type ReactNode } from "react";
 
@@ -118,6 +119,8 @@ export function ReadOnlyThreadTimeline(props: {
             timelineEntries={entries}
             isWorking={isWorking}
             activeTurnStartedAt={workStartedAt}
+            activeTurnPausedAt={runtime?.activityPausedAt ?? null}
+            userWaits={orchestrationV2UserWaits(projection.runtimeRequests)}
             latestRun={activityRun}
             runningRunId={runningRunId}
             turnDiffSummaries={NO_TURN_DIFFS}
