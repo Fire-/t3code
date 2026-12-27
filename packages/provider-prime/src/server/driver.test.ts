@@ -52,7 +52,11 @@ const personalSkill = {
 };
 
 const makePrimeSpawner = Effect.fnUntraced(function* (
-  discovery: { readonly state?: unknown; readonly models?: ReadonlyArray<unknown> } = {},
+  discovery: {
+    readonly state?: unknown;
+    readonly models?: ReadonlyArray<unknown>;
+    readonly versionExitCode?: number;
+  } = {},
 ) {
   const pendingCommand = yield* Deferred.make<void>();
   const launches: Array<ChildProcess.StandardCommand> = [];
@@ -64,12 +68,13 @@ const makePrimeSpawner = Effect.fnUntraced(function* (
       const version = command.args.includes("--version");
       const stdout = yield* Queue.unbounded<Uint8Array>();
       const cwd = command.options.cwd;
+      const versionExitCode = ChildProcessSpawner.ExitCode(discovery.versionExitCode ?? 0);
       return ChildProcessSpawner.makeHandle({
         // Outside the valid PID range, so transport cleanup cannot signal a real process.
         pid: ChildProcessSpawner.ProcessId(999_999_999),
-        exitCode: version ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
+        exitCode: version ? Effect.succeed(versionExitCode) : Effect.never,
         exitStatus: version
-          ? Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) })
+          ? Effect.succeed({ _tag: "Exited", code: versionExitCode })
           : Effect.never,
         isRunning: Effect.succeed(!version),
         kill: () => Effect.void,
@@ -218,6 +223,24 @@ it.layer(layerTest)("PrimeDriver workspace discovery", (it) => {
       );
     }).pipe(Effect.scoped),
   );
+  // The registry reads an unset flag on a failed provider as commands still on their way.
+  it.effect("settles workspace skills when the provider health check fails", () =>
+    Effect.gen(function* () {
+      const { spawner } = yield* makePrimeSpawner({ versionExitCode: 1 });
+      const instance = yield* create().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      yield* instance.snapshot.refresh;
+      const workspace = yield* instance.snapshotForCwd!("/first");
+      assert.equal(workspace.status, "error");
+      assert.deepEqual(
+        workspace.skills.map((skill) => skill.name),
+        ["personal", "first"],
+      );
+      assert.isFalse(workspace.slashCommandsPending);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("does not run a disabled provider's workspace probe", () =>
     Effect.gen(function* () {
       const instance = yield* create({}, false).pipe(

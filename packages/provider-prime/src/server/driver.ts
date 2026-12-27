@@ -219,7 +219,11 @@ export const PrimeDriver: ProviderDriver<PrimeSettings, PrimeDriverEnv, Path.Pat
                 ),
               ),
             ]).pipe(
-              Effect.map(([machineSnapshot, commands]) => ({ ...machineSnapshot, ...commands })),
+              Effect.map(([machineSnapshot, commands]) => ({
+                ...machineSnapshot,
+                ...commands,
+                slashCommandsPending: false,
+              })),
             ),
       orchestrationAdapter,
       textGeneration,
