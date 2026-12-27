@@ -550,6 +550,8 @@ interface ActivePrimeTurn {
   autoRetryPending: boolean;
   failure: ReturnType<typeof makeProviderFailure> | null;
   rejectedPromptFailure: ReturnType<typeof makeProviderFailure> | null;
+  /** The provider/model Prime reported on its latest assistant message. */
+  reportedModel?: string;
 }
 
 interface PendingPrimePrompt {
@@ -1863,6 +1865,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             status: interrupted ? "interrupted" : failure !== null ? "failed" : "completed",
             completedAt,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
+            ...(turn.reportedModel === undefined ? {} : { model: turn.reportedModel }),
           },
         });
         yield* updateProviderThread(state, { status: "idle", ...goalPatch(state) });
@@ -2321,6 +2324,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               const continuation = primeAutonomousContinuation(message);
               if (continuation !== undefined) yield* emitAutonomousContinuation(turn, continuation);
               return;
+            }
+            if (role === "assistant") {
+              const provider = recordString(message, "provider");
+              const modelId = recordString(message, "model");
+              if (provider && modelId) turn.reportedModel = `${provider}/${modelId}`;
             }
             if (role === "custom") {
               // A failed result row fails the turn; it is not also a notice.
