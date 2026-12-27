@@ -326,17 +326,29 @@ interface PendingPrimeRequest {
 const MAX_PRIME_RECORD_CHARS =
   2 * MAX_TOOL_OUTPUT_IMAGES * MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH + 8 * 1024 * 1024;
 
+const DROPPED_RECORD_HEAD_CHARS = 256;
+
+interface DroppedPrimeRecord {
+  readonly length: number;
+  readonly head: string;
+}
+
 function makeJsonlFramer() {
   let buffer = "";
   let dropping = false;
-  return (chunk: string): ReadonlyArray<string> => {
+  return (chunk: string) => {
     const lines: string[] = [];
+    const dropped: DroppedPrimeRecord[] = [];
     let start = 0;
     while (start < chunk.length) {
       const newline = chunk.indexOf("\n", start);
       const end = newline < 0 ? chunk.length : newline;
       if (!dropping) {
         if (buffer.length + end - start > MAX_PRIME_RECORD_CHARS) {
+          const head =
+            buffer.slice(0, DROPPED_RECORD_HEAD_CHARS) +
+            chunk.slice(start, start + Math.max(0, DROPPED_RECORD_HEAD_CHARS - buffer.length));
+          dropped.push({ length: buffer.length + end - start, head });
           buffer = "";
           dropping = true;
         } else {
@@ -351,9 +363,13 @@ function makeJsonlFramer() {
       dropping = false;
       start = newline + 1;
     }
-    return lines;
+    return { lines, dropped };
   };
 }
+
+// Prime serializes responses as `{ id, type: "response", ... }` (modes/rpc/rpc-mode.ts), so the id
+// survives in a dropped record's head.
+const DROPPED_RESPONSE_ID = /^\{"id":"([^"\\]*)","type":"response"/;
 
 const UnknownFromJsonString = Schema.fromJsonString(Schema.Unknown);
 const decodeJsonLine = Schema.decodeSync(UnknownFromJsonString);
@@ -525,6 +541,29 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
     yield* Queue.fail(events, error);
   }, Effect.uninterruptible);
 
+  // Reported before LF arrives so the request fails now instead of waiting out its timeout.
+  const routeDroppedRecords = Effect.fnUntraced(function* (
+    dropped: ReadonlyArray<DroppedPrimeRecord>,
+  ) {
+    for (const record of dropped) {
+      yield* Effect.logWarning("Dropping oversized prime-agent stdout record.", {
+        recordLength: record.length,
+        maxRecordLength: MAX_PRIME_RECORD_CHARS,
+      });
+      const id = DROPPED_RESPONSE_ID.exec(record.head)?.[1];
+      const pending = id === undefined ? undefined : pendingRequests.get(id);
+      if (id === undefined || pending === undefined) continue;
+      pendingRequests.delete(id);
+      yield* Deferred.fail(
+        pending.deferred,
+        new PrimeRpcError({
+          operation: pending.command,
+          detail: `response is larger than the ${MAX_PRIME_RECORD_CHARS}-character limit`,
+        }),
+      );
+    }
+  });
+
   const routeRecord =
     /* Protocol records and writes include streaming deltas; avoid a span per record. */
     Effect.fnUntraced(function* (record: PrimeRpcRecord) {
@@ -577,7 +616,8 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
         Effect.gen(function* () {
-          const lines = frame(chunk);
+          const { lines, dropped } = frame(chunk);
+          yield* routeDroppedRecords(dropped);
           for (const line of lines) {
             const record = parsePrimeRecord(line);
             if (record === undefined) {
@@ -591,7 +631,9 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
         }),
       ),
     );
-    for (const line of frame("\n")) {
+    const flushed = frame("\n");
+    yield* routeDroppedRecords(flushed.dropped);
+    for (const line of flushed.lines) {
       const trailing = parsePrimeRecord(line);
       if (trailing !== undefined) yield* routeRecord(trailing);
     }
