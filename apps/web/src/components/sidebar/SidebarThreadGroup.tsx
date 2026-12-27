@@ -96,6 +96,7 @@ const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   action: 2,
   request: 2,
   limited: 2,
+  retrying: 2,
   failed: 3,
   preparing: 4,
   working: 4,

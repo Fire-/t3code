@@ -366,6 +366,22 @@ it("keeps the report when a run queued behind it ends without assistant text", (
   }
 });
 
+it("keeps a failed child task working while an automatic retry is pending", () => {
+  const { projection, run } = taskFixture();
+  const failed = { ...run, status: "failed" as const };
+  const pending = delegatedTaskProgress({
+    ...projection,
+    runs: [failed],
+    autoRetry: { sourceRunId: failed.id },
+  });
+  assert.equal(pending.state, "working");
+  assert.isFalse(pending.onlyAwaitsUserRun);
+  assert.equal(
+    delegatedTaskProgress({ ...projection, runs: [failed], autoRetry: null }).state,
+    "result_available",
+  );
+});
+
 it("exposes the provider failure rather than a progress message from the failed run", () => {
   const { projection, run } = taskFixture();
   const failedRun = { ...run, status: "failed" as const };

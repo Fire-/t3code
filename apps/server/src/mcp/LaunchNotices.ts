@@ -1,11 +1,4 @@
-import {
-  CommandId,
-  MessageId,
-  type EnvironmentId,
-  type ProjectId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -19,6 +12,11 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { runOutcome } from "../orchestration-v2/RestartBackgroundNote.ts";
+import {
+  autoRetryWasCancelled,
+  runEndedNoticeIds,
+  runFailureNoticeText,
+} from "../orchestration-v2/runFailureNotice.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import { forkParked, withoutParentSpan } from "../serverActivation.ts";
@@ -102,7 +100,7 @@ const make = Effect.gen(function* () {
         timeoutMs: Duration.toMillis(remaining),
       });
       const run = result.timedOut ? undefined : (result.resultRun ?? result.run);
-      return run == null ? undefined : runOutcome(run);
+      return run == null ? undefined : { status: runOutcome(run), run };
     }
     const caller = yield* readCaller(notice.callerId);
     if (caller === undefined) return undefined;
@@ -138,23 +136,43 @@ const make = Effect.gen(function* () {
       );
     return Option.match(result, {
       onNone: () => undefined,
-      onSome: (waited) => waited.resultRun?.status ?? waited.status,
+      onSome: (waited) => ({ status: waited.resultRun?.status ?? waited.status, run: undefined }),
     });
   });
 
   const deliver = Effect.fn("LaunchNotices.deliver")(function* (notice: StoredNotice) {
-    const status = yield* awaitEnd(notice);
-    if (status === undefined || (yield* readCaller(notice.callerId)) === undefined) return;
+    const ended = yield* awaitEnd(notice);
+    if (ended === undefined || (yield* readCaller(notice.callerId)) === undefined) return;
     const { environmentId, threadId } = notice;
+    const status = ended.status;
+    const failed =
+      ended.run?.status === "failed"
+        ? yield* threads.getThreadRecords(notice.threadId, ["runs", "turnItems"], {
+            turnItemTypes: ["error", "system_notice"],
+            turnItemRunIds: [ended.run.id],
+          })
+        : undefined;
+    if (
+      failed !== undefined &&
+      ended.run !== undefined &&
+      failed.thread.deletedAt === null &&
+      autoRetryWasCancelled({ ...failed, run: ended.run })
+    )
+      return;
     // Stable ids make a second delivery of the same notice a replay.
-    const key = noticeKey(notice);
     const where = environmentId === null ? "" : ` environmentId ${environmentId}`;
     yield* threads.dispatch({
       type: "message.dispatch",
-      commandId: CommandId.make(`server:launch-notice:${key}`),
+      ...runEndedNoticeIds({
+        environmentId: environmentId ?? undefined,
+        threadId,
+        runId: notice.runId,
+      }),
       threadId: notice.callerId,
-      messageId: MessageId.make(`message:launch-notice:${key}`),
-      text: `The thread you launched, ${notice.link ?? threadId}, ended: ${status}. Read it with t3_thread_read threadId ${threadId}${where}.`,
+      text:
+        failed !== undefined && ended.run !== undefined
+          ? runFailureNoticeText({ ...failed, run: ended.run })
+          : `The thread you launched, ${notice.link ?? threadId}, ended: ${status}. Read it with t3_thread_read threadId ${threadId}${where}.`,
       notification: {
         source: { kind: "system", launchedThreadId: threadId },
         threads: [{ threadId, ...(environmentId === null ? {} : { environmentId }) }],

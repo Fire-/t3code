@@ -418,6 +418,7 @@ export function startThreadNotifications(
       // A side chat's requests notify through its parent.
       const needsAttention =
         status === "failed" ||
+        status === "retrying" ||
         status === "limited" ||
         (!sideChat &&
           (status === "input" ||
@@ -431,18 +432,20 @@ export function startThreadNotifications(
         ? null
         : requestId !== null
           ? `${status}:${requestId}`
-          : `${thread.latestRun?.runId ?? ""}:${status}`;
+          : `${thread.latestRun?.runId ?? ""}:${status === "retrying" ? "failed" : status}`;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
       const settled =
         completed && (hasUnseenPermissionDenial(thread) || !monitorHoldsWakeCompletion(rawThread));
       const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
-      const state = {
+      const state: NotificationState = {
         raw: rawThread,
         subagentRequest,
         thread,
         status,
         attention,
+        attentionHold:
+          status === "failed" ? "confirm" : status === "retrying" ? "muted" : undefined,
         requestId,
         settled,
         completedAt: settled ? completedAt : null,

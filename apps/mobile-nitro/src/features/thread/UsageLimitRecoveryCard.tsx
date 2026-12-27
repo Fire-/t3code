@@ -5,7 +5,12 @@ import {
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { threadPendingAutoRetry } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  type OrchestrationV2AutoRetry,
+  PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
@@ -13,7 +18,7 @@ import {
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-i18n";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -187,14 +192,7 @@ function UsageLimitRecoveryCardContent(props: {
             );
 
   return (
-    <View
-      layout={{ flexDirection: "row", gap: 8, padding: 12, borderWidth: 1 }}
-      style={{
-        background: theme.screen,
-        borderColor: colorWithAlpha(theme.warningForeground, 0x40 / 255),
-        cornerRadius: 12,
-      }}
-    >
+    <RecoveryCardFrame>
       {chatGptLimit ? (
         <View layout={{ paddingTop: 2 }}>
           <ProviderIcon driver="codex" size={16} />
@@ -256,7 +254,7 @@ function UsageLimitRecoveryCardContent(props: {
           </Text>
         ) : null}
       </View>
-    </View>
+    </RecoveryCardFrame>
   );
 }
 
@@ -276,5 +274,97 @@ function RecoveryAction(props: {
         {props.label}
       </Text>
     </Pressable>
+  );
+}
+
+/** The recovery card for a failed run T3 Code will retry on its own, as in apps/mobile. */
+export function AutoRetryCard(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly environmentId: EnvironmentId;
+}) {
+  const retry = threadPendingAutoRetry(props.thread);
+  return retry === null ? null : <AutoRetryCardContent {...props} retry={retry} />;
+}
+
+function AutoRetryCardContent(props: {
+  readonly thread: EnvironmentThreadShell;
+  readonly environmentId: EnvironmentId;
+  readonly retry: OrchestrationV2AutoRetry;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { thread, environmentId, retry } = props;
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const due = useDeadlinePassed(Date.parse(retry.retryAt));
+  const { attempt } = retry;
+  const max = PROVIDER_AUTO_RETRY_MAX_ATTEMPTS;
+  const time = new Date(retry.retryAt).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+
+  async function cancel() {
+    setPending(true);
+    setError(null);
+    const result = await runAtomCommand(appAtomRegistry, threadEnvironment.updateMetadata, {
+      environmentId,
+      input: { threadId: thread.id, cancelAutoRetryOfRunId: retry.sourceRunId },
+    });
+    setPending(false);
+    if (result._tag === "Failure") {
+      setError(
+        errorDisplayMessage(squashAtomCommandFailure(result), mNow) ??
+          mNow(msg("Could not cancel the retry.")),
+      );
+    }
+  }
+
+  return (
+    <RecoveryCardFrame>
+      <View layout={{ flex: 1, gap: 4 }}>
+        <Text fontSize={14} color={theme.warningForeground}>
+          {due
+            ? m(msg`Waiting to retry. Attempt ${{ attempt }} of ${{ max }}.`)
+            : m(msg`Retrying at ${{ time }}. Attempt ${{ attempt }} of ${{ max }}.`)}
+        </Text>
+        <View
+          layout={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: 16,
+            marginTop: -8,
+            marginBottom: -12,
+          }}
+        >
+          <RecoveryAction
+            label={m(msg({ context: "cancel a pending automatic retry" })`Cancel`)}
+            disabled={pending}
+            onPress={() => void cancel()}
+          />
+        </View>
+        {error ? (
+          <Text fontSize={14} color={theme.danger}>
+            {error}
+          </Text>
+        ) : null}
+      </View>
+    </RecoveryCardFrame>
+  );
+}
+
+function RecoveryCardFrame(props: { readonly children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <View
+      layout={{ flexDirection: "row", gap: 8, padding: 12, borderWidth: 1 }}
+      style={{
+        background: theme.screen,
+        borderColor: colorWithAlpha(theme.warningForeground, 0x40 / 255),
+        cornerRadius: 12,
+      }}
+    >
+      {props.children}
+    </View>
   );
 }
