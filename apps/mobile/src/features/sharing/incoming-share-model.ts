@@ -1,8 +1,9 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
-  clampFileAttachmentUploadBytes,
-  fileAttachmentTooLargeMessage,
-} from "@t3tools/client-runtime/state/attachments";
+  joinSharedText,
+  type IncomingShareDestination,
+} from "@t3tools/client-runtime/incoming-share";
+import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
 import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -11,7 +12,7 @@ import {
 import { imageMimeType } from "@t3tools/shared/image";
 import * as Schema from "effect/Schema";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
-import { type M, mSource, getMessages, msg, plural, part } from "gt-react-native";
+import { getMessages, msg, plural, part } from "gt-react-native";
 
 import { DraftComposerAttachmentSchema } from "../../lib/composer-image-schema";
 import { fitComposerImage } from "../../lib/composerImageFit";
@@ -26,11 +27,6 @@ export interface IncomingShareDraft {
   readonly text: string;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly warnings: ReadonlyArray<string>;
-}
-
-export interface IncomingShareDestination {
-  readonly environmentId: string;
-  readonly projectId: string;
 }
 
 const IncomingShareDestinationSchema = Schema.Struct({
@@ -126,95 +122,12 @@ export interface IncomingShareFileReader {
   readonly readSize?: (uri: string) => Promise<number | null>;
 }
 
-export function selectIncomingShareAttachments(
-  input: {
-    readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-    readonly maxFileAttachmentBytes: number | null;
-  },
-  m: M = mSource,
-): {
-  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-  readonly warnings: ReadonlyArray<string>;
-} {
-  const attachments: DraftComposerAttachment[] = [];
-  const warnings: string[] = [];
-
-  for (const attachment of input.attachments) {
-    if (attachment.type === "image") {
-      attachments.push(attachment);
-      continue;
-    }
-    if (input.maxFileAttachmentBytes === null) {
-      warnings.push(
-        m(
-          msg`'${{ name: attachment.name }}' was skipped because this server does not support files.`,
-        ),
-      );
-      continue;
-    }
-    const maxFileAttachmentBytes = clampFileAttachmentUploadBytes(input.maxFileAttachmentBytes);
-    if (attachment.sizeBytes > maxFileAttachmentBytes) {
-      warnings.push(fileAttachmentTooLargeMessage(attachment.name, maxFileAttachmentBytes, m));
-      continue;
-    }
-    attachments.push(attachment);
-  }
-
-  return { attachments, warnings };
-}
-
-export function selectIncomingShareAttachmentsForServer(
-  input: {
-    readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-    readonly serverConfig: {
-      readonly environment: {
-        readonly capabilities: {
-          readonly fileAttachments?: { readonly maxUploadBytes: number };
-        };
-      };
-    } | null;
-  },
-  m: M = mSource,
-):
-  | { readonly status: "pending" }
-  | {
-      readonly status: "ready";
-      readonly attachments: ReadonlyArray<DraftComposerAttachment>;
-      readonly warnings: ReadonlyArray<string>;
-    } {
-  const hasFiles = input.attachments.some((attachment) => attachment.type === "file");
-  if (hasFiles && input.serverConfig === null) {
-    return { status: "pending" };
-  }
-  const capabilities = input.serverConfig?.environment.capabilities;
-  const maxFileAttachmentBytes = capabilities?.fileAttachments?.maxUploadBytes ?? null;
-  return {
-    status: "ready",
-    ...selectIncomingShareAttachments(
-      {
-        attachments: input.attachments,
-        maxFileAttachmentBytes,
-      },
-      m,
-    ),
-  };
-}
-
 function sharedText(payloads: ReadonlyArray<SharePayload>): string {
-  const seen = new Set<string>();
-  const values: string[] = [];
-  for (const payload of payloads) {
-    if (payload.shareType !== "text" && payload.shareType !== "url") {
-      continue;
-    }
-    const value = payload.value.trim();
-    if (!value || seen.has(value)) {
-      continue;
-    }
-    seen.add(value);
-    values.push(value);
-  }
-  return values.join("\n\n");
+  return joinSharedText(
+    payloads
+      .filter((payload) => payload.shareType === "text" || payload.shareType === "url")
+      .map((payload) => payload.value),
+  );
 }
 
 function resolvedImageFor(

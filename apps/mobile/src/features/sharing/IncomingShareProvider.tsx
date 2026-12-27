@@ -1,4 +1,8 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  selectIncomingShareAttachmentsForServer,
+  type IncomingShareDestination,
+} from "@t3tools/client-runtime/incoming-share";
 import * as Dialog from "../../components/ui/Dialog";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
@@ -20,8 +24,6 @@ import { CommonActions } from "@react-navigation/native";
 import {
   buildIncomingShareDraft,
   isOwnedShareFileUri,
-  selectIncomingShareAttachmentsForServer,
-  type IncomingShareDestination,
   type IncomingShareDraft,
 } from "./incoming-share-model";
 import { createIncomingSharePayloadReader } from "./incoming-share-native";
