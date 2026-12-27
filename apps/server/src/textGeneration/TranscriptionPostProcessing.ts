@@ -1,6 +1,6 @@
 const quoteCue = (cue: string) => JSON.stringify(cue);
 
-/** Builds the cleanup prompt: instructions, the transcript, and the draft around the insertion point. */
+/** Builds the cleanup prompt: instructions, spelling terms, cited text, the transcript, and the draft around the insertion point. */
 export function buildTranscriptionPostProcessingPrompt(
   instructions: string,
   transcript: string,
@@ -9,10 +9,20 @@ export function buildTranscriptionPostProcessingPrompt(
     readonly selection: { readonly start: number; readonly end: number };
   },
   correctionCue = "",
+  context: { readonly terms?: ReadonlyArray<string>; readonly citedText?: string | undefined } = {},
 ): string {
+  const terms = context.terms ?? [];
+  const citedText = context.citedText?.trim() ?? "";
   const cue = correctionCue.trim();
   const cueInstructions = cue
     ? `\n\nCorrection cue: ${quoteCue(cue)}. Only when this cue clearly marks a spoken self-correction, apply the correction the speaker made and omit the cue from the result. The correction may revise, add to, or retract earlier speech. Preserve everything else. If the cue is an intended part of the sentence, keep it. Use the surrounding context to decide; do not assume every occurrence is a correction.`
+    : "";
+  const termsBlock =
+    terms.length > 0
+      ? `\n\n<conversation_terms>\n${terms.join(", ")}\n</conversation_terms>\nNames and terms from the user's dictionary and recent conversations, for spelling only. Replace a transcript word with one of these only when it sounds the same or nearly the same and the sentence is clearly about that thing, such as a name that makes no sense as written. Keep every other word as transcribed, including words that merely resemble a term, and never add a term the speaker did not say.`
+      : "";
+  const citedBlock = citedText
+    ? `\n\n<cited_text>\n${citedText}\n</cited_text>\nThe transcript is the user's comment on cited_text, a passage from the conversation. Use it like the draft to resolve names, terms, and references the speech plausibly matches. Do not copy its text into the result unless the speech says it.`
     : "";
   const cursor = Math.max(0, Math.min(draft.selection.start, draft.text.length));
   const selectionEnd = Math.max(cursor, Math.min(draft.selection.end, draft.text.length));
@@ -23,7 +33,7 @@ export function buildTranscriptionPostProcessingPrompt(
   const selectionBlock = replacesSelection
     ? `\n<composer_selection>\n${draft.text.slice(cursor, selectionEnd)}\n</composer_selection>`
     : "";
-  return `${instructions}${cueInstructions}
+  return `${instructions}${cueInstructions}${termsBlock}${citedBlock}
 
 <transcript>
 ${transcript}

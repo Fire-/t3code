@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import {
@@ -20,6 +20,10 @@ import {
 export function useTextFieldSpeech(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | null | undefined;
+  /** The thread the text goes into, so dictation favors its names and jargon. */
+  readonly threadId?: ThreadId | null | undefined;
+  /** The passage a citation comment is about; cleanup reads it for names and terms. */
+  readonly citedText?: string | undefined;
   readonly ownerKey: string;
   readonly label?: string | null | undefined;
   readonly persistentDraft?: VoiceInputPersistentDraft | undefined;
@@ -37,6 +41,8 @@ export function useTextFieldSpeech(input: {
   const speech = useEnvironmentSpeechInput({
     environmentId: input.environmentId,
     projectId: input.projectId,
+    threadId: input.threadId,
+    citedText: input.citedText,
     ownerKey: input.ownerKey,
     label: input.label,
     persistentDraft: input.persistentDraft,
