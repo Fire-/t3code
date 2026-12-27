@@ -422,6 +422,9 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
         extendEnv: false,
         shell: spawnCommand.shell,
         detached: platform !== "win32",
+        // On stdin EOF an idle prime-agent drops its SIGTERM handler before it shuts down, so the
+        // signal then kills it before `complete_owned_session` and the session stays leased.
+        stdin: { stream: "pipe", endOnDone: false },
       }),
     )
     .pipe(Effect.mapError((cause) => new PrimeRpcError({ operation: "spawn", cause })));
