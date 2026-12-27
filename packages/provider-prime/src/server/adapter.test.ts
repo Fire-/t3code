@@ -3964,6 +3964,52 @@ describe("PrimeAdapterV2", () => {
     );
   });
 
+  it.effect("rolls back a persisted thread on a fresh runtime after its session was released", () =>
+    Effect.gen(function* () {
+      const previousFake = yield* makeFakePrime;
+      const { runtime: previousRuntime } = yield* openRuntime(previousFake);
+      const providerThread = yield* previousRuntime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const sessionFile = providerThread.nativeThreadRef?.nativeId;
+      assert.isDefined(sessionFile);
+      const turns = [
+        recordedTurn(providerThread.id, 1, ["first"]),
+        recordedTurn(providerThread.id, 2, ["second"]),
+      ];
+
+      // Rollback opens a session the way CheckpointRollbackService does, without resumeThread.
+      const fake = yield* makeFakePrime;
+      fake.setForkMessages([
+        { entryId: "u1", text: "first" },
+        { entryId: "u2", text: "second" },
+      ]);
+      const { runtime } = yield* openRuntime(fake);
+      const result = yield* runtime.rollbackThread({
+        providerThread,
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-1"),
+          appRunOrdinal: 1,
+          providerTurn: turns[0]!,
+        },
+        providerThreadTurns: turns,
+      });
+
+      const requests = fake.allRequests();
+      const switchIndex = requests.findIndex(
+        (request) => request["type"] === "switch_session" && request["sessionPath"] === sessionFile,
+      );
+      const forkIndex = requests.findIndex((request) => request["type"] === "fork");
+      assert.isAtLeast(switchIndex, 0);
+      assert.isAbove(forkIndex, switchIndex);
+      assert.equal(requests[forkIndex]?.["entryId"], "u2");
+      assert.equal(result.providerThread.id, providerThread.id);
+      assert.equal(result.providerThread.nativeThreadRef?.nativeId, "/fake/fork-1.jsonl");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
