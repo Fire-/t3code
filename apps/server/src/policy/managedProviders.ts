@@ -22,6 +22,7 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { copilotClient } from "@t3tools/provider-copilot/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
+import { droidClient } from "@t3tools/provider-droid/client";
 import { fxClient } from "@t3tools/provider-fx/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
@@ -49,6 +50,7 @@ const known = (
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   copilotClient,
   cursorClient,
+  droidClient,
   fxClient,
   kiroClient,
   museClient,

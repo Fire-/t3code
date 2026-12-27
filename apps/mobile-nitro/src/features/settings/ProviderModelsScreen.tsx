@@ -3,6 +3,7 @@ import {
   supportsCustomModels,
   withCustomModels,
 } from "@t3tools/client-runtime/custom-model-editor";
+import { readPrivateModels, withPrivateModels } from "@t3tools/client-runtime/model-privacy";
 import {
   classifyProviderEnvironmentAccess,
   providerEnvironmentUnavailableText,
@@ -33,7 +34,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentSession } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
-import { confirm } from "../../ui/uikit.ts";
+import { alert, confirm } from "../../ui/uikit.ts";
 import { ActionRow, Note, SettingsPage, TextBlock } from "./controls.tsx";
 import { customModelPageAtom, startCustomModel } from "./customModelForm.ts";
 import type { SettingsTarget } from "./EnvironmentPicker.tsx";
@@ -172,8 +173,9 @@ function ProviderModels(props: {
       </SettingsPage>
     );
   }
-  const { description, lists, locks, providers, settings, write } = provider;
+  const { description, lists, locks, providers, settings, saveInstance, write } = provider;
   const listing = listProviderModels(lists, held, query);
+  const privateModels = readPrivateModels(description.instance.config);
   const { filtering, builtIn, allBuiltInHidden } = listing;
   const customModels = supportsCustomModels(description.row.driver);
   const openForm = (mode: Parameters<typeof startCustomModel>[0]) =>
@@ -256,6 +258,14 @@ function ProviderModels(props: {
         canHide={locks.lists === null}
         canStar={locks.favorites === null}
         canEdit={customModels && locks.customModels === null}
+        privateModels={privateModels}
+        canSetPrivate={locks.privateModels === null}
+        onSetPrivate={async (slug, value) => {
+          const { error } = await saveInstance(
+            withPrivateModels(description.instance, { ...privateModels, [slug]: value }),
+          );
+          if (error !== null) alert(m(msg("Could not save provider settings")), error);
+        }}
         onMove={(slug, to) => {
           const order = moveProviderModel(listing.rows, slug, to);
           if (order !== null) void write(orderModelsPatch(instanceId, order));

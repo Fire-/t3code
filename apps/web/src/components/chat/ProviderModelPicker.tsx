@@ -131,6 +131,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerDetail?: string | null;
   /** Composer shortcuts this trigger answers besides the picker's own. */
   triggerShortcuts?: string;
+  /** The model runs private: its provider's telemetry and cloud sync are off for this thread. */
+  privateBadge?: boolean;
   /**
    * Docks an effort column beside the list and a footer under both. The popup then stays open
    * until Escape or an outside press, and picking a model moves focus to its levels.
@@ -385,6 +387,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             aria-label={[
               props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
               props.triggerDetail,
+              props.privateBadge
+                ? gt({ context: "badge on a model that runs privately" })`Private`
+                : null,
             ]
               .filter(Boolean)
               .join(", ")}
@@ -473,6 +478,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             </SharedTooltipTrigger>
           )}
           {props.triggerSuffix}
+          {props.privateBadge && !selectedEntries && props.triggerLabel === undefined ? (
+            <Badge variant="outline" size="sm" data-private-model-badge>
+              <T context="badge on a model that runs privately">Private</T>
+            </Badge>
+          ) : null}
           {selectedModel?.isUnavailable && !selectedEntries && props.triggerLabel === undefined ? (
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>

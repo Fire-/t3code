@@ -111,6 +111,21 @@ export type ReviewGuideGenerationResult = Omit<
   "headSha" | "generatedAt" | "modelSelection"
 >;
 
+export interface MemorySummaryGenerationInput {
+  cwd: string;
+  kind: "thread" | "merge";
+  /** A conversation excerpt, or the two child summaries on separate lines. */
+  content: string;
+  /** Size of the previous answer, when it was too long to keep. */
+  rejectedBytes?: number | undefined;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+}
+
+export interface MemorySummaryGenerationResult {
+  summary: string;
+}
+
 export interface TranscriptionPostProcessingInput {
   cwd: string;
   prompt: string;
@@ -145,4 +160,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateMemorySummary: (
+    input: MemorySummaryGenerationInput,
+  ) => Effect.Effect<MemorySummaryGenerationResult, TextGenerationError>;
 }

@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { composerRunsPrivate, readPrivateModels } from "@t3tools/client-runtime/model-privacy";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -28,6 +30,8 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { serverEnvironment } from "../../state/server";
+import { useQuietThreadShell } from "../../state/entities";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -164,6 +168,14 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const threadShell = useQuietThreadShell(routeKind === "server" ? routeThreadRef : null);
+  const serverSettings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const privateBadge = composerRunsPrivate({
+    threadPrivateInstanceId: threadShell?.privateInstanceId,
+    instanceId: selectedInstanceId,
+    model: selectedProviderModels.find((model) => model.slug === selectedModel),
+    privateModels: readPrivateModels(serverSettings?.providerInstances[selectedInstanceId]?.config),
+  });
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -220,6 +232,7 @@ export function ComposerControlsBar(props: {
       )}
       triggerSuffix={effort.suffix}
       triggerDetail={effort.detail}
+      privateBadge={privateBadge}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }

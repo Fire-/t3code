@@ -12,6 +12,7 @@ import type { ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
+  buildMemorySummaryPrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
@@ -247,12 +248,25 @@ export function fromRunner(
     });
   });
 
+  const generateMemorySummary: ProviderTextGeneration["generateMemorySummary"] = Effect.fn(
+    `${name}.generateMemorySummary`,
+  )(function* (input) {
+    const generated = yield* run({
+      operation: "generateMemorySummary",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      ...buildMemorySummaryPrompt(input),
+    });
+    return { summary: generated.summary.trim() };
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
     generateReviewGuide,
+    generateMemorySummary,
     generateTranscriptionPostProcessing,
   } satisfies ProviderTextGeneration;
 }

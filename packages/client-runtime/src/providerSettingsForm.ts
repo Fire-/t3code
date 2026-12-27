@@ -98,6 +98,13 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Config folder", msg("Config folder")],
   ["Account folder", msg("Account folder")],
   ["Launch arguments", msg("Launch arguments")],
+  ["Hide built-in subagents", msg("Hide built-in subagents")],
+  [
+    "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
+    msg(
+      "Turn off Droid's Task, TaskOutput and TaskStop tools so agents delegate through T3 Code, where each subagent gets its own thread.",
+    ),
+  ],
   ["Auto-compact after", msg("Auto-compact after")],
   ["Compact idle threads", msg("Compact idle threads")],
   ["Sign-in method", msg("Sign-in method")],

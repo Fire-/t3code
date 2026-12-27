@@ -247,6 +247,8 @@ export interface EnvironmentThreadShell {
   readonly runningSubagentCount?: number;
   readonly providerInstanceHistory: ReadonlyArray<ProviderInstanceId>;
   readonly goal: OrchestrationV2ProviderGoal | null;
+  /** The instance whose provider runs the thread private. */
+  readonly privateInstanceId?: ProviderInstanceId;
   readonly itemCount: number;
   readonly visibleItemCount: number;
   readonly createdAt: string;
@@ -445,6 +447,9 @@ export function presentThreadShell(
       (thread.pendingBackgroundTasks ?? []).filter((task) => task.kind === "subagent").length,
     providerInstanceHistory: thread.providerInstanceHistory ?? [],
     goal: thread.goal ?? null,
+    ...(thread.privateInstanceId === undefined
+      ? {}
+      : { privateInstanceId: thread.privateInstanceId }),
     itemCount: thread.itemCount,
     visibleItemCount: thread.visibleItemCount,
     createdAt: iso(thread.createdAt),

@@ -86,3 +86,37 @@ it("names the custom model field and links its error for screen readers", async 
   await expect.element(input).toHaveAttribute("aria-invalid", "true");
   await expect.element(input).toHaveAccessibleDescription("Enter a model ID.");
 });
+
+it("offers a Private switch only on models with a default, and saves the flipped choice", async () => {
+  const changes: Array<[string, boolean]> = [];
+  const model = (slug: string, name: string, privateByDefault?: boolean) => ({
+    slug,
+    name,
+    isCustom: false,
+    capabilities: null,
+    ...(privateByDefault === undefined ? {} : { privateByDefault }),
+  });
+  const local = model("custom:Inkling-2-Mini-(local)-0", "Inkling 2 Mini", true);
+  const hub = model("custom:Opus-(hub)-1", "Opus hub", false);
+  await using screen = await render(
+    section({
+      driverKind: ProviderDriverKind.make("droid"),
+      models: [local, hub, model("claude-opus", "Opus")],
+      privateModels: { [hub.slug]: true },
+      onPrivateModelChange: async (slug, value) => {
+        changes.push([slug, value]);
+      },
+    }),
+  );
+  const localSwitch = screen.getByRole("switch", { name: "Run Inkling 2 Mini privately" });
+  await expect.element(localSwitch).toBeChecked();
+  await expect
+    .element(screen.getByRole("switch", { name: "Run Opus hub privately" }))
+    .toBeChecked();
+  await expect
+    .element(screen.getByRole("switch", { name: "Run Opus privately" }))
+    .not.toBeInTheDocument();
+
+  await userEvent.click(localSwitch);
+  expect(changes).toEqual([[local.slug, false]]);
+});
