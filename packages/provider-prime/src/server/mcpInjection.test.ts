@@ -6,7 +6,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
+import { PrimeSettings } from "../settings.ts";
 import {
   PRIME_T3_MCP_EXTENSION_FILENAME,
   PRIME_T3_MCP_EXTENSION_SOURCE,
@@ -22,6 +24,7 @@ import {
   resolvePrimeLaunchArgs,
 } from "./mcpInjection.ts";
 
+const decodePrimeSettings = Schema.decodeSync(PrimeSettings);
 const threadId = ThreadId.make("thread-prime-t3-mcp");
 
 const mcpSession = {
@@ -233,6 +236,20 @@ describe("prime-agent T3 MCP injection", () => {
     for (const piOnly of ["-xt read", "-n review", "-a", "-na"]) {
       assert.isFalse(resolvePrimeLaunchArgs(piOnly).ok, piOnly);
     }
+  });
+
+  it.each([
+    {
+      launchArgs: "\u00a0--session-dir /tmp/prime-history\u00a0",
+      sessionDir: "/tmp/prime-history",
+    },
+    { launchArgs: " --session-dir /tmp/prime-history\\  ", sessionDir: "/tmp/prime-history " },
+  ])("drops unescaped edge padding from $launchArgs", ({ launchArgs, sessionDir }) => {
+    const settings = decodePrimeSettings({ launchArgs });
+    assert.deepInclude(resolvePrimeLaunchArgs(settings.launchArgs), {
+      ok: true,
+      args: ["--session-dir", sessionDir],
+    });
   });
 
   it("rejects --provider without --model, which Prime refuses at startup", () => {

@@ -2,7 +2,7 @@
  * Shared by the server driver and the client settings form, so it holds only
  * browser-safe schema code.
  */
-import { TrimmedString } from "@t3tools/contracts/baseSchemas";
+import { CliArgsString } from "@t3tools/contracts/baseSchemas";
 import { CustomModelSetting } from "@t3tools/contracts/model";
 import { makeBinaryPathSetting, makeProviderSettingsSchema } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
@@ -21,7 +21,7 @@ export const PrimeSettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "prime-agent", clearWhenEmpty: "omit" },
       }),
     ),
-    launchArgs: TrimmedString.pipe(
+    launchArgs: CliArgsString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Launch arguments",

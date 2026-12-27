@@ -1,3 +1,4 @@
+import { trimUnescapedCliArgEdges } from "@t3tools/contracts/baseSchemas";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -109,7 +110,9 @@ export function resolvePrimeLaunchArgs(launchArgs: string): PrimeLaunchArgsResol
   // Prime parses equals-form tokens only as extension flags, even when their name
   // matches a built-in option. Split known built-ins while leaving arbitrary
   // extension flags in their native form.
-  const args = normalizePrimeBuiltInEqualsArguments(tokenizeCliArgs(launchArgs));
+  const args = normalizePrimeBuiltInEqualsArguments(
+    tokenizeCliArgs(trimUnescapedCliArgEdges(launchArgs)),
+  );
   let hasProvider = false;
   let hasModel = false;
   for (let index = 0; index < args.length; index += 1) {
