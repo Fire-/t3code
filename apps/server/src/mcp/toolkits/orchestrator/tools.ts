@@ -49,9 +49,13 @@ import {
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import * as ServerConfig from "../../../config.ts";
+import * as StartupWakes from "../../../orchestration-v2/StartupWakes.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -180,6 +184,27 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
   // Claude Code defers MCP tools behind ToolSearch; agents that call this without loading guess `taskId`.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutBackgroundWait);
+
+const WakeOnStartupTool = Tool.make("t3_wake_on_startup", {
+  description:
+    "Wake this thread once, the next time the T3 server starts. After a deploy, update, or restart of T3, nothing else resumes a thread whose turn had ended: `arm` before you end that turn, then end it. `note` comes back in the wake; say what to check. `arm` replaces an earlier one. `cancel` removes it.",
+  parameters: Schema.Struct({
+    action: Schema.Literals(["arm", "status", "cancel"]),
+    note: Schema.optional(Schema.String.check(Schema.isMaxLength(StartupWakes.NOTE_MAX_LENGTH))),
+  }),
+  success: Schema.Struct({
+    // `sent`: a start sent the wake, and the next start clears it.
+    state: Schema.Literals(["none", "armed", "sent"]),
+    armedAt: Schema.optional(Schema.String),
+    note: Schema.optional(Schema.String),
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, ServerConfig.ServerConfig, FileSystem.FileSystem, Path.Path],
+})
+  .annotate(Tool.Title, "Wake on the next server start")
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
@@ -409,6 +434,7 @@ export const OrchestratorToolkit = Toolkit.make(
   TaskCancelTool,
   WorkflowStopTool,
   BackgroundWaitTool,
+  WakeOnStartupTool,
   ScheduleTaskTool,
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
