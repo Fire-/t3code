@@ -4008,6 +4008,39 @@ describe("PrimeAdapterV2", () => {
       assert.equal(result.providerThread.nativeThreadRef?.nativeId, "/fake/fork-1.jsonl");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+  it.effect.each([
+    { jobs: [], status: "stopped" as const },
+    { jobs: [{ status: "active" }], status: "error" as const },
+  ])(
+    "ends the session as $status when Prime exits between turns with $jobs.length schedules",
+    ({ jobs, status }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        fake.setBackgroundJobs(jobs, []);
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit(agentEnd());
+        yield* takeEvent((event) => event.type === "turn.terminal");
+        yield* fake.exit(1);
+        const ended = yield* takeEvent(
+          (event) =>
+            event.type === "provider_session.updated" &&
+            (event.providerSession.status === "stopped" ||
+              event.providerSession.status === "error"),
+        );
+        assert.equal(
+          ended.type === "provider_session.updated" && ended.providerSession.status,
+          status,
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;

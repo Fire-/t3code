@@ -2826,6 +2826,17 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           sessionEventPermit.withPermits(1)(
             Effect.gen(function* () {
               const state = threadState;
+              // Prime ending while nothing is in flight or scheduled is an idle exit, not a failure.
+              const idle =
+                state !== null &&
+                state.activeTurn === null &&
+                pendingWake === null &&
+                pendingPrompts.size === 0 &&
+                !sessionActionsBusy(latestSessionActions) &&
+                !activeBackgroundJobs &&
+                !hasRunningRlmChild() &&
+                registrationLifecycle === null &&
+                rollbackBarrier === null;
               if (rollbackBarrier !== null)
                 yield* Deferred.fail(
                   rollbackBarrier,
@@ -2850,7 +2861,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               if (unsolicitedActivityDetected) {
                 yield* updateProviderSession("error", PRIME_UNSOLICITED_ACTIVITY_ERROR);
                 yield* Queue.end(events);
-              } else if (stopRequested) {
+              } else if (stopRequested || idle) {
                 yield* updateProviderSession("stopped", null);
                 yield* Queue.end(events);
               } else {
