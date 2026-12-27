@@ -263,7 +263,7 @@ it.layer(layerTest)("PrimeDriver workspace discovery", (it) => {
             ),
           ]),
           [
-            ["default", []],
+            ["default", known ? ["high"] : []],
             ["test/model", known ? ["high"] : []],
             ["other/model", []],
             ["test/other", []],

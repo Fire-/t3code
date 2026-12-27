@@ -83,14 +83,17 @@ const PRIME_DEFAULT_MODEL: ServerProviderModel = {
 
 interface PrimeDiscovery extends PrimeDiscoveredCommands {
   readonly models: ReadonlyArray<ServerProviderModel>;
+  /** Prime default runs Prime's active model, so it offers that model's options. */
+  readonly defaultModelCapabilities: ServerProviderModel["capabilities"];
 }
 
 function primeModelsFromSettings(
   customModels: ReadonlyArray<CustomModelSetting> | undefined,
   discovered: ReadonlyArray<ServerProviderModel> = [],
+  defaultModelCapabilities: ServerProviderModel["capabilities"] = PRIME_DEFAULT_MODEL.capabilities,
 ): ReadonlyArray<ServerProviderModel> {
   return providerModelsFromSettings(
-    [PRIME_DEFAULT_MODEL, ...discovered],
+    [{ ...PRIME_DEFAULT_MODEL, capabilities: defaultModelCapabilities }, ...discovered],
     customModels ?? [],
     EMPTY_PRIME_MODEL_CAPABILITIES,
   );
@@ -193,8 +196,14 @@ const discoverPrimeViaRpc = Effect.fn("PrimeProviderStatus.discoverPrimeViaRpc")
     .request({ type: "get_commands" })
     .pipe(Effect.orElseSucceed(() => undefined));
   const { slashCommands, skills } = parsePrimeDiscoveredCommands(commandsData);
+  const models = parseDiscoveredModels(modelsData, stateData);
+  const activeModel = recordField(stateData, "model");
+  const activeSlug = `${recordString(activeModel, "provider")}/${recordString(activeModel, "id")}`;
   return {
-    models: parseDiscoveredModels(modelsData, stateData),
+    models,
+    defaultModelCapabilities:
+      models.find((model) => model.slug === activeSlug)?.capabilities ??
+      PRIME_DEFAULT_MODEL.capabilities,
     slashCommands: withPrimeBuiltinSlashCommands(slashCommands),
     skills,
   } satisfies PrimeDiscovery;
@@ -457,7 +466,11 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
     presentation: PRIME_PRESENTATION,
     enabled: primeSettings.enabled,
     checkedAt,
-    models: primeModelsFromSettings(primeSettings.customModels, discovery.models),
+    models: primeModelsFromSettings(
+      primeSettings.customModels,
+      discovery.models,
+      discovery.defaultModelCapabilities,
+    ),
     slashCommands: discovery.slashCommands,
     skills: discovery.skills,
     probe: {
