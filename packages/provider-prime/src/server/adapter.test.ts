@@ -2138,50 +2138,48 @@ describe("PrimeAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("retires a timed-out lifecycle process before a late switch can race replacement", () =>
-    Effect.gen(function* () {
-      const fake = yield* makeFakePrime;
-      const { runtime, takeEvent } = yield* openRuntime(fake);
-      const providerThread = yield* runtime.ensureThread({
-        threadId: THREAD_ID,
-        modelSelection: modelSelection("default"),
-        runtimePolicy,
-      });
-      fake.deferNextLifecycle("switch_session");
-      const resumed = yield* runtime
-        .resumeThread({ providerThread })
-        .pipe(Effect.flip, Effect.forkChild);
-      const request = yield* fake.takeRequest("switch_session");
-      yield* TestClock.adjust(Duration.seconds(60));
-      const error = yield* Fiber.join(resumed);
-      assert.match(String(error.cause), /timed out after 60000ms/);
-      yield* takeEvent(
-        (event) =>
-          event.type === "provider_session.updated" && event.providerSession.status === "error",
-      );
-      yield* fake.emit({
-        type: "response",
-        id: request.id,
-        command: "switch_session",
-        success: true,
-        data: { cancelled: false },
-      });
-      yield* runtime
-        .ensureThread({
+  it.effect.each(["timeout", "exit"] as const)(
+    "starts the fresh session on a new Prime process after a resume %s",
+    (failure) =>
+      Effect.gen(function* () {
+        const retired = yield* makeFakePrime;
+        const replacement = yield* makeFakePrime;
+        let spawned = 0;
+        const spawner = ChildProcessSpawner.make((command) =>
+          ++spawned === 1 ? retired.spawner.spawn(command) : replacement.spawner.spawn(command),
+        );
+        const { runtime, takeEvent } = yield* openRuntime({ ...retired, spawner });
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        retired.deferNextLifecycle("switch_session");
+        const resumed = yield* runtime
+          .resumeThread({ providerThread })
+          .pipe(Effect.flip, Effect.forkChild);
+        yield* retired.takeRequest("switch_session");
+        if (failure === "timeout") yield* TestClock.adjust(Duration.seconds(60));
+        else yield* retired.exit(1);
+        yield* Fiber.join(resumed);
+
+        const fresh = yield* runtime.ensureThread({
           threadId: THREAD_ID,
           modelSelection: modelSelection("default"),
           runtimePolicy,
           existingProviderThread: { ...providerThread, nativeThreadRef: null },
-        })
-        .pipe(Effect.flip);
-      assert.isFalse(
-        fake
-          .allRequests()
-          .some((request) => request.type === "new_session" || request.type === "prompt"),
-      );
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+        });
+        yield* startTurn(runtime, fresh);
+        yield* replacement.takeRequest("prompt");
+        yield* replacement.emit({ type: "agent_start" });
+        yield* replacement.emit(agentEnd());
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.equal(terminal.type === "turn.terminal" && terminal.status, "completed");
+        // A late switch on the retired process cannot race the replacement.
+        assert.notInclude(retired.commandLog(), "new_session");
+        assert.notInclude(retired.commandLog(), "prompt");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
-
   it.effect(
     "uses the lifecycle deadline for fresh sessions and drops replaced native metadata",
     () =>

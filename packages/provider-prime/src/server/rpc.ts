@@ -282,6 +282,8 @@ export interface PrimeRpcConnection {
   readonly events: Queue.Queue<PrimeRpcRecord, PrimeRpcError>;
   readonly exited: Effect.Effect<number, PrimeRpcError>;
   readonly terminate: Effect.Effect<void>;
+  /** The process was stopped or its stdio failed; no later request can be answered. */
+  readonly isDown: Effect.Effect<boolean>;
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -486,6 +488,8 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
   const transportDown = yield* Deferred.make<never, PrimeRpcError>();
   let nextRequestId = 0;
 
+  // Uninterruptible: a failed request can close this connection's scope while the reader is still
+  // here, and the event queue must still fail.
   const failTransport = Effect.fn("PrimeRpc.failTransport")(function* (error: PrimeRpcError) {
     const claimed = yield* Deferred.fail(transportDown, error);
     if (!claimed) return;
@@ -495,7 +499,7 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
     }
     yield* Queue.fail(outgoing, error);
     yield* Queue.fail(events, error);
-  });
+  }, Effect.uninterruptible);
 
   const routeRecord =
     /* Protocol records and writes include streaming deltas; avoid a span per record. */
@@ -670,6 +674,7 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
     request,
     events,
     exited: Deferred.await(exitDeferred),
+    isDown: Deferred.isDone(transportDown),
     terminate: failTransport(
       new PrimeRpcError({ operation: "terminate", detail: "prime-agent process was stopped" }),
     ).pipe(Effect.andThen(terminateProcess), Effect.ignore, Effect.uninterruptible),

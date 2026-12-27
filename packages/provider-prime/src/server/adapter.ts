@@ -30,11 +30,13 @@ import * as Deferred from "effect/Deferred";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -656,20 +658,27 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
       });
-      const scopedLaunch = yield* agentScope.wrap({
-        command: options.settings.binaryPath || "prime-agent",
-        args: launch.args,
-        name: "prime-agent",
-        threadId: input.threadId,
-        env: launch.env,
+      const startConnection = Effect.fnUntraced(function* () {
+        const connectionScope = yield* Scope.fork(scope);
+        const scopedLaunch = yield* agentScope.wrap({
+          command: options.settings.binaryPath || "prime-agent",
+          args: launch.args,
+          name: "prime-agent",
+          threadId: input.threadId,
+          env: launch.env,
+        });
+        const started: PrimeRpcConnection = yield* makePrimeRpcConnection({
+          command: scopedLaunch.command,
+          args: scopedLaunch.args,
+          cwd,
+          env: launch.env,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(Scope.Scope, connectionScope),
+        );
+        return { connection: started, scope: connectionScope };
       });
-      const connection: PrimeRpcConnection = yield* makePrimeRpcConnection({
-        command: scopedLaunch.command,
-        args: scopedLaunch.args,
-        cwd,
-        env: launch.env,
-      }).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      let current = yield* startConnection().pipe(
         Effect.mapError(
           (cause) =>
             new ProviderAdapter.ProviderAdapterOpenSessionError({
@@ -679,6 +688,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             }),
         ),
       );
+      let connection = current.connection;
+      // Open while registration's lifecycle request can lose Prime, so the pump waits for the replacement.
+      let registrationLifecycle: Deferred.Deferred<void> | null = null;
       const now = yield* DateTime.now;
       let sessionEntity: OrchestrationV2ProviderSession = {
         id: input.providerSessionId,
@@ -2794,8 +2806,20 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
 
       yield* Effect.gen(function* () {
         while (true) {
-          const event = yield* Queue.take(connection.events);
-          yield* sessionEventPermit.withPermits(1)(handleSessionEvent(event));
+          const active = connection;
+          const event = yield* Queue.take(active.events).pipe(
+            Effect.catch(
+              Effect.fnUntraced(function* (error) {
+                if (registrationLifecycle !== null) yield* Deferred.await(registrationLifecycle);
+                if (active !== connection) return undefined;
+                return yield* error;
+              }),
+            ),
+          );
+          if (event === undefined) continue;
+          yield* sessionEventPermit.withPermits(1)(
+            Effect.suspend(() => (active === connection ? handleSessionEvent(event) : Effect.void)),
+          );
         }
       }).pipe(
         Effect.catchCause((cause) =>
@@ -2927,6 +2951,19 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         return yield* forkSessionIntoCwd(sessionFile);
       });
 
+      const replaceConnection = Effect.fnUntraced(function* () {
+        yield* Scope.close(current.scope, Exit.void);
+        yield* sessionEventPermit.withPermits(1)(cancelPendingPrompts(yield* DateTime.now));
+        current = yield* startConnection();
+        connection = current.connection;
+        // State that belonged to the retired process.
+        pendingPromptResponses.length = 0;
+        outOfTurnExtensionErrors.length = 0;
+        heldRuntimeMode = launchedRuntimeMode;
+        latestSessionActions = null;
+        activeBackgroundJobs = false;
+      });
+
       const registerThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
         publish = true,
@@ -2968,9 +3005,27 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           baselineModel = null;
           baselineThinking = null;
           contextWindow = null;
-          const result = yield* resumeId != null
-            ? resumeSession(yield* sessionFileInCwd(resumeId))
-            : lifecycleRequest({ type: "new_session" });
+          const lifecycle =
+            resumeId != null
+              ? resumeSession(yield* sessionFileInCwd(resumeId))
+              : lifecycleRequest({ type: "new_session" });
+          const gate = yield* Deferred.make<void>();
+          registrationLifecycle = gate;
+          const result = yield* lifecycle.pipe(
+            // A timeout or exit leaves no process for the fresh-session fallback.
+            Effect.tapError(() =>
+              Effect.gen(function* () {
+                if (closed || stopRequested || unsolicitedActivityDetected) return;
+                if (yield* connection.isDown) yield* replaceConnection().pipe(Effect.ignore);
+              }),
+            ),
+            Effect.ensuring(
+              Effect.suspend(() => {
+                registrationLifecycle = null;
+                return Deferred.succeed(gate, undefined);
+              }),
+            ),
+          );
           if (recordField(result, "cancelled") === true) {
             return yield* protocolError("A Prime extension cancelled the session switch");
           }
