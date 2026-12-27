@@ -119,6 +119,25 @@ describe("preloadChunk and trackRequiredChunkLoad", () => {
     }
   });
 
+  it("does not reload over a recording that only this page holds", () => {
+    const { page, reload } = stubWindowWithGuard();
+    const holdsReload = chunkLoadState.holdsReload;
+    try {
+      let recording = true;
+      chunkLoadState.holdsReload = () => recording;
+      const error = new TypeError("Failed to fetch dynamically imported module: route.js");
+      expect(dispatchPreloadError(page, error).defaultPrevented).toBe(false);
+      expect(reload).not.toHaveBeenCalled();
+      recording = false;
+      dispatchPreloadError(page, error);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      chunkLoadState.holdsReload = holdsReload;
+      chunkLoadState.reloadScheduled = false;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("still reloads for an unrelated untracked import failing while a speculative preload is pending", async () => {
     vi.useFakeTimers();
     const { page, reload } = stubWindowWithGuard();

@@ -29,7 +29,10 @@ export function resolveSpeechPresentation(
   state: VoiceInputState,
   progress: DownloadProgress,
   resolve: MessageResolver = mSource,
+  reconnecting = false,
 ): { status: string | null; active: boolean } {
+  if (reconnecting && (state.phase === "recording" || state.phase === "transcribing"))
+    return { status: resolve(msg("Reconnecting…")), active: true };
   switch (state.phase) {
     case "idle":
       return { status: null, active: false };
@@ -91,6 +94,8 @@ type SpeechControlsProps = {
   floatingStatus?: boolean | undefined;
   /** A first-use model download in progress: the mic waits as a spinner until it ends. */
   download?: DownloadProgress | undefined;
+  /** The environment is away: a live dictation waits for it, and an idle mic is dimmed. */
+  reconnecting?: boolean | undefined;
   onStart(): void;
   onStop(): void;
   /** Called when the pointer or focus reaches the idle mic, so the model loads before a press. */
@@ -113,12 +118,15 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
   // A failed transcription keeps its audio, so the next press retries it instead of recording.
   const retries =
     !props.rawAudio && phase === "error" && props.state.errorCode === "transcription-failed";
+  const unreachable = idle && props.reconnecting === true;
   const label = idle
-    ? retries
-      ? gt`Retry transcription`
-      : props.rawAudio
-        ? gt`Record audio`
-        : gt`Start voice input`
+    ? unreachable
+      ? gt`Voice input returns when the environment reconnects`
+      : retries
+        ? gt`Retry transcription`
+        : props.rawAudio
+          ? gt`Record audio`
+          : gt`Start voice input`
     : recording
       ? gt`Stop voice input`
       : phase === "transcribing" && props.rawAudio
@@ -127,11 +135,12 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
             download ? { ...props.state, phase: "preparing" } : props.state,
             download,
             m,
+            props.reconnecting,
           ).status ?? "");
-  const showsShortcut = (idle || recording) && props.shortcutLabel;
+  const showsShortcut = ((idle && !unreachable) || recording) && props.shortcutLabel;
   const onClick = () => {
     if (recording) props.onStop();
-    else if (idle && !props.disabled) props.onStart();
+    else if (idle && !props.disabled && !unreachable) props.onStart();
   };
 
   return (
@@ -143,8 +152,9 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           variant="ghost"
           aria-label={label}
           aria-busy={!idle && !recording ? true : undefined}
-          aria-disabled={!idle && !recording ? true : undefined}
-          disabled={idle && props.disabled}
+          aria-disabled={unreachable || (!idle && !recording) ? true : undefined}
+          // `disabled` would hide the tooltip that says why.
+          disabled={idle && !unreachable && props.disabled}
           onPointerDown={keepFocus}
           onPointerEnter={idle ? props.onPrewarm : undefined}
           onFocus={idle ? props.onPrewarm : undefined}
@@ -203,6 +213,9 @@ export function ComposerSpeechControls(
   }
   return (
     <>
+      {props.reconnecting ? (
+        <ReconnectingStatus state={props.state} size={props.size} onDiscard={props.onCancel} />
+      ) : null}
       {props.state.phase !== "post-processing" ? null : (
         <Button
           type="button"
@@ -217,6 +230,56 @@ export function ComposerSpeechControls(
       )}
       <ComposerSpeechButton {...props} />
     </>
+  );
+}
+
+/**
+ * Says that a dictation waits for its environment. The wait has no end of its own, so once Stop is
+ * gone this offers the way out; touch screens have no Escape.
+ */
+function ReconnectingStatus(props: {
+  state: VoiceInputState;
+  size?: "default" | "compact" | undefined;
+  onDiscard(): void;
+}) {
+  const m = useMessages();
+  const { phase } = props.state;
+  if (phase !== "recording" && phase !== "transcribing") return null;
+  return (
+    <VoiceInputPill size={props.size}>
+      {phase === "transcribing" ? <DiscardRecordingButton onDiscard={props.onDiscard} /> : null}
+      <span
+        role="status"
+        className={cn(
+          "min-w-0 truncate text-sm text-muted-foreground",
+          phase === "transcribing" ? "pe-3" : "px-3",
+        )}
+      >
+        {resolveSpeechPresentation(props.state, null, m, true).status}
+      </span>
+    </VoiceInputPill>
+  );
+}
+
+export function DiscardRecordingButton(props: { onDiscard(): void }) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="icon-sm-pill"
+          variant="ghost"
+          aria-label={gt`Discard recording`}
+          onPointerDown={keepFocus}
+          onClick={props.onDiscard}
+          className="shrink-0"
+        />
+      }
+      label={gt`Discard recording`}
+    >
+      <XIcon />
+    </SharedTooltipTrigger>
   );
 }
 
@@ -267,6 +330,7 @@ export function ComposerDictationLevel(props: {
    * `compact` shares the controls row.
    */
   size?: "row" | "pill" | "compact";
+  narrow?: boolean;
 }) {
   const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
   const { target } = useVoiceInputSessionSnapshot(session);
@@ -280,7 +344,7 @@ export function ComposerDictationLevel(props: {
       className={cn(
         "text-foreground",
         props.size === "pill"
-          ? cn(VOICE_LEVEL_PILL_METER, "mx-0.5 w-48")
+          ? cn(VOICE_LEVEL_PILL_METER, "mx-0.5", props.narrow ? "w-28" : "w-48")
           : props.size === "compact"
             ? "h-5 min-w-6 flex-1"
             : "h-8 w-full",
@@ -290,7 +354,13 @@ export function ComposerDictationLevel(props: {
   );
 }
 
-export function ComposerDictationLevelPill(props: { ownerKey: string; live: boolean }) {
+export function ComposerDictationLevelPill(props: {
+  ownerKey: string;
+  live: boolean;
+  /** Adds the reconnect status, and once Stop is gone the way out of the wait. */
+  reconnecting?: { readonly onDiscard: () => void } | undefined;
+}) {
+  const gt = useGT();
   return (
     <div
       className={cn(
@@ -300,7 +370,25 @@ export function ComposerDictationLevelPill(props: { ownerKey: string; live: bool
         "origin-bottom transition-[opacity,translate,scale] duration-260 ease-out starting:translate-y-[3px] starting:scale-94 starting:opacity-0 motion-reduce:transition-none",
       )}
     >
-      <ComposerDictationLevel size="pill" ownerKey={props.ownerKey} live={props.live} />
+      <ComposerDictationLevel
+        size="pill"
+        narrow={props.reconnecting !== undefined}
+        ownerKey={props.ownerKey}
+        live={props.live}
+      />
+      {props.reconnecting ? (
+        <span
+          role="status"
+          className={cn("ps-1 text-sm text-muted-foreground", props.live ? "pe-2.5" : "pe-1")}
+        >
+          {gt`Reconnecting…`}
+        </span>
+      ) : null}
+      {props.reconnecting && !props.live ? (
+        <span className="pointer-events-auto flex">
+          <DiscardRecordingButton onDiscard={props.reconnecting.onDiscard} />
+        </span>
+      ) : null}
     </div>
   );
 }
