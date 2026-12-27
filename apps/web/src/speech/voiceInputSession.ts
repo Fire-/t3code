@@ -312,9 +312,7 @@ export class VoiceInputSession {
           recordingStartedAt,
           sendPending: voiceInputBlocksSubmission(state) && this.pendingSubmission !== null,
         });
-        if (this.target?.attachRecording) {
-          for (const listener of registryListeners) listener();
-        }
+        for (const listener of registryListeners) listener();
         if (state.phase !== "recording" && state.phase !== "transcribing")
           this.publishActivity(SILENT_ACTIVITY);
         if (state.phase === "error") {
@@ -512,6 +510,10 @@ function retainVoiceInputSession(key: SessionKey): () => void {
 function subscribeRegistry(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);
+}
+
+export function useHasActiveVoiceInput(ownerKey: string): boolean {
+  return useSyncExternalStore(subscribeRegistry, () => hasActiveVoiceInput(ownerKey));
 }
 
 // A raw recording and its error belong to the draft until it finishes or is dismissed.

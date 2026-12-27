@@ -18,6 +18,7 @@ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIn
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import { useHasActiveVoiceInput } from "./voiceInputSession";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -336,6 +337,10 @@ function Probe(props: {
   ) : null;
 }
 
+function ActiveVoiceInput({ ownerKey }: { ownerKey: string }) {
+  return <output>{useHasActiveVoiceInput(ownerKey) ? "Voice active" : "Voice off"}</output>;
+}
+
 function expectNoAudioSent() {
   expect(mocks.platforms).toEqual([]);
   expect(mocks.microphoneRequests).toEqual([]);
@@ -453,10 +458,13 @@ it.each([["a stored thread draft keeps recording into it", true, false]])(
       <>
         <Probe ownerKey={ownerKey} persistent={persistent} />
         <GlobalVoiceInputIndicator />
+        <ActiveVoiceInput ownerKey="thread-a" />
       </>
     );
     await using screen = await render(view("thread-a"));
+    await expect.element(page.getByText("Voice off")).toBeVisible();
     await act(() => mocks.voice.start());
+    await expect.element(page.getByText("Voice active")).toBeVisible();
     expect(mocks.voice.state.phase).toBe("recording");
     // The indicator stays away while the recording's own editor is on screen.
     expect(page.getByRole("button", { name: "Stop voice input" }).query()).toBeNull();
@@ -475,6 +483,7 @@ it.each([["a stored thread draft keeps recording into it", true, false]])(
     await page.getByRole("button", { name: "Stop voice input" }).click();
 
     await vi.waitFor(() => expect(mocks.storedDraft).toBe("Earlier text dictated"));
+    await expect.element(page.getByText("Voice off")).toBeVisible();
     expect(mocks.transcribeCalls).toEqual([onDevice ? "apple-speech" : "env-a"]);
     expect(mocks.committed).not.toHaveBeenCalled();
   },
