@@ -3174,6 +3174,103 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  // Prime's deltas name the call only inside the message (core daemon/compact-session-stream.ts).
+  const writingToolCall = (
+    type: "toolcall_start" | "toolcall_delta",
+    toolCalls: ReadonlyArray<readonly [id: string, name: string]>,
+    delta?: string,
+  ): PrimeRpcRecord => ({
+    type: "message_update",
+    message: {
+      role: "assistant",
+      content: toolCalls.map(([id, name]) => ({ type: "toolCall", id, name, arguments: {} })),
+    },
+    assistantMessageEvent: {
+      type,
+      contentIndex: toolCalls.length - 1,
+      ...(delta === undefined ? {} : { delta }),
+    },
+  });
+
+  it.effect("shows a tool call while the model is still writing it", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+      const takeItem = takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          (event.turnItem.type === "command_execution" || event.turnItem.type === "file_change"),
+      ).pipe(Effect.map((event) => (event.type === "turn_item.updated" ? event.turnItem : null)));
+
+      const cell = ["call_cell", "ipython"] as const;
+      yield* fake.emit(writingToolCall("toolcall_start", [cell]));
+      const writingCell = yield* takeItem;
+      assert.equal(writingCell?.type, "command_execution");
+      assert.equal(writingCell?.status, "running");
+
+      const edit = ["call_edit", "edit"] as const;
+      yield* fake.emit(writingToolCall("toolcall_start", [cell, edit]));
+      const unnamedEdit = yield* takeItem;
+      assert.isTrue(unnamedEdit?.type === "file_change" && unnamedEdit.fileName === "file");
+      yield* fake.emit(writingToolCall("toolcall_delta", [cell, edit], '{"path":"a.ts",'));
+      const namedEdit = yield* takeItem;
+      assert.isTrue(namedEdit?.type === "file_change" && namedEdit.fileName === "a.ts");
+      assert.equal(namedEdit?.id, unnamedEdit?.id);
+
+      yield* fake.emit({
+        type: "tool_execution_start",
+        toolCallId: "call_cell",
+        toolName: "ipython",
+        args: { code: "print(1)" },
+      });
+      const runningCell = yield* takeItem;
+      assert.equal(runningCell?.id, writingCell?.id);
+      assert.isTrue(runningCell?.type === "command_execution" && runningCell.input === "print(1)");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { stopReason: "error", status: "failed" },
+    { stopReason: "aborted", status: "interrupted" },
+  ] as const)(
+    "closes a tool call still being written when the reply ends with $stopReason",
+    ({ stopReason, status }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+        yield* fake.emit(writingToolCall("toolcall_start", [["call_cell", "ipython"]]));
+        yield* fake.emit({
+          type: "message_end",
+          message: { role: "assistant", content: [], stopReason },
+        });
+        const closed = yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "command_execution" &&
+            event.turnItem.status !== "running",
+        );
+        assert.isTrue(closed.type === "turn_item.updated" && closed.turnItem.status === status);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect(
     "sends no get_entries when registering a thread or settling turns, so each turn keeps its synthetic ref",
     () =>

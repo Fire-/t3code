@@ -45,7 +45,11 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
+import {
+  extractStreamedToolField,
+  mcpToolPresentation,
+  STREAMED_TOOL_JSON_SCAN_LIMIT,
+} from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { primeSessionCommandName } from "./commands.ts";
 import {
@@ -519,6 +523,12 @@ interface ActivePrimeTurn {
   readonly toolStartedAt: Map<string, DateTime.Utc>;
   /** Tool calls started without a matching end, by tool name, so a terminal can close them. */
   readonly openToolCalls: Map<string, string>;
+  /** Calls shown while the model writes them, until Prime starts them. */
+  readonly streamedToolCalls: Map<string, string>;
+  readonly streamToolBlocks: Map<
+    number,
+    { readonly toolCallId: string; readonly toolName: string; partialJson: string }
+  >;
   interrupted: boolean;
   nativeAborted: boolean;
   sawAgentActivity: boolean;
@@ -1457,16 +1467,20 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       const emitToolItem = Effect.fnUntraced(function* (
         turn: ActivePrimeTurn,
         event: PrimeRpcRecord,
-        phase: "start" | "update" | "end",
+        phase: "stream" | "start" | "update" | "end",
         closedStatus?: "interrupted" | "failed",
       ) {
         const toolCallId = recordString(event, "toolCallId");
         const toolName = recordString(event, "toolName") ?? "tool";
         if (toolCallId === undefined) return;
-        if (phase === "start") {
+        if (phase === "stream") {
           turn.toolArgs.set(toolCallId, event["args"]);
+        } else if (phase === "start") {
+          turn.toolArgs.set(toolCallId, event["args"]);
+          turn.streamedToolCalls.delete(toolCallId);
           turn.openToolCalls.set(toolCallId, toolName);
         } else if (phase === "end") {
+          turn.streamedToolCalls.delete(toolCallId);
           turn.openToolCalls.delete(toolCallId);
         }
         if (phase === "update" && (toolName === "bash" || toolName === "powershell")) {
@@ -1489,7 +1503,16 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         const emittedAt = yield* DateTime.now;
         const startedAt = turn.toolStartedAt.get(toolCallId) ?? emittedAt;
         turn.toolStartedAt.set(toolCallId, startedAt);
-        const mapped = primeToolItem({ toolName, args, result: resultRecord, isError });
+        // An edit is a file change from its first showing, before its path has been written.
+        const mapped = primeToolItem({
+          toolName,
+          args:
+            phase === "stream" && recordString(args, "file_path") === undefined
+              ? { path: "file", ...(args as object) }
+              : args,
+          result: resultRecord,
+          isError,
+        });
         const mappedStatus = mapped?.type === "command_execution" ? mapped.status : undefined;
         const status = completed
           ? closedStatus !== undefined
@@ -1573,6 +1596,14 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           yield* emitSubagentTasks(turn, toolCallId, resultRecord, completed);
         }
       });
+      const closeStreamedToolCalls = (turn: ActivePrimeTurn, status: "interrupted" | "failed") =>
+        Effect.forEach(
+          Array.from(turn.streamedToolCalls),
+          ([toolCallId, toolName]) =>
+            emitToolItem(turn, { type: "tool_execution_end", toolCallId, toolName }, "end", status),
+          { discard: true },
+        );
+
       const emitSubagentTasks = Effect.fnUntraced(function* (
         turn: ActivePrimeTurn,
         toolCallId: string,
@@ -1938,7 +1969,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         yield* completeOpenStreamItems(turn);
         // A tool cut off by a process exit, or by Stop's terminate before Prime
         // reports the abort, gets no tool_execution_end and would stay running.
-        for (const [toolCallId, toolName] of turn.openToolCalls) {
+        for (const [toolCallId, toolName] of [...turn.openToolCalls, ...turn.streamedToolCalls]) {
           yield* emitToolItem(
             turn,
             { type: "tool_execution_end", toolCallId, toolName },
@@ -2449,6 +2480,37 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               );
               return;
             }
+            if (deltaType === "toolcall_start") {
+              const content = recordField(event["message"], "content");
+              const block: unknown = Array.isArray(content) ? content[contentIndex] : undefined;
+              const toolCallId = recordString(block, "id");
+              const toolName = recordString(block, "name");
+              if (!toolCallId || !toolName || toolName === "subagent") return;
+              turn.streamToolBlocks.set(contentIndex, { toolCallId, toolName, partialJson: "" });
+              turn.streamedToolCalls.set(toolCallId, toolName);
+              yield* emitToolItem(turn, { toolCallId, toolName, args: {} }, "stream");
+              return;
+            }
+            if (deltaType === "toolcall_delta") {
+              const block = turn.streamToolBlocks.get(contentIndex);
+              if (block === undefined) return;
+              const chunk = recordString(delta, "delta") ?? "";
+              block.partialJson += chunk;
+              const fields = chunk.includes('"')
+                ? extractStreamedToolField(block.partialJson)
+                : null;
+              if (fields !== null) {
+                turn.streamToolBlocks.delete(contentIndex);
+                yield* emitToolItem(
+                  turn,
+                  { toolCallId: block.toolCallId, toolName: block.toolName, args: fields },
+                  "stream",
+                );
+              } else if (block.partialJson.length >= STREAMED_TOOL_JSON_SCAN_LIMIT) {
+                turn.streamToolBlocks.delete(contentIndex);
+              }
+              return;
+            }
             return;
           }
           case "message_end": {
@@ -2548,7 +2610,16 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             }
             if (role !== "assistant") return;
             yield* completeOpenStreamItems(turn);
-            if (recordString(message, "stopReason") === "error" && turn.failure === null) {
+            turn.streamToolBlocks.clear();
+            const stopReason = recordString(message, "stopReason");
+            // Prime runs a reply's tool calls unless it ended in an error or an abort.
+            if (stopReason === "error" || stopReason === "aborted") {
+              yield* closeStreamedToolCalls(
+                turn,
+                stopReason === "aborted" || turn.interrupted ? "interrupted" : "failed",
+              );
+            }
+            if (stopReason === "error" && turn.failure === null) {
               turn.failure = makeProviderFailure({
                 message: primeErrorMessage(message) ?? PRIME_MODEL_ERROR,
                 class: "provider_error",
@@ -3572,6 +3643,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               commandOutputBytes: new Map(),
               toolStartedAt: new Map(),
               openToolCalls: new Map(),
+              streamedToolCalls: new Map(),
+              streamToolBlocks: new Map(),
               interrupted: false,
               nativeAborted: false,
               sawAgentActivity: false,
