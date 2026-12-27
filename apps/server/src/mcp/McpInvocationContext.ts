@@ -17,6 +17,7 @@ import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
@@ -237,6 +238,13 @@ export const hiddenFromOutsideClients = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
+};
+
+/** `hiddenFromOutsideClients`, and hidden on Windows, where background jobs do not run. */
+export const hiddenWithoutBackgroundJobs = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const platform = Context.get(fiber?.context ?? Context.empty(), HostProcess.Platform);
+  return platform !== "win32" && hiddenFromOutsideClients();
 };
 
 /** `hiddenFromOutsideClients`, and hidden from a thread whose provider cannot hold for background work. */
