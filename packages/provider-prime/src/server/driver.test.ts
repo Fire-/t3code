@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Deferred from "effect/Deferred";
@@ -18,6 +19,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type { PrimeSettings } from "../settings.ts";
@@ -185,6 +188,36 @@ it.layer(layerTest)("PrimeDriver workspace discovery", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("expands a ~/ binary path for status probes, discovery and sessions", () =>
+    Effect.gen(function* () {
+      const { spawner, launches } = yield* makePrimeSpawner();
+      const instance = yield* create({ binaryPath: "~/bin/prime-agent" }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.HomeDirectory, "/home/tester"),
+      );
+      yield* instance.snapshot.refresh;
+      yield* instance.snapshotForCwd!("/first");
+      const probes = launches.length;
+      assert.isAbove(probes, 0);
+      yield* Effect.scoped(
+        instance.orchestrationAdapter.openSession({
+          threadId: ThreadId.make("thread-home-path"),
+          providerSessionId: ProviderSessionId.make("session-home-path"),
+          modelSelection: { instanceId: instance.instanceId, model: "default" },
+          runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            cwd: null,
+          }),
+        }),
+      );
+      assert.isAbove(launches.length, probes);
+      assert.deepEqual(
+        [...new Set(launches.map((launch) => launch.command))],
+        ["/home/tester/bin/prime-agent"],
+      );
+    }).pipe(Effect.scoped),
+  );
   it.effect("does not run a disabled provider's workspace probe", () =>
     Effect.gen(function* () {
       const instance = yield* create({}, false).pipe(
