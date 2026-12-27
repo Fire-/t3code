@@ -3589,9 +3589,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               return yield* protocolError("Prime session has no registered thread");
             }
             if (state.activeTurn !== null) {
-              return yield* protocolError(
-                `Prime provider thread ${turnInput.providerThread.id} already has an active turn`,
-              );
+              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: PRIME_PROVIDER,
+                detail: `Prime provider thread ${turnInput.providerThread.id} already has an active turn`,
+                reason: "previous_turn_active",
+              });
             }
             if (!isLiveSessionOf(state, turnInput.providerThread.nativeThreadRef?.nativeId)) {
               return yield* protocolError("Prime turn requested for a different native session");

@@ -5878,6 +5878,29 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("says the previous turn is still running when a second turn starts", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      const error = yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        "Again",
+        undefined,
+        2,
+      ).pipe(Effect.flip);
+      assert.include(error.cause, { reason: "previous_turn_active" });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("keeps the turn open and updates one retry row through final failure", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
