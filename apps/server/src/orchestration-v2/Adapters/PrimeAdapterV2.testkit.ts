@@ -24,7 +24,8 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import type { OrchestratorV2ProviderReplayHarness } from "../../../testkit/ProviderReplayHarness.ts";
-import { PRIME_PROVIDER, PrimeAdapterV2Driver, PrimeDriver } from "@t3tools/provider-prime/server";
+import { PRIME_PROVIDER, PrimeAdapterV2Driver } from "@t3tools/provider-prime/server";
+import { PrimeDriver } from "@t3tools/provider-prime/server/driver";
 
 export const PRIME_RPC_REPLAY_PROTOCOL = "prime.rpc-jsonl";
 export const PRIME_REPLAY_ANY = "<any>";

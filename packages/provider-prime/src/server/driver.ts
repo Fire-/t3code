@@ -14,8 +14,13 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { makePrimeTextGeneration } from "./textGeneration.ts";
-import { PrimeAdapterV2Driver, type PrimeAdapterV2DriverEnv } from "./adapter.ts";
+import {
+  makeLazyProviderAdapter,
+  makeLazyProviderTextGeneration,
+} from "@t3tools/provider-core/server/lazyAdapter";
+import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+import type { PrimeAdapterV2DriverEnv } from "./adapter.ts";
+import { PrimeProviderCapabilities } from "./capabilities.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import {
   buildInitialPrimeProviderSnapshot,
@@ -132,25 +137,31 @@ export const PrimeDriver: ProviderDriver<PrimeSettings, PrimeDriverEnv, Path.Pat
       ),
     );
 
-    const orchestrationAdapter = yield* PrimeAdapterV2Driver.create({
+    // The adapter and text generation are the bulk of Prime; load them on first use.
+    const orchestrationAdapter = yield* makeLazyProviderAdapter({
       instanceId,
-      displayName,
-      accentColor,
-      environment,
-      enabled,
-      config: effectiveConfig,
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ProviderDriverError({
-            driver: DRIVER_KIND,
-            instanceId,
-            detail: "Failed to build Prime orchestration adapter.",
-            cause,
-          }),
+      driver: DRIVER_KIND,
+      getCapabilities: () => Effect.succeed(PrimeProviderCapabilities),
+      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
+      loadModule: () => import("./adapter.ts"),
+      create: ({ PrimeAdapterV2Driver }) =>
+        PrimeAdapterV2Driver.create({
+          instanceId,
+          displayName,
+          accentColor,
+          environment,
+          enabled,
+          config: effectiveConfig,
+        }),
+    });
+    const textGeneration = yield* makeLazyProviderTextGeneration({
+      driver: DRIVER_KIND,
+      load: Effect.promise(() => import("./textGeneration.ts")).pipe(
+        Effect.flatMap(({ makePrimeTextGeneration }) =>
+          makePrimeTextGeneration(effectiveConfig, processEnv),
+        ),
       ),
-    );
-    const textGeneration = yield* makePrimeTextGeneration(effectiveConfig, processEnv);
+    });
 
     const checkProvider = checkPrimeProviderStatus(effectiveConfig, processEnv, cwd).pipe(
       Effect.map(stampIdentity),
