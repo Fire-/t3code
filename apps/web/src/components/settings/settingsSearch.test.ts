@@ -6,6 +6,7 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
+  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsSearchItem,
@@ -78,6 +79,28 @@ describe("searchSettings", () => {
         to: "/settings/threads",
         scope: "environment-defaults",
       });
+    }
+  });
+
+  it("shows the Memory page in nav and search only when an environment keeps memory", () => {
+    for (const hasAgentMemoryEnvironment of [false, true]) {
+      const navPaths = settingsNavGroups(false, hasAgentMemoryEnvironment).flatMap(
+        (group) => group.paths,
+      );
+      const searchPaths = searchSettings(
+        "remember",
+        filterAvailableSettingsSearchItems({
+          hasCloudPublicConfig: false,
+          hasEnvironment: true,
+          hasProviderSettingsEnvironment: true,
+          canManageLocalBackend: false,
+          isWslSettingsRowVisible: false,
+          hasThreadAutoSettlement: false,
+          hasAgentMemoryEnvironment,
+        }),
+      ).map((item) => item.to);
+      expect(navPaths.includes("/settings/memory")).toBe(hasAgentMemoryEnvironment);
+      expect(searchPaths.includes("/settings/memory")).toBe(hasAgentMemoryEnvironment);
     }
   });
 
