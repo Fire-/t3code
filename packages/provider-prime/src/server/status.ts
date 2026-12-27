@@ -1,3 +1,4 @@
+import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import type { CustomModelSetting } from "@t3tools/contracts/model";
 import type {
   ServerProvider,
@@ -60,8 +61,8 @@ const PRIME_PRESENTATION = {
   requiresNewThreadForModelChange: false,
 } as const;
 
-const VERSION_PROBE_TIMEOUT_MS = 4_000;
-const PRIME_RPC_DISCOVERY_TIMEOUT_MS = 15_000;
+const VERSION_PROBE_TIMEOUT_MS = 10_000;
+const PRIME_RPC_DISCOVERY_TIMEOUT_MS = 30_000;
 /**
  * The RPC dialect T3 speaks is Prime's TypeScript line 0.9.8. Installed
  * launchers report the runtime wrapper's version (1.0.0 for a 0.9.8 build),
@@ -187,13 +188,18 @@ const discoverPrimeViaRpc = Effect.fn("PrimeProviderStatus.discoverPrimeViaRpc")
     cwd,
     true,
   );
+  const timeoutMs = resolveProviderProbeTimeoutMs(
+    "prime",
+    PRIME_RPC_DISCOVERY_TIMEOUT_MS,
+    environment,
+  );
   // get_state only supplies the default thinking level; get_commands is additive.
   const stateData = yield* connection
-    .request({ type: "get_state" })
+    .request({ type: "get_state" }, timeoutMs)
     .pipe(Effect.orElseSucceed(() => undefined));
-  const modelsData = yield* connection.request({ type: "get_available_models" });
+  const modelsData = yield* connection.request({ type: "get_available_models" }, timeoutMs);
   const commandsData = yield* connection
-    .request({ type: "get_commands" })
+    .request({ type: "get_commands" }, timeoutMs)
     .pipe(Effect.orElseSucceed(() => undefined));
   const { slashCommands, skills } = parsePrimeDiscoveredCommands(commandsData);
   const models = parseDiscoveredModels(modelsData, stateData);
@@ -222,21 +228,27 @@ export const discoverPrimeCommandsForCwd = Effect.fn("discoverPrimeCommandsForCw
       cwd,
     );
     // A failed read must not replace a previously usable workspace catalog with an empty one.
-    const commandsData = yield* connection.request({ type: "get_commands" });
+    const commandsData = yield* connection.request(
+      { type: "get_commands" },
+      resolveProviderProbeTimeoutMs("prime", PRIME_RPC_DISCOVERY_TIMEOUT_MS, environment),
+    );
     const { slashCommands, skills } = parsePrimeDiscoveredCommands(commandsData);
     return { slashCommands: withPrimeBuiltinSlashCommands(slashCommands), skills };
   },
   Effect.scoped,
-  Effect.timeoutOrElse({
-    duration: PRIME_RPC_DISCOVERY_TIMEOUT_MS,
-    orElse: () =>
-      Effect.fail(
-        new PrimeRpcTimeoutError({
-          operation: "discovery",
-          timeoutMs: PRIME_RPC_DISCOVERY_TIMEOUT_MS,
-        }),
-      ),
-  }),
+  (effect, _settings, environment) => {
+    const timeoutMs = resolveProviderProbeTimeoutMs(
+      "prime",
+      PRIME_RPC_DISCOVERY_TIMEOUT_MS,
+      environment,
+    );
+    return effect.pipe(
+      Effect.timeoutOrElse({
+        duration: timeoutMs,
+        orElse: () => Effect.fail(new PrimeRpcTimeoutError({ operation: "discovery", timeoutMs })),
+      }),
+    );
+  },
 );
 
 const runPrimeVersionCommand = Effect.fn("PrimeProviderStatus.runPrimeVersionCommand")(function* (
@@ -353,7 +365,9 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
   }
 
   const versionResult = yield* runPrimeVersionCommand(primeSettings, environment).pipe(
-    Effect.timeoutOption(VERSION_PROBE_TIMEOUT_MS),
+    Effect.timeoutOption(
+      resolveProviderProbeTimeoutMs("prime", VERSION_PROBE_TIMEOUT_MS, environment),
+    ),
     Effect.result,
   );
 
@@ -442,7 +456,12 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
     environment,
     resolvedLaunchArgs.args,
     cwd,
-  ).pipe(Effect.timeoutOption(PRIME_RPC_DISCOVERY_TIMEOUT_MS), Effect.exit);
+  ).pipe(
+    Effect.timeoutOption(
+      resolveProviderProbeTimeoutMs("prime", PRIME_RPC_DISCOVERY_TIMEOUT_MS, environment),
+    ),
+    Effect.exit,
+  );
   // A non-ready status keeps the last-known models (ProviderRegistry retention),
   // so a failed or empty discovery must not report ready.
   if (Exit.isFailure(discoveryExit) || Option.isNone(discoveryExit.value)) {

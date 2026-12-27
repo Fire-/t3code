@@ -2,7 +2,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -12,6 +14,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import { checkPrimeProviderStatus, MINIMUM_PRIME_VERSION } from "./status.ts";
 
@@ -55,6 +58,9 @@ interface FakePrimeOptions {
   readonly missingBinary?: boolean;
   readonly models?: ReadonlyArray<Record<string, unknown>>;
   readonly modelsError?: string;
+  /** How long `--version` and `get_available_models` take to answer. */
+  readonly versionDelay?: Duration.Input;
+  readonly modelsDelay?: Duration.Input;
 }
 
 interface SpawnRecord {
@@ -62,11 +68,16 @@ interface SpawnRecord {
   readonly args: ReadonlyArray<string>;
 }
 
-function finishedProcess(input: { readonly stdout?: string; readonly exitCode?: number }) {
+function finishedProcess(input: {
+  readonly stdout?: string;
+  readonly exitCode?: number;
+  readonly answered?: Effect.Effect<void>;
+}) {
+  const answered = input.answered ?? Effect.void;
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(999_999_998),
-    exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
-    exitStatus: Effect.succeed({
+    exitCode: Effect.as(answered, ChildProcessSpawner.ExitCode(input.exitCode ?? 0)),
+    exitStatus: Effect.as(answered, {
       _tag: "Exited",
       code: ChildProcessSpawner.ExitCode(input.exitCode ?? 0),
     }),
@@ -74,8 +85,12 @@ function finishedProcess(input: { readonly stdout?: string; readonly exitCode?: 
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),
     stdin: Sink.drain,
-    stdout:
-      input.stdout === undefined ? Stream.empty : Stream.succeed(encoder.encode(input.stdout)),
+    stdout: Stream.unwrap(
+      Effect.as(
+        answered,
+        input.stdout === undefined ? Stream.empty : Stream.succeed(encoder.encode(input.stdout)),
+      ),
+    ),
     stderr: Stream.empty,
     all: Stream.empty,
     getInputFd: () => Sink.drain,
@@ -100,14 +115,19 @@ const makeRpcProcess = (options: FakePrimeOptions, received: Array<Record<string
           const response = { type: "response", id: record["id"], command: record["type"] };
           switch (record["type"]) {
             case "get_available_models":
-              yield* emit(
-                options.modelsError === undefined
-                  ? {
-                      ...response,
-                      success: true,
-                      data: { models: options.models ?? [GLM_5_3, MINISTRAL_3B] },
-                    }
-                  : { ...response, success: false, error: options.modelsError },
+              yield* Effect.sleep(options.modelsDelay ?? 0).pipe(
+                Effect.andThen(
+                  emit(
+                    options.modelsError === undefined
+                      ? {
+                          ...response,
+                          success: true,
+                          data: { models: options.models ?? [GLM_5_3, MINISTRAL_3B] },
+                        }
+                      : { ...response, success: false, error: options.modelsError },
+                  ),
+                ),
+                Effect.forkDetach,
               );
               break;
             case "get_state":
@@ -161,7 +181,12 @@ function makeFakePrime(options: FakePrimeOptions = {}) {
       );
     }
     if (record.args.includes("--version")) {
-      return Effect.succeed(finishedProcess({ stdout: options.versionOutput ?? "1.0.0\n" }));
+      return Effect.succeed(
+        finishedProcess({
+          stdout: options.versionOutput ?? "1.0.0\n",
+          answered: Effect.sleep(options.versionDelay ?? 0),
+        }),
+      );
     }
     return makeRpcProcess(options, received);
   });
@@ -202,6 +227,28 @@ const rpcSpawns = (fake: ReturnType<typeof makeFakePrime>) =>
   fake.spawns.filter((spawn) => spawn.args.includes("rpc"));
 
 describe("checkPrimeProviderStatus", () => {
+  it.effect.each([
+    { name: "`--version` answers after 6 s", options: { versionDelay: "6 seconds" }, env: {} },
+    { name: "models answer after 20 s", options: { modelsDelay: "20 seconds" }, env: {} },
+    {
+      name: "models answer after 40 s with the timeout raised",
+      options: { modelsDelay: "40 seconds" },
+      env: { T3CODE_PRIME_PROBE_TIMEOUT_MS: "60000" },
+    },
+  ] as const)("still reports ready when $name", ({ options, env }) =>
+    Effect.gen(function* () {
+      const agentDir = yield* makeAgentDir(true);
+      const fiber = yield* runStatus(makeFakePrime(options), {
+        PRIME_AGENT_CODING_AGENT_DIR: agentDir,
+        ...env,
+      }).pipe(Effect.forkChild);
+      for (let second = 0; second < 45; second += 1) yield* TestClock.adjust("1 second");
+      const snapshot = yield* Fiber.join(fiber);
+      assert.equal(snapshot.status, "ready", snapshot.message);
+      assert.isAbove(snapshot.models.length, 1);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("[VAL-STATUS-001] accepts 1.0.0, the 0.9.8 floor, and a prime-agent prefix", () =>
     Effect.gen(function* () {
       const agentDir = yield* makeAgentDir(true);
