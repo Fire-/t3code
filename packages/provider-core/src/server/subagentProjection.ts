@@ -107,6 +107,8 @@ export function makeSubagentChildThread(input: {
     // A guest link belongs to the thread it was made for.
     guestShare: null,
     lastResultAt: null,
+    // Its agent asked for these notices, not the subagent's.
+    usageWatch: null,
     lastVisitedAt: null,
     deletedAt: null,
   };
