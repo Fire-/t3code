@@ -87,6 +87,8 @@ interface PrimeDiscovery extends PrimeDiscoveredCommands {
   readonly models: ReadonlyArray<ServerProviderModel>;
   /** Prime default runs Prime's active model, so it offers that model's options. */
   readonly defaultModelCapabilities: ServerProviderModel["capabilities"];
+  /** The active model when Prime lists no model of its provider, so it cannot start a turn. */
+  readonly unusableDefaultModel: { readonly provider: string; readonly slug: string } | undefined;
 }
 
 function primeModelsFromSettings(
@@ -215,9 +217,15 @@ const discoverPrimeViaRpc = Effect.fn("PrimeProviderStatus.discoverPrimeViaRpc")
     });
   }
   const activeModel = recordField(stateData, "model");
-  const activeSlug = `${recordString(activeModel, "provider")}/${recordString(activeModel, "id")}`;
+  const activeProvider = recordString(activeModel, "provider");
+  const activeSlug = `${activeProvider}/${recordString(activeModel, "id")}`;
   return {
     models,
+    // Prime lists only models of providers it holds credentials for.
+    unusableDefaultModel:
+      activeProvider !== undefined && !models.some((model) => model.subProvider === activeProvider)
+        ? { provider: activeProvider, slug: activeSlug }
+        : undefined,
     defaultModelCapabilities:
       models.find((model) => model.slug === activeSlug)?.capabilities ??
       PRIME_DEFAULT_MODEL.capabilities,
@@ -497,6 +505,13 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
   }
 
   const discovery = discoveryExit.value.value;
+  const { unusableDefaultModel } = discovery;
+  const message =
+    discovery.models.length === 0
+      ? "Prime returned no models. Check the providers configured in Prime."
+      : unusableDefaultModel === undefined
+        ? undefined
+        : `Prime default (${unusableDefaultModel.slug}) uses ${unusableDefaultModel.provider}, which has no available models in Prime. Choose another model, or check that provider's sign-in and the Prime launch arguments.`;
   return buildServerProvider({
     presentation: PRIME_PRESENTATION,
     enabled: primeSettings.enabled,
@@ -514,9 +529,7 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
       status: discovery.models.length > 0 ? "ready" : "warning",
       // Prime lists only models with credentials: an empty list means it is signed out everywhere.
       auth: discovery.models.length > 0 ? auth : { status: "unauthenticated" },
-      ...(discovery.models.length > 0
-        ? {}
-        : { message: "Prime returned no models. Check the providers configured in Prime." }),
+      ...(message === undefined ? {} : { message }),
     },
   });
 });

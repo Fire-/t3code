@@ -63,6 +63,7 @@ interface FakePrimeOptions {
   readonly missingBinary?: boolean;
   readonly models?: ReadonlyArray<Record<string, unknown>>;
   readonly modelsError?: string;
+  readonly activeModel?: Record<string, unknown>;
   /** Replaces the whole `get_available_models` data. */
   readonly modelsData?: unknown;
   /** How long `--version` and `get_available_models` take to answer. */
@@ -144,7 +145,11 @@ const makeRpcProcess = (options: FakePrimeOptions, received: Array<Record<string
               yield* emit({
                 ...response,
                 success: true,
-                data: { model: GLM_5_3, thinkingLevel: "max", isStreaming: false },
+                data: {
+                  model: options.activeModel ?? GLM_5_3,
+                  thinkingLevel: "max",
+                  isStreaming: false,
+                },
               });
               break;
             case "get_commands":
@@ -584,6 +589,21 @@ describe("checkPrimeProviderStatus", () => {
       assert.include(snapshot.message ?? "", "could not load its models");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+  it.effect("says why a pinned Prime default without credentials cannot run", () =>
+    Effect.gen(function* () {
+      // `--model` is taken without a credential check; the saved default is not.
+      const snapshot = yield* runStatus(
+        makeFakePrime({ activeModel: { provider: "openai", id: "gpt-5" } }),
+        { PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true) },
+        { ...settings, launchArgs: "--model openai/gpt-5" },
+      );
+      // Other models still work, so the picker stays usable.
+      assert.equal(snapshot.status, "ready");
+      assert.equal(snapshot.auth.status, "authenticated");
+      assert.include(snapshot.message ?? "", "Prime default (openai/gpt-5) uses openai");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("[VAL-STATUS-005] an empty model list is a warning, not a ready inventory", () =>
     Effect.gen(function* () {
       const snapshot = yield* runStatus(makeFakePrime({ models: [] }), {
