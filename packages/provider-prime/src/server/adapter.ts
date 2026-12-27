@@ -1972,6 +1972,27 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         yield* scheduleSettleProbe(turn, true);
       });
 
+      /**
+       * An extension's input handler can consume a prompt or steer: Prime acks it but starts no run,
+       * and unlike Pi it does not say so. A real run's events directly follow the ack, so this waits
+       * behind them and costs an ordinary turn no extra `get_state`.
+       */
+      const recheckAfterPromptAck = (turn: ActivePrimeTurn) =>
+        Queue.offer(connection.events, {
+          type: "t3.prompt_acknowledged",
+          providerTurnId: turn.providerTurn.id,
+          settleProbeGeneration: turn.settleProbeGeneration,
+        });
+
+      /** An unacked prompt can still start a run, and `get_state` does not show it. */
+      const awaitsPromptAck = (turn: ActivePrimeTurn) =>
+        pendingPromptResponses.some(
+          (pending) =>
+            pending.providerTurnId === turn.providerTurn.id &&
+            // Prime acks a prompt before its run's events, so activity already proves this one.
+            (pending.kind === "steer" || !turn.sawAgentActivity),
+        );
+
       /** Compaction can start after a trigger or as a command-only turn. */
       const settleAfterCompaction = (turn: ActivePrimeTurn) =>
         turn.sawAgentEnd || turn.sessionCommandDone
@@ -2557,6 +2578,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                     (responseTurn.sawAgentEnd || responseTurn.promptMayBeCommandOnly)))
               ) {
                 yield* scheduleSettleProbe(responseTurn, responseTurn.adoptedWake);
+              } else if (responseTurn !== null) {
+                yield* recheckAfterPromptAck(responseTurn);
               }
               return;
             }
@@ -2575,6 +2598,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               yield* Effect.logWarning("Prime rejected a steer message.", {
                 errorLength: recordString(event, "error")?.length,
               });
+              if (responseTurn !== null) yield* recheckAfterPromptAck(responseTurn);
               return;
             }
             // An id-less error that answers no pending prompt is Prime's
@@ -2634,6 +2658,20 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               yield* Deferred.succeed(rollbackBarrier, undefined);
             return;
           }
+          case "t3.prompt_acknowledged": {
+            // A transition since the ack settles the turn on its own.
+            if (
+              turn === null ||
+              turn.providerTurn.id !== event["providerTurnId"] ||
+              turn.settleProbeGeneration !== event["settleProbeGeneration"] ||
+              awaitsPromptAck(turn)
+            ) {
+              return;
+            }
+            if (turn.sawAgentEnd || turn.sessionCommandDone) yield* requestSettle(turn);
+            else if (!turn.sawAgentActivity) yield* scheduleSettleProbe(turn);
+            return;
+          }
           case "t3.settle_probe":
           case "t3.settle_probe_retry": {
             const settleAfterAgentActivity = event["settleAfterAgentActivity"] === true;
@@ -2646,7 +2684,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               turn.providerTurn.id !== event["providerTurnId"] ||
               turn.settleProbeGeneration !== event["settleProbeGeneration"] ||
               (!settleAfterAgentActivity && turn.sawAgentActivity) ||
-              turn.activeCompaction !== null
+              turn.activeCompaction !== null ||
+              // Its ack rechecks.
+              awaitsPromptAck(turn)
             ) {
               return;
             }

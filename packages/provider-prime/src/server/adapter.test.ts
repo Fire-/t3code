@@ -103,6 +103,11 @@ interface FakePrime {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
   readonly emit: (record: PrimeRpcRecord, chunkBytes?: number) => Effect.Effect<void>;
   readonly takeRequest: (type: string) => Effect.Effect<PrimeRpcRecord>;
+  /**
+   * Acks a prompt that starts or joins a run. Prime holds the run's events until the ack is out and
+   * then flushes them (modes/rpc/rpc-mode.ts), so the ack goes out with the next emitted record.
+   */
+  readonly ackRunPrompt: () => void;
   readonly queueMessages: (data: unknown) => void;
   readonly vetoNextSwitch: () => void;
   readonly queueState: (data: Record<string, unknown>) => void;
@@ -352,6 +357,7 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
   let scheduledJobs: ReadonlyArray<unknown> = [];
   let heartbeatJobs: ReadonlyArray<unknown> = [];
   let stdinBuffer = "";
+  let heldAcks: Array<PrimeRpcRecord> = [];
   let forkMessages: Array<{ entryId: string; text: string }> = [];
   let nextEntry = 0;
   // Prime 1.0.0 has no get_entries (modes/rpc/rpc-mode.ts default branch).
@@ -365,7 +371,11 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
         const text = primeContentText(primeRecordField(message, "content"));
         if (text.length > 0) forkMessages.push({ entryId: `entry-${++nextEntry}`, text });
       }
-      const bytes = new TextEncoder().encode(`${encodeJsonLine(record)}\n`);
+      const records = [...heldAcks, record];
+      heldAcks = [];
+      const bytes = new TextEncoder().encode(
+        records.map((entry) => `${encodeJsonLine(entry)}\n`).join(""),
+      );
       const size = chunkBytes ?? bytes.byteLength;
       for (let offset = 0; offset < bytes.byteLength; offset += size) {
         yield* Queue.offer(stdout, bytes.subarray(offset, offset + size));
@@ -479,7 +489,9 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
           continue;
         }
         const response = respondTo(record);
-        if (response !== null) yield* emit(response);
+        if (response === null) continue;
+        if (record["type"] === "prompt" && response["success"] === true) heldAcks.push(response);
+        else yield* emit(response);
       }
     });
 
@@ -527,6 +539,9 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
     spawner,
     emit,
     takeRequest,
+    ackRunPrompt: () => {
+      heldAcks.push({ type: "response", command: "prompt", success: true });
+    },
     queueMessages: (data) => messagesQueue.push(data),
     deferNextState: () => {
       deferState = true;
@@ -3745,6 +3760,118 @@ describe("PrimeAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layer));
     },
   );
+  describe("input an extension consumes", () => {
+    const openTurn = Effect.fnUntraced(function* (fake: FakePrime, text: string) {
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread, "default", [], text);
+      yield* fake.takeRequest("prompt");
+      const running = yield* takeEvent((event) => event.type === "provider_turn.updated");
+      if (running.type !== "provider_turn.updated") return yield* Effect.die("Missing turn");
+      const providerTurnId = running.providerTurn.id;
+      const stateReads = () =>
+        fake.allRequests().filter((request) => request["type"] === "get_state").length;
+      const steer = runtime
+        .steerTurn({
+          threadId: THREAD_ID,
+          runId: RunId.make(`run:${THREAD_ID}:1`),
+          providerThread,
+          providerTurnId,
+          message: {
+            messageId: "message:consumed-steer" as never,
+            text: "Consumed steer",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        })
+        .pipe(Effect.andThen(fake.takeRequest("prompt")));
+      /** Returns once the adapter has handled everything Prime sent before it. */
+      const drain = Effect.gen(function* () {
+        yield* fake.emit({ type: "extension_ui_request", method: "notify", message: "Barrier" });
+        yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.title === "notify",
+        );
+      });
+      const ack = (accepted = true) =>
+        fake.emit({
+          type: "response",
+          command: "prompt",
+          success: accepted,
+          ...(accepted ? {} : { error: "Input refused" }),
+        });
+      const status = takeEvent((event) => event.type === "turn.terminal").pipe(
+        Effect.map((event) => (event.type === "turn.terminal" ? event.status : undefined)),
+      );
+      const stop = runtime.interruptTurn({ providerThread, providerTurnId });
+      return { runtime, stateReads, steer, drain, ack, status, stop };
+    });
+
+    it.effect.each([false, true])(
+      "ends the turn once Prime acks a prompt that starts no run, stopped=%s",
+      (stopped) =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakePrime;
+          const turn = yield* openTurn(fake, "Plain handled input");
+          if (stopped) yield* turn.stop;
+          yield* turn.drain;
+          assert.equal(turn.runtime.providerSession.status, "running");
+          yield* turn.ack();
+          assert.equal(yield* turn.status, stopped ? "interrupted" : "completed");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("reads no extra state when the acked prompt starts a run", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const turn = yield* openTurn(fake, "Hello");
+        const before = turn.stateReads();
+        fake.ackRunPrompt();
+        yield* fake.emit({ type: "agent_start" });
+        yield* turn.drain;
+        assert.equal(turn.stateReads(), before);
+        assert.equal(turn.runtime.providerSession.status, "running");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect.each([true, false])(
+      "ends the turn when its last steer lands after agent_end and starts no run, accepted=%s",
+      (accepted) =>
+        Effect.gen(function* () {
+          const fake = yield* makeFakePrime;
+          const turn = yield* openTurn(fake, "Hello");
+          fake.ackRunPrompt();
+          yield* fake.emit({ type: "agent_start" });
+          yield* turn.drain;
+          yield* turn.steer;
+          // The steer is still with the input handler, so Prime reads as idle here.
+          yield* fake.emit(agentEnd());
+          yield* fake.takeRequest("list_heartbeats");
+          yield* turn.drain;
+          assert.equal(turn.runtime.providerSession.status, "running");
+          yield* turn.ack(accepted);
+          assert.equal(yield* turn.status, "completed");
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
+    it.effect("waits for a steer's ack before ending a turn whose prompt was consumed", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const turn = yield* openTurn(fake, "Plain handled input");
+        yield* turn.steer;
+        yield* turn.ack();
+        yield* turn.drain;
+        assert.equal(turn.runtime.providerSession.status, "running");
+        yield* turn.ack();
+        assert.equal(yield* turn.status, "completed");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+  });
+
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
@@ -5071,6 +5198,7 @@ describe("PrimeAdapterV2", () => {
       const providerTurnId =
         running.type === "provider_turn.updated" ? running.providerTurn.id : undefined;
       assert.isDefined(providerTurnId);
+      fake.ackRunPrompt();
       yield* fake.emit({ type: "agent_start" });
 
       fake.deferNextState();
@@ -5092,6 +5220,7 @@ describe("PrimeAdapterV2", () => {
       yield* fake.takeRequest("prompt");
       yield* fake.resolveDeferredState(recordedIdleState(FAKE_SESSION_FILE));
 
+      fake.ackRunPrompt();
       yield* fake.emit({ type: "agent_start" });
       yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
       yield* fake.emit({
@@ -5176,8 +5305,9 @@ describe("Prime settle engine", () => {
         policy,
       );
       yield* fake.takeRequest("prompt");
-      // Prime acknowledges a prompt on acceptance, before the run's events.
-      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      if (text.startsWith("/"))
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+      else fake.ackRunPrompt();
       return fake.commandLog().length;
     });
     return { fake, runtime, providerThread, seen, record, begin };
