@@ -16,7 +16,11 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
-import { checkPrimeProviderStatus, MINIMUM_PRIME_VERSION } from "./status.ts";
+import {
+  buildInitialPrimeProviderSnapshot,
+  checkPrimeProviderStatus,
+  MINIMUM_PRIME_VERSION,
+} from "./status.ts";
 
 const decodeJsonLine = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -484,6 +488,15 @@ describe("checkPrimeProviderStatus", () => {
         ],
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reads as checking, not installed, until the first status check ends", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* buildInitialPrimeProviderSnapshot(settings);
+      assert.equal(snapshot.status, "warning");
+      assert.equal(snapshot.installed, false);
+      assert.equal(snapshot.version, null);
+    }),
   );
 
   it.effect("[VAL-STATUS-005] a missing binary reports not installed with Prime's installer", () =>
