@@ -163,6 +163,7 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
         title: "Linked parent",
       },
       launchedFrom: { threadId: ThreadId.make("launching-thread") },
+      settleWhenDone: true,
       handoff: {
         state: "departed",
         handoffId: "handoff:fork-source",
@@ -208,6 +209,7 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
     assert.isUndefined(result.targetThread.pullRequests?.[0]?.endedWatch);
     assert.isUndefined(result.targetThread.delegatedFrom);
     assert.isUndefined(result.targetThread.launchedFrom);
+    assert.isUndefined(result.targetThread.settleWhenDone);
     assert.isUndefined(result.targetThread.handoff);
     assert.equal(result.targetThread.historyOrigin, "v1_import");
     assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
