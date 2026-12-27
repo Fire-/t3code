@@ -3041,7 +3041,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             return yield* protocolError("A Prime extension cancelled the session switch");
           }
         }
-        const stateData = yield* request({ type: "get_state" });
+        // On a new thread this read waits for Prime to load its extensions.
+        const stateData = yield* request({ type: "get_state" }, PRIME_SESSION_TIMEOUT_MS);
         const registeredState = decodePrimeState(stateData);
         if (Option.isSome(registeredState)) {
           latestSessionActions = registeredState.value.sessionActions ?? null;
