@@ -2016,6 +2016,46 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("forks a resumed session recorded in another cwd into the runtime cwd", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fake = yield* makeFakePrime;
+      const forkFake = yield* makeFakePrime;
+      const forkFile = "/fake/forked-into-worktree.jsonl";
+      const { runtime } = yield* openRuntime(fake, "default", THREAD_ID, SESSION_ID, forkFake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const sessionAt = (cwd: string) =>
+        Effect.map(writePrimeSession([{ ...primeSessionHeader, cwd }]), (file) => ({
+          ...providerThread,
+          nativeThreadRef: { driver: PRIME_PROVIDER, nativeId: file, strength: "strong" as const },
+        }));
+      const lastSwitch = () =>
+        fake.allRequests().findLast((request) => request.type === "switch_session")?.sessionPath;
+
+      // Prime records the resolved cwd, so a symlinked runtime cwd still matches.
+      for (const cwd of [host.paths.cwd, yield* fileSystem.realPath(host.paths.cwd)]) {
+        const sameCwd = yield* sessionAt(cwd);
+        yield* runtime.resumeThread({ providerThread: sameCwd });
+        assert.equal(lastSwitch(), sameCwd.nativeThreadRef.nativeId);
+      }
+      assert.lengthOf(forkFake.spawns(), 0);
+
+      const otherCwd = yield* sessionAt(`${host.paths.cwd}-original-checkout`);
+      forkFake.queueState({ sessionFile: forkFile });
+      fake.queueState({ sessionFile: forkFile });
+      const resumed = yield* runtime.resumeThread({ providerThread: otherCwd });
+      const args = forkFake.lastSpawn().args;
+      assert.equal(args[args.indexOf("--fork") + 1], otherCwd.nativeThreadRef.nativeId);
+      assert.equal(lastSwitch(), forkFile);
+      assert.equal(resumed.id, providerThread.id);
+      assert.equal(resumed.nativeThreadRef?.nativeId, forkFile);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("creates a distinct native session after a failed resume", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;

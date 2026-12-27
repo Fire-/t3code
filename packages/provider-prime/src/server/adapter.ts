@@ -2765,6 +2765,84 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         Effect.forkIn(scope),
       );
 
+      // CLI --fork uses Prime's own session format and sets the destination cwd. RPC
+      // switch_session/clone alone would retain the source cwd.
+      const forkSessionIntoCwd = Effect.fnUntraced(function* <E = never>(
+        sourceFile: string,
+        /** Finds where to cut the copy; without it the whole session is kept. */
+        forkBoundary?: (
+          messages: ReadonlyArray<PrimeForkMessage>,
+        ) => Effect.Effect<
+          { readonly type: "fork"; readonly entryId: string } | { readonly type: "keep_all" },
+          E
+        >,
+      ) {
+        const forkLaunch = buildPrimeRpcLaunch({
+          launchArgs: resolvedLaunchArgs.args,
+          environment: options.environment,
+          mcpSession: undefined,
+          extensionPath: undefined,
+          disableExtensions: true,
+          disableTools: true,
+        });
+        return yield* Effect.scoped(
+          Effect.gen(function* () {
+            const forkConnection = yield* makePrimeRpcConnection({
+              command: options.settings.binaryPath || "prime-agent",
+              args: [...forkLaunch.args, "--fork", sourceFile],
+              cwd,
+              env: forkLaunch.env,
+            });
+            yield* Stream.fromQueue(forkConnection.events).pipe(
+              Stream.runDrain,
+              Effect.ignore,
+              Effect.forkScoped,
+            );
+            if (forkBoundary !== undefined) {
+              const forkMessages = primeForkMessages(
+                yield* forkConnection.request({ type: "get_fork_messages" }),
+              );
+              if (forkMessages === undefined)
+                return yield* protocolError("Prime returned malformed fork messages");
+              const boundary = yield* forkBoundary(forkMessages);
+              if (boundary.type === "fork") {
+                const result = yield* forkConnection.request({
+                  type: "fork",
+                  entryId: boundary.entryId,
+                });
+                if (recordField(result, "cancelled") === true) {
+                  return yield* protocolError("A Prime extension cancelled the session fork");
+                }
+              }
+            }
+            const state = yield* forkConnection.request({ type: "get_state" });
+            const file = recordString(state, "sessionFile");
+            if (file === undefined || file === sourceFile) {
+              return yield* protocolError("Prime fork did not create a distinct session file");
+            }
+            return file;
+          }),
+        ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      });
+
+      // A workspace handoff restarts Prime in a new cwd, but the session header still names the old
+      // one, and RPC switch_session has no cwd override.
+      const sessionFileInCwd = Effect.fnUntraced(function* (sessionFile: string) {
+        const header = yield* fileSystem.stream(sessionFile).pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.runHead,
+          Effect.map(Option.getOrUndefined),
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (header === undefined) return sessionFile;
+        const sessionCwd = recordString(Option.getOrUndefined(decodeSessionHeader(header)), "cwd");
+        if (sessionCwd === undefined || sessionCwd === cwd) return sessionFile;
+        const realCwd = yield* fileSystem.realPath(cwd).pipe(Effect.orElseSucceed(() => cwd));
+        if (sessionCwd === realCwd) return sessionFile;
+        return yield* forkSessionIntoCwd(sessionFile);
+      });
+
       const registerThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
         publish = true,
@@ -2806,7 +2884,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           baselineThinking = null;
           contextWindow = null;
           const result = yield* resumeId != null
-            ? resumeSession(resumeId)
+            ? resumeSession(yield* sessionFileInCwd(resumeId))
             : lifecycleRequest({ type: "new_session" });
           if (recordField(result, "cancelled") === true) {
             return yield* protocolError("A Prime extension cancelled the session switch");
@@ -3728,56 +3806,14 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 yield* forkBoundary(sourceMessages.messages, target.ordinal);
               }
             }
-            // CLI --fork uses Prime's own session format and sets the destination cwd. RPC
-            // switch_session/clone alone would retain the source cwd.
-            const forkLaunch = buildPrimeRpcLaunch({
-              launchArgs: resolvedLaunchArgs.args,
-              environment: options.environment,
-              mcpSession: undefined,
-              extensionPath: undefined,
-              disableExtensions: true,
-              disableTools: true,
-            });
-            const nativeId = yield* Effect.scoped(
-              Effect.gen(function* () {
-                const forkConnection = yield* makePrimeRpcConnection({
-                  command: options.settings.binaryPath || "prime-agent",
-                  args: [...forkLaunch.args, "--fork", sourceFile],
-                  cwd,
-                  env: forkLaunch.env,
-                });
-                yield* Stream.fromQueue(forkConnection.events).pipe(
-                  Stream.runDrain,
-                  Effect.ignore,
-                  Effect.forkScoped,
-                );
-                if (target !== undefined) {
-                  const forkMessages = primeForkMessages(
-                    yield* forkConnection.request({ type: "get_fork_messages" }),
-                  );
-                  if (forkMessages === undefined)
-                    return yield* protocolError("Prime returned malformed fork messages");
-                  // The copy is what Prime cuts, so it decides again if the source
-                  // changed after the read above.
-                  const boundary = yield* forkBoundary(forkMessages, target.ordinal);
-                  if (boundary.type === "fork") {
-                    const result = yield* forkConnection.request({
-                      type: "fork",
-                      entryId: boundary.entryId,
-                    });
-                    if (recordField(result, "cancelled") === true) {
-                      return yield* protocolError("A Prime extension cancelled the session fork");
-                    }
-                  }
-                }
-                const state = yield* forkConnection.request({ type: "get_state" });
-                const file = recordString(state, "sessionFile");
-                if (file === undefined || file === sourceFile) {
-                  return yield* protocolError("Prime fork did not create a distinct session file");
-                }
-                return file;
-              }),
-            ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+            // The copy is what Prime cuts, so it decides again if the source changed after the
+            // read above.
+            const nativeId = yield* forkSessionIntoCwd(
+              sourceFile,
+              target === undefined
+                ? undefined
+                : (messages) => forkBoundary(messages, target.ordinal),
+            );
             const now = yield* DateTime.now;
             return yield* registerThread(
               {
@@ -3830,6 +3866,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
     }),
   });
 });
+
+const decodeSessionHeader = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 function rollbackBoundaryOrdinal(
   target:
