@@ -4619,6 +4619,84 @@ describe("PrimeAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("publishes a streamed block's running node once and each message before its item", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      const published: Array<string> = [];
+      const takeRecording = (done: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
+        takeEvent((event) => {
+          if (event.type === "message.updated") published.push(`message: ${event.message.text}`);
+          if (
+            event.type === "node.updated" &&
+            (event.node.kind === "reasoning" || event.node.kind === "assistant_message")
+          ) {
+            published.push(`${event.node.kind} node ${event.node.status}`);
+          }
+          if (
+            event.type === "turn_item.updated" &&
+            (event.turnItem.type === "reasoning" || event.turnItem.type === "assistant_message")
+          ) {
+            published.push(`${event.turnItem.type} item: ${event.turnItem.text}`);
+          }
+          return done(event);
+        });
+      const takeThrough = (entry: string) => takeRecording(() => published.at(-1) === entry);
+      const update = (type: string, contentIndex: number, extra: Record<string, string>) =>
+        fake.emit({
+          type: "message_update",
+          assistantMessageEvent: { type, contentIndex, ...extra },
+        });
+      // The marker's item shows that the delta before it was read before the clock passes the flush.
+      const flush = Effect.fnUntraced(function* (marker: string, through: string) {
+        yield* fake.emit({ type: "tool_execution_start", toolCallId: marker, toolName: "read" });
+        yield* takeRecording(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool",
+        );
+        yield* TestClock.adjust(Duration.millis(120));
+        yield* takeThrough(through);
+      });
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+      yield* update("thinking_delta", 0, { delta: "Let me " });
+      yield* flush("a", "reasoning item: Let me ");
+      yield* update("thinking_delta", 0, { delta: "think" });
+      yield* flush("b", "reasoning item: Let me think");
+      yield* update("thinking_end", 0, { content: "Let me think" });
+      yield* update("text_delta", 1, { delta: "Hel" });
+      yield* flush("c", "assistant_message item: Hel");
+      yield* update("text_delta", 1, { delta: "lo" });
+      yield* flush("d", "assistant_message item: Hello");
+      yield* update("text_end", 1, { content: "Hello" });
+      yield* fake.emit({ type: "message_end", message: { role: "assistant" } });
+      yield* fake.emit(agentEnd());
+      yield* takeRecording((event) => event.type === "turn.terminal");
+
+      assert.deepEqual(published, [
+        "reasoning node running",
+        "reasoning item: Let me ",
+        "reasoning item: Let me think",
+        "reasoning node completed",
+        "reasoning item: Let me think",
+        "assistant_message node running",
+        "message: Hel",
+        "assistant_message item: Hel",
+        "message: Hello",
+        "assistant_message item: Hello",
+        "assistant_message node completed",
+        "message: Hello",
+        "assistant_message item: Hello",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   // Streamed text is published on a real timer, so this runs on the live clock.
   it.live("shows only the new reasoning when Prime starts a streaming block again", () =>
     Effect.gen(function* () {
