@@ -3562,11 +3562,93 @@ describe("PrimeAdapterV2", () => {
       ProviderSessionId.make("provider-session-fork-target"),
       forkFake,
     );
-    return { source, sourceFake, targetFake, forkFake, runtime, target };
+    return { source, sourceRuntime, sourceFake, targetFake, forkFake, runtime, target };
   });
   const copiesOrForks = (fake: FakePrime) =>
     fake.allRequests().some((request) => request.type === "fork" || request.type === "clone");
 
+  it.effect("forks and rolls back across a turn that has not been finalized", () =>
+    Effect.gen(function* () {
+      const sourceFile = yield* writePrimeSession([
+        primeSessionHeader,
+        primeSessionUser("e1", "one"),
+        primeSessionAssistant("a1", "reply one"),
+        primeSessionUser("e2", "two"),
+      ]);
+      const { source, sourceRuntime, sourceFake, forkFake, runtime, target } =
+        yield* openForkTarget(sourceFile);
+      sourceFake.switchSessionFile(sourceFile);
+      const forkMessages = [
+        { entryId: "e1", text: "one" },
+        { entryId: "e2", text: "two" },
+      ];
+      const turns = new Map<number, OrchestrationV2ProviderTurn>();
+      const takeTurns = (done: (event: ProviderAdapter.ProviderAdapterEvent) => boolean) =>
+        sourceRuntime.takeEvent((event) => {
+          if (event.type === "provider_turn.updated") {
+            turns.set(event.providerTurn.ordinal, event.providerTurn);
+          }
+          return done(event);
+        });
+      for (const [runOrdinal, text] of [
+        [1, "one"],
+        [2, "two"],
+      ] as const) {
+        yield* startTurn(sourceRuntime.runtime, source, "default", [], text, undefined, runOrdinal);
+        yield* sourceFake.takeRequest("prompt");
+        yield* sourceFake.emit({ type: "agent_start" });
+        yield* sourceFake.emit({ type: "message_end", message: { role: "user", content: text } });
+        if (runOrdinal === 1) {
+          yield* sourceFake.emit(agentEnd());
+          yield* takeTurns((event) => event.type === "turn.terminal");
+        }
+      }
+      // Turn 2 is still running; the compaction row proves its prompt was processed.
+      yield* sourceFake.emit({ type: "compaction_start", reason: "threshold" });
+      yield* takeTurns(
+        (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
+      );
+      const sourceTurns = [turns.get(1)!, turns.get(2)!];
+      assert.equal(sourceTurns[1]!.status, "running");
+
+      forkFake.setForkMessages(forkMessages);
+      yield* runtime.forkThread({
+        sourceProviderThread: source,
+        sourceProviderTurns: sourceTurns,
+        providerTurnId: sourceTurns[0]!.id,
+        targetThreadId: target,
+      });
+      const cuts = (fake: FakePrime) =>
+        fake
+          .allRequests()
+          .filter((request) => request["type"] === "fork")
+          .map((request) => request["entryId"]);
+      assert.deepEqual(cuts(forkFake), ["e2"]);
+
+      // A server crash leaves turn 2 as it was last published.
+      const restarted = yield* makeFakePrime;
+      restarted.setForkMessages(forkMessages);
+      const fresh = yield* openRuntime(restarted);
+      yield* fresh.runtime.rollbackThread({
+        providerThread: {
+          ...source,
+          nativeThreadRef: {
+            driver: PRIME_PROVIDER,
+            nativeId: FAKE_SESSION_FILE,
+            strength: "strong",
+          },
+        },
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("checkpoint-1"),
+          appRunOrdinal: 1,
+          providerTurn: sourceTurns[0]!,
+        },
+        providerThreadTurns: sourceTurns,
+      });
+      assert.deepEqual(cuts(restarted), ["e2"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect(
     "[VAL-FORK-002] refuses before copying the session when a rolled-back turn hides a later goal run (target runtime)",
     () =>
@@ -6219,11 +6301,12 @@ describe("Prime settle engine", () => {
           assert.notInclude(commandsSince(fake, afterPrompt), "abort");
           assert.notInclude(commandsSince(fake, afterPrompt), "steer");
           assert.lengthOf(promptsSince(fake, 0), 2);
-          assert.lengthOf(
-            seen.filter(
-              (event) =>
-                event.type === "provider_turn.updated" && event.providerTurn.status === "running",
-            ),
+          assert.equal(
+            new Set(
+              seen.flatMap((event) =>
+                event.type === "provider_turn.updated" ? [event.providerTurn.id] : [],
+              ),
+            ).size,
             1,
           );
         }).pipe(Effect.scoped, Effect.provide(layerTest)),

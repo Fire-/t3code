@@ -496,7 +496,7 @@ function compactionTitle(status: PrimeCompactionStatus): string {
 
 interface ActivePrimeTurn {
   readonly turnInput: ProviderAdapter.ProviderAdapterTurnInput;
-  readonly providerTurn: OrchestrationV2ProviderTurn;
+  providerTurn: OrchestrationV2ProviderTurn;
   readonly startedAt: DateTime.Utc;
   readonly itemOrdinals: Map<string, number>;
   nextItemOrdinal: number;
@@ -1787,6 +1787,29 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         });
       });
 
+      const recordTurnEntries = (turn: ActivePrimeTurn) =>
+        turn.providerTurn.nativeTurnRef === null
+          ? null
+          : {
+              ...turn.providerTurn.nativeTurnRef,
+              fingerprint: primeTurnFingerprint({
+                lead: turn.historyLead ?? "none",
+                hashes: turn.userEntryHashes,
+              }),
+            };
+
+      // Published as entries land, so a fork or rewind can cut around a turn that is still running
+      // or that a server crash left unfinalized.
+      const publishTurnEntries = Effect.fnUntraced(function* (turn: ActivePrimeTurn) {
+        turn.providerTurn = { ...turn.providerTurn, nativeTurnRef: recordTurnEntries(turn) };
+        yield* emit({
+          type: "provider_turn.updated",
+          driver: PRIME_PROVIDER,
+          threadId: turn.turnInput.threadId,
+          providerTurn: turn.providerTurn,
+        });
+      });
+
       const finalizeTurn = Effect.fnUntraced(function* (state: PrimeThreadState, readUsage = true) {
         const turn = state.activeTurn;
         if (turn === null) return;
@@ -1822,16 +1845,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         // Prime 1.0.0 has no get_entries (modes/rpc/rpc-mode.ts), so the ref stays
         // synthetic; its fingerprint is what rollback and fork match against
         // get_fork_messages.
-        const nativeTurnRef =
-          turn.providerTurn.nativeTurnRef === null
-            ? null
-            : {
-                ...turn.providerTurn.nativeTurnRef,
-                fingerprint: primeTurnFingerprint({
-                  lead: turn.historyLead ?? "none",
-                  hashes: turn.userEntryHashes,
-                }),
-              };
+        const nativeTurnRef = recordTurnEntries(turn);
         const tokenUsage = readUsage
           ? yield* readTokenUsage(turn.latestCompactionAfterTokens, completedAt)
           : undefined;
@@ -2293,10 +2307,12 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             const message = event["message"];
             const role = recordString(message, "role");
             const lead = primeMessageLead(message);
-            if (turn.historyLead === null && lead !== undefined) turn.historyLead = lead;
+            const leadsHistory = turn.historyLead === null && lead !== undefined;
+            if (leadsHistory) turn.historyLead = lead;
+            const userText = role === "user" ? contentText(recordField(message, "content")) : "";
+            if (userText.length > 0) turn.userEntryHashes.push(primeUserEntryHash(userText));
+            if (leadsHistory || userText.length > 0) yield* publishTurnEntries(turn);
             if (role === "user") {
-              const text = contentText(recordField(message, "content"));
-              if (text.length > 0) turn.userEntryHashes.push(primeUserEntryHash(text));
               // Prime echoes every prompt and steer as a user message; only its
               // own autonomous continuations become items.
               const continuation = primeAutonomousContinuation(message);
