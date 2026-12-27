@@ -95,8 +95,9 @@ import {
   classifyPrimeEvent,
   decodePrimeState,
   isPrimeStateIdle,
+  findReportedPrimeModel,
   makePrimeRpcConnection,
-  parsePrimeModelSlug,
+  resolvePrimeModelSlug,
   PrimeRpcError,
   type PrimeRpcTimeoutError,
   primeRecordField as recordField,
@@ -772,7 +773,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       let baselineThinking: string | null = null;
       let contextWindow: number | null = null;
       const modelContextWindows = new Map<string, number>();
-      let modelsDiscovered = false;
+      let discoveredModels: ReadonlyArray<unknown> | null = null;
       // Prompt responses carry no id. Keep their session-wide send order and
       // owner so a late ack from a settled turn cannot affect the next turn.
       const pendingPromptResponses: Array<{
@@ -2994,6 +2995,17 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         activeBackgroundJobs = false;
       });
 
+      const discoverModels = Effect.fnUntraced(function* () {
+        const modelsData = yield* request({ type: "get_available_models" }).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        const models = recordField(modelsData, "models");
+        if (Array.isArray(models)) {
+          for (const model of models) rememberModelContextWindow(model);
+          discoveredModels = models;
+        }
+      });
+
       const registerThread = Effect.fnUntraced(function* (
         threadInput: ProviderAdapter.ProviderAdapterEnsureThreadInput,
         publish = true,
@@ -3068,16 +3080,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           const goal = registeredState.value.goal;
           if (goal !== undefined) latestGoal = primeProviderGoal(goal);
         }
-        if (!modelsDiscovered) {
-          const modelsData = yield* request({ type: "get_available_models" }).pipe(
-            Effect.orElseSucceed(() => undefined),
-          );
-          const models = recordField(modelsData, "models");
-          if (Array.isArray(models)) {
-            for (const model of models) rememberModelContextWindow(model);
-            modelsDiscovered = true;
-          }
-        }
+        if (discoveredModels === null) yield* discoverModels();
         contextWindow = rememberModelContextWindow(recordField(stateData, "model"));
         // Each baseline is captured independently, and only while nothing has
         // been applied yet, so a `get_state` that arrives after our own
@@ -3193,7 +3196,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             appliedThinking = baselineThinking;
           }
         } else if (modelDrifted || modelSelection.model !== appliedModel) {
-          const parsed = parsePrimeModelSlug(modelSelection.model);
+          // Extensions and models.json edits can add providers after the first discovery.
+          if (findReportedPrimeModel(modelSelection.model, discoveredModels) === undefined) {
+            yield* discoverModels();
+          }
+          const parsed = resolvePrimeModelSlug(modelSelection.model, discoveredModels);
           if (parsed === null) {
             return yield* protocolError(
               `Prime model '${modelSelection.model}' must use provider/model format`,

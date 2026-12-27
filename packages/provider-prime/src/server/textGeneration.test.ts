@@ -73,6 +73,7 @@ interface FakePrimeRun {
   readonly errorMessage?: string;
   /** Daemon-path failure after acceptance: an error response without an id instead of a run. */
   readonly idlessError?: string;
+  readonly models?: ReadonlyArray<Record<string, unknown>>;
 }
 
 /**
@@ -100,8 +101,14 @@ const makeFakePrime = (run: FakePrimeRun) =>
           Effect.gen(function* () {
             const response = { type: "response", id: record["id"], command: record["type"] };
             switch (record["type"]) {
+              case "get_available_models":
+                return yield* emit({
+                  ...response,
+                  success: true,
+                  data: { models: run.models ?? PRIME_MODELS },
+                });
               case "set_model": {
-                const model = PRIME_MODELS.find(
+                const model = (run.models ?? PRIME_MODELS).find(
                   (candidate) =>
                     candidate.provider === record["provider"] && candidate.id === record["modelId"],
                 );
@@ -238,6 +245,24 @@ it.effect("puts linked source control context in the Prime thread title prompt",
 );
 
 describe("Prime text generation runner", () => {
+  it.effect("selects the provider and id Prime reported when the provider contains a slash", () =>
+    Effect.gen(function* () {
+      const provider = "llama-server=http://127.0.0.1:8080";
+      const prime = yield* makeFakePrime({
+        reply: titleReply,
+        models: [{ provider, id: "qwen3" }],
+      });
+
+      yield* generateTitle(prime, selection(`${provider}/qwen3`));
+
+      const setModel = prime.received.find((record) => record["type"] === "set_model");
+      assert.deepEqual(
+        { provider: setModel?.["provider"], modelId: setModel?.["modelId"] },
+        { provider, modelId: "qwen3" },
+      );
+    }),
+  );
+
   it.effect(
     "[VAL-TXT-001] RETURN_JSON: the saved GLM selection runs a sessionless, tool-less, extension-less Prime and returns the title",
     () =>

@@ -11,7 +11,7 @@ import type { PrimeSettings } from "../settings.ts";
 
 import {
   makePrimeRpcConnection,
-  parsePrimeModelSlug,
+  resolvePrimeModelSlug,
   primeRecordField,
   primeRecordString,
   type PrimeRpcRecord,
@@ -74,17 +74,6 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
           detail: resolvedLaunchArgs.message,
         });
       }
-      // `customModels` accepts arbitrary strings, so an unusable slug is
-      // rejected rather than skipped: running Prime's default model here would
-      // report success for a model the caller never asked for.
-      const parsedModel =
-        modelSelection.model === "default" ? null : parsePrimeModelSlug(modelSelection.model);
-      if (modelSelection.model !== "default" && parsedModel === null) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: `Prime model '${modelSelection.model}' must use provider/model format.`,
-        });
-      }
       const launch = buildPrimeRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         environment,
@@ -102,14 +91,35 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
         env: launch.env,
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
-      const selectedModel =
-        parsedModel === null
-          ? undefined
-          : yield* connection.request({
-              type: "set_model",
-              provider: parsedModel.provider,
-              modelId: parsedModel.modelId,
-            });
+      // `customModels` accepts arbitrary strings, so an unusable slug is
+      // rejected rather than skipped: running Prime's default model here would
+      // report success for a model the caller never asked for.
+      let parsedModel: { provider: string; modelId: string } | null = null;
+      let selectedModel: unknown;
+      if (modelSelection.model !== "default") {
+        // Only a slug with several "/" can split in more than one place.
+        const inventory =
+          modelSelection.model.indexOf("/") === modelSelection.model.lastIndexOf("/")
+            ? undefined
+            : yield* connection
+                .request({ type: "get_available_models" })
+                .pipe(Effect.orElseSucceed(() => undefined));
+        parsedModel = resolvePrimeModelSlug(
+          modelSelection.model,
+          primeRecordField(inventory, "models"),
+        );
+        if (parsedModel === null) {
+          return yield* new TextGenerationError({
+            operation,
+            detail: `Prime model '${modelSelection.model}' must use provider/model format.`,
+          });
+        }
+        selectedModel = yield* connection.request({
+          type: "set_model",
+          provider: parsedModel.provider,
+          modelId: parsedModel.modelId,
+        });
+      }
 
       // Saved selections may carry options from other drivers (the overlay's
       // `reasoningEffort`); only `thinking` applies, and only at a level the
