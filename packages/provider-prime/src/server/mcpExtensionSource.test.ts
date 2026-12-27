@@ -5,6 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { PRIME_RUNTIME_MODE_COMMAND, PRIME_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
@@ -179,6 +180,18 @@ describe("Prime MCP tool exposure", () => {
       assert.equal(bridge.tools.filter((tool) => tool.exposure === "hidden").length, 4);
     },
   );
+
+  it("appends T3's pull request rules, and browser guidance only with browser tools", async () => {
+    for (const browserToolsAvailable of [true, false]) {
+      const bridge = await loadMcpBridge({ browserToolsAvailable });
+      const result = await bridge.handlers.get("before_agent_start")!(
+        { systemPrompt: "Prime system prompt" },
+        discoveryContext,
+      );
+      assert.include(result.systemPrompt, PULL_REQUEST_LINKING_INSTRUCTIONS);
+      assert.equal(result.systemPrompt.includes("## T3 Code browser"), browserToolsAvailable);
+    }
+  });
 
   it("keeps orchestration direct and optional bridge tools discoverable on modern Prime", async () => {
     const bridge = await loadMcpBridge({ modern: true, toolSearchAvailable: true });

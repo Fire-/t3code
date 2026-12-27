@@ -11,6 +11,7 @@ import {
   PRIME_T3_MCP_EXTENSION_FILENAME,
   PRIME_T3_MCP_EXTENSION_SOURCE,
   T3_MCP_BEARER_ENV,
+  T3_MCP_BROWSER_TOOLS_ENV,
   T3_MCP_URL_ENV,
   T3_PRIME_RUNTIME_MODE_ENV,
   T3_PRIME_MCP_EXTENSION_PATH_ENV,
@@ -75,11 +76,22 @@ describe("prime-agent T3 MCP injection", () => {
       "/tmp/cache/prime-t3-mcp-extension.ts",
     );
 
+    for (const preview of [false, true]) {
+      const gated = buildPrimeRpcLaunch({
+        launchArgs: [],
+        environment: {},
+        extensionPath: "/tmp/extension.ts",
+        mcpSession: { ...mcpSession, capabilities: new Set(preview ? ["preview" as const] : []) },
+      });
+      assert.equal(gated.env[T3_MCP_BROWSER_TOOLS_ENV], preview ? "1" : "0");
+    }
+
     const permissionOnly = buildPrimeRpcLaunch({
       launchArgs: [],
       environment: {
         [T3_MCP_URL_ENV]: "http://127.0.0.1:9999/stale",
         [T3_MCP_BEARER_ENV]: "stale-token",
+        [T3_MCP_BROWSER_TOOLS_ENV]: "1",
         [T3_PRIME_MCP_EXTENSION_PATH_ENV]: "/stale/extension.ts",
       },
       mcpSession: undefined,
@@ -95,6 +107,7 @@ describe("prime-agent T3 MCP injection", () => {
     assert.isFalse(permissionOnly.hasT3Mcp);
     assert.isUndefined(permissionOnly.env[T3_MCP_URL_ENV]);
     assert.isUndefined(permissionOnly.env[T3_MCP_BEARER_ENV]);
+    assert.isUndefined(permissionOnly.env[T3_MCP_BROWSER_TOOLS_ENV]);
     assert.equal(permissionOnly.env[T3_PRIME_RUNTIME_MODE_ENV], "auto-accept-edits");
     assert.equal(
       permissionOnly.env[T3_PRIME_MCP_EXTENSION_PATH_ENV],

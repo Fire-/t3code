@@ -8,6 +8,7 @@ import {
   PRIME_T3_MCP_EXTENSION_SOURCE,
   primeRuntimeMode,
   T3_MCP_BEARER_ENV,
+  T3_MCP_BROWSER_TOOLS_ENV,
   T3_MCP_URL_ENV,
   T3_PRIME_RUNTIME_MODE_ENV,
   T3_PRIME_MCP_EXTENSION_PATH_ENV,
@@ -295,6 +296,7 @@ export function buildPrimeRpcLaunch(input: {
   // credentials inherited from the server or a parent provider process.
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];
+  delete environment[T3_MCP_BROWSER_TOOLS_ENV];
   delete environment[T3_PRIME_MCP_EXTENSION_PATH_ENV];
   delete environment[T3_PRIME_RUNTIME_MODE_ENV];
 
@@ -311,6 +313,8 @@ export function buildPrimeRpcLaunch(input: {
       ...(hasT3Mcp && input.mcpSession !== undefined
         ? {
             [T3_MCP_URL_ENV]: input.mcpSession.endpoint,
+            [T3_MCP_BROWSER_TOOLS_ENV]:
+              input.mcpSession.capabilities?.has("preview") === true ? "1" : "0",
             [T3_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,
             ),
