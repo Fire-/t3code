@@ -9817,7 +9817,7 @@ describe("Prime settle engine", () => {
             });
             yield* fake.emit({
               type: "extension_error",
-              extensionPath: "/ext.ts",
+              extensionPath: index === 1 ? "/ext.ts" : "/ext/index.ts",
               event: "tool_call",
               error: `extension failed in thread ${index}`,
             });
@@ -9846,6 +9846,7 @@ describe("Prime settle engine", () => {
 
           for (const thread of [first, second]) {
             const items = syntheticItems(thread.seen);
+            assert.equal(items.find((item) => item.type === "error")?.title, "ext");
             assert.sameMembers(
               items.map((item) => item.type),
               [
