@@ -4474,6 +4474,106 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { name: "an empty", block: "", outlivesFlush: true },
+    { name: "a whitespace-only", block: "\n\n", outlivesFlush: false },
+    { name: "a whitespace-only", block: "\n\n", outlivesFlush: true },
+  ])(
+    "does not publish $name text block (outlives a stream flush: $outlivesFlush)",
+    ({ block, outlivesFlush }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const text = (event: Record<string, unknown>) =>
+          fake.emit({ type: "message_update", assistantMessageEvent: event });
+        // Some models send such a part on tool-use steps.
+        yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+        yield* text({ type: "text_start", contentIndex: 0 });
+        yield* text({ type: "text_delta", contentIndex: 0, delta: block });
+        yield* fake.emit({
+          type: "tool_execution_start",
+          toolCallId: "read-call",
+          toolName: "read",
+        });
+        yield* takeEvent((event) => event.type === "turn_item.updated");
+        if (outlivesFlush) yield* TestClock.adjust(Duration.millis(120));
+        yield* text({ type: "text_end", contentIndex: 0, content: block });
+        yield* fake.emit({ type: "message_end", message: { role: "assistant" } });
+        yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+        yield* text({ type: "text_end", contentIndex: 0, content: "Answer" });
+        yield* fake.emit({ type: "message_end", message: { role: "assistant" } });
+        yield* fake.emit(agentEnd());
+        const texts: Array<string> = [];
+        while (true) {
+          const event = yield* takeEvent(
+            (event) => event.type === "message.updated" || event.type === "turn.terminal",
+          );
+          if (event.type !== "message.updated") break;
+          texts.push(event.message.text);
+        }
+        assert.deepEqual(texts, ["Answer"]);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  // Streamed text is published on a real timer, so this runs on the live clock.
+  it.live("shows only the new reasoning when Prime starts a streaming block again", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+      // A provider that reconnects mid-reasoning streams the same block from its start.
+      const thinking = (event: Record<string, unknown>) =>
+        fake.emit({
+          type: "message_update",
+          assistantMessageEvent: { contentIndex: 0, ...event },
+        });
+      const reasoningUpdate = Effect.fnUntraced(function* (
+        wanted: (item: { readonly status: string; readonly text: string }) => boolean,
+      ) {
+        const update = yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "reasoning" &&
+            wanted(event.turnItem),
+        );
+        return update.type === "turn_item.updated" && update.turnItem.type === "reasoning"
+          ? { status: update.turnItem.status, text: update.turnItem.text }
+          : null;
+      });
+      yield* thinking({ type: "thinking_start" });
+      yield* thinking({ type: "thinking_delta", delta: "Abandoned attempt" });
+      yield* thinking({ type: "thinking_start" });
+      yield* thinking({ type: "thinking_delta", delta: "Replacement attempt" });
+      assert.deepEqual(
+        yield* reasoningUpdate((item) => item.text.endsWith("Replacement attempt")),
+        { status: "running", text: "Replacement attempt" },
+      );
+      // A third attempt that ends with no reasoning leaves nothing of the second on screen.
+      yield* thinking({ type: "thinking_start" });
+      yield* thinking({ type: "thinking_end" });
+      assert.deepEqual(yield* reasoningUpdate((item) => item.status === "completed"), {
+        status: "completed",
+        text: "",
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
