@@ -313,6 +313,18 @@ describe("Prime text generation runner", () => {
       }),
   );
 
+  it.effect("names the model and the disabled extensions when Prime cannot load it", () =>
+    Effect.gen(function* () {
+      const prime = yield* makeFakePrime({ reply: titleReply });
+      const error = yield* generateTitle(prime, selection("demo/demo-model")).pipe(Effect.flip);
+
+      assert.include(error.detail, "Prime rejected model 'demo/demo-model'");
+      assert.include(error.detail, "Model not found");
+      assert.include(error.detail, "--no-extensions");
+      assert.notInclude(prime.sentTypes(), "prompt");
+    }),
+  );
+
   it.effect("[VAL-TXT-003] EMPTY_OUTPUT: an agent_end without assistant text fails as empty", () =>
     Effect.gen(function* () {
       const prime = yield* makeFakePrime({ reply: "" });
