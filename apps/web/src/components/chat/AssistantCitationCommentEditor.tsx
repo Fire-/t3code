@@ -9,11 +9,13 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 
+import { useHasSoftwareKeyboard, useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
@@ -48,6 +50,7 @@ export type AssistantCitationSpeechTarget = {
 
 export function AssistantCitationCommentEditor({
   citation,
+  preview,
   inputRef,
   speechTarget,
   onSubmit,
@@ -58,6 +61,8 @@ export function AssistantCitationCommentEditor({
   editorRef,
 }: {
   citation: AssistantCitation;
+  /** Shown above the textarea when the quoted text is not visible beside the editor. */
+  preview?: ReactNode | undefined;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
@@ -160,6 +165,8 @@ export function AssistantCitationCommentEditor({
       }
     });
   };
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
+  const hasSoftwareKeyboard = useHasSoftwareKeyboard();
 
   return (
     <div
@@ -175,6 +182,7 @@ export function AssistantCitationCommentEditor({
         }
       }}
     >
+      {preview}
       <TextFieldDictationCover speech={speech} inset="flush">
         <textarea
           ref={textareaRef}
@@ -205,6 +213,11 @@ export function AssistantCitationCommentEditor({
               !event.nativeEvent.isComposing &&
               event.keyCode !== 229
             ) {
+              // As in the composer, a software keyboard's Enter (no physical key, so an empty
+              // `code`) types a new line; Save stays a tap away.
+              const softwareEnter =
+                isSoftwareKeyboardOpen || (hasSoftwareKeyboard && event.nativeEvent.code === "");
+              if (softwareEnter && !event.metaKey && !event.ctrlKey) return;
               event.preventDefault();
               if (event.metaKey || event.ctrlKey) {
                 submitAndSend();
