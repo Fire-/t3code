@@ -14,10 +14,11 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId, type ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderTurn,
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
+  OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
@@ -77,6 +78,10 @@ const layerTest = Layer.mergeAll(
   McpProviderSessions.layer,
   TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+const decodeUserInputQuestions = Schema.decodeUnknownSync(
+  Schema.Array(OrchestrationV2UserInputQuestion),
+);
 
 const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -4849,6 +4854,89 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { title: "Name", placeholder: "Your name", header: "Name", question: "Your name" },
+    { title: "   ", placeholder: "Your name", header: "Question", question: "Your name" },
+    {
+      title: "Which database?",
+      placeholder: "  ",
+      header: "Question",
+      question: "Which database?",
+    },
+    { title: "   ", placeholder: "", header: "Question", question: "Question" },
+  ])(
+    "asks an answerable input question for title '$title' and placeholder '$placeholder'",
+    ({ title, placeholder, header, question }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* fake.emit({
+          type: "extension_ui_request",
+          id: "ui-input-text",
+          method: "input",
+          title,
+          placeholder,
+        });
+        const event = yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "user_input_request",
+        );
+        if (event.type !== "turn_item.updated" || event.turnItem.type !== "user_input_request") {
+          return assert.fail("expected a user input request");
+        }
+        const [asked] = decodeUserInputQuestions(event.turnItem.questions);
+        assert.equal(asked?.header, header);
+        assert.equal(asked?.question, question);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("emits a valid empty select option and returns its original value", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* fake.emit({
+        type: "extension_ui_request",
+        id: "ui-select",
+        method: "select",
+        title: "Pick a tag",
+        options: ["stable", ""],
+      });
+      const event = yield* takeEvent(
+        (event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "user_input_request",
+      );
+      if (event.type !== "turn_item.updated" || event.turnItem.type !== "user_input_request") {
+        return assert.fail("expected a user input request");
+      }
+      const [asked] = decodeUserInputQuestions(event.turnItem.questions);
+      assert.equal(asked?.header, "Question");
+      assert.equal(asked?.question, "Pick a tag");
+      assert.deepEqual(
+        asked?.options.map((option) => [option.label, option.value]),
+        [
+          ["stable", "stable"],
+          ["Empty value", ""],
+        ],
+      );
+      yield* runtime.respondToRuntimeRequest({
+        requestId: event.turnItem.requestId,
+        answers: { "ui-select": "" },
+      });
+      const response = yield* fake.takeRequest("extension_ui_response");
+      assert.equal(response["value"], "");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("offers an explicit empty value for extension input dialogs", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
@@ -4909,6 +4997,7 @@ describe("PrimeAdapterV2", () => {
         return;
       assert.equal(event.turnItem.questions[0]?.initialAnswer, prefill);
       assert.deepEqual(event.turnItem.questions[0]?.options, []);
+      assert.equal(event.turnItem.questions[0]?.header, "Question");
       assert.equal(event.turnItem.questions[0]?.question, "Commit message");
       const edited = "  fix(server): edited commit message\n\n";
       yield* runtime.respondToRuntimeRequest({
@@ -7372,7 +7461,8 @@ describe("Prime settle engine", () => {
             return;
           const question = item.turnItem.questions[0];
           assert.equal(question?.id, `${method}-1`);
-          assert.equal(question?.header, dialog.title);
+          // Only an input dialog has text of its own under the title.
+          assert.equal(question?.header, method === "input" ? dialog.title : "Question");
           if (method === "select") {
             assert.deepEqual(
               question?.options.map((option) => option.value),
