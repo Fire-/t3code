@@ -95,7 +95,6 @@ interface Outline {
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   input: 0,
-  action: 0,
   approval: 1,
   action: 2,
   request: 2,
