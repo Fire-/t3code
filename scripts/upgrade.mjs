@@ -304,6 +304,9 @@ function renderReport(s) {
     );
     lines.push(`- Lockfile changed: ${s.risks.lockfile ? "yes" : "no"}`);
     lines.push(`- Runtime external packages changed: ${s.risks.externals ? "yes" : "no"}`);
+    const pi = s.risks.piChanges ?? [];
+    lines.push(`- Pi provider commits to check against provider-prime: ${pi.length || "none"}`);
+    for (const c of pi) lines.push(`  - ${c}`);
     for (const [b, files] of Object.entries(s.risks.overlap)) {
       if (files.length)
         lines.push(
@@ -735,6 +738,18 @@ function forecast(state) {
   const pkg = gitOk(MAIN, "diff", "-U0", ...range, "--", "package.json")
     .split("\n")
     .filter((l) => /^[+-]\s*"(node|pnpm|packageManager|engines)"/.test(l));
+  // packages/provider-prime began as a copy of packages/provider-pi, so upstream's Pi fixes never reach it on their own.
+  const piChanges = gitOk(
+    MAIN,
+    "log",
+    "--no-merges",
+    "--format=%h %s",
+    range.join(".."),
+    "--",
+    "packages/provider-pi",
+  )
+    .split("\n")
+    .filter(Boolean);
   state.risks = {
     migrations: added.filter(
       (f) => f.startsWith("apps/server/src/persistence/Migrations/") && !f.endsWith(".test.ts"),
@@ -742,6 +757,7 @@ function forecast(state) {
     toolchain: pkg,
     lockfile: upstreamFiles.has("pnpm-lock.yaml"),
     externals: upstreamFiles.has("scripts/lib/cli-external-packages.ts"),
+    piChanges,
     overlap,
   };
 }
@@ -754,7 +770,7 @@ function printForecast(state) {
   }
   const r = state.risks;
   console.log(
-    `\nRisks: migrations ${r.migrations.length}, toolchain ${r.toolchain.length ? "CHANGED" : "same"}, lockfile ${r.lockfile ? "changed" : "same"}, externals ${r.externals ? "CHANGED" : "same"}`,
+    `\nRisks: migrations ${r.migrations.length}, toolchain ${r.toolchain.length ? "CHANGED" : "same"}, lockfile ${r.lockfile ? "changed" : "same"}, externals ${r.externals ? "CHANGED" : "same"}, Pi provider commits ${(r.piChanges ?? []).length}`,
   );
 }
 
