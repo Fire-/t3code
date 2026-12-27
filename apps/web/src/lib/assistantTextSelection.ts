@@ -23,6 +23,8 @@ export type AssistantCitationSourceAnchor = {
   viewport: HTMLElement;
   /** Where Cite was clicked, relative to `source`. */
   clickedAt?: { x: number; y: number };
+  /** The cited text sits in a sandboxed frame, so `range` covers the frame and is not painted. */
+  textInFrame?: true;
 };
 
 export function findAssistantCitationSourceAnchor(

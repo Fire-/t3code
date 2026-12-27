@@ -299,11 +299,11 @@ export function AssistantSelectionToolbar({
   );
 }
 
-/** The Cite control itself, shared by the touch chip and the desktop popover. */
-function CiteButton(
+/** The Cite control itself, shared by the touch chips and the desktop popover. */
+export function CiteButton(
   props: {
     readonly tooLong: boolean;
-    readonly onCite: (event: MouseEvent<HTMLButtonElement>) => boolean;
+    readonly onCite: (event: MouseEvent<HTMLButtonElement>) => unknown;
     readonly onDismiss: () => void;
   } & Omit<ComponentProps<typeof Button>, "type" | "disabled" | "onClick">,
 ) {

@@ -81,7 +81,7 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
-  if (view?.Highlight && registry) {
+  if (!anchor.textInFrame && view?.Highlight && registry) {
     const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
     highlight = existing ?? new view.Highlight();
     highlight.add(range);

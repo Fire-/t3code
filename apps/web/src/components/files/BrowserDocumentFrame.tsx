@@ -1,5 +1,6 @@
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import { AssistantSelectionMenu } from "../chat/AssistantSelectionMenu";
+import { CiteButton } from "../chat/AssistantSelectionToolbar";
 import {
   intersectSelectionRects,
   resolveSelectionToolbarPosition,
@@ -16,6 +17,7 @@ import {
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
+  frameClearSelectionMessage,
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
@@ -49,6 +51,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import { useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import { createPositionMemory, PreviewPositionKey } from "./previewPosition";
@@ -254,7 +258,7 @@ const popoutPosters = new WeakMap<Window, (target: Window, message: unknown) => 
  * message's source is the window whose code sent it. A pop-out runs no code of its own, so it gets a
  * one-line script that posts for this page.
  */
-export function postMessageFrom(view: Window, target: Window, message: unknown) {
+function postMessageFrom(view: Window, target: Window, message: unknown) {
   let post = view === window ? undefined : popoutPosters.get(view);
   if (view !== window && post === undefined) {
     const script = view.document.createElement("script");
@@ -269,6 +273,13 @@ export function postMessageFrom(view: Window, target: Window, message: unknown) 
   }
   if (post === undefined) target.postMessage(message, "*");
   else post(target, message);
+}
+
+/** Asks the page to drop its selection, as a cite does for selections in the app. */
+export function clearFrameSelection(frame: HTMLIFrameElement) {
+  const page = frame.contentWindow;
+  if (page === null) return;
+  postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameClearSelectionMessage());
 }
 
 // URL renewals keep a revision's first URL, so they do not discard form input or scroll. A new
@@ -371,7 +382,9 @@ function FileDocument(props: {
 export function HtmlRenderDocument(props: {
   readonly onSelectionHandled?: () => void;
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
-  readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCite?: ((text: string, touch?: boolean) => boolean) | undefined;
+  /** Where Cite docks for a touch selection; Android's own menu covers the spot beside it. */
+  readonly touchCiteAnchor?: HTMLElement | null | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -391,6 +404,7 @@ export function HtmlRenderDocument(props: {
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
   const [selection, setSelection] = useState<ReturnType<typeof readHtmlRenderSelection>>(null);
   const tooLong = selection && selection.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
@@ -616,7 +630,24 @@ export function HtmlRenderDocument(props: {
         className={cn("border-0 scheme-light", reveal, props.className)}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
-      {(props.onCite || props.onAskInSideChat) && selection ? (
+      {selection?.touch && props.onCite && props.touchCiteAnchor
+        ? createPortal(
+            <CiteButton
+              tooLong={!!tooLong}
+              onCite={() => {
+                if (!props.onCite?.(selection.text, true)) return;
+                setSelection(null);
+                if (frameRef.current) clearFrameSelection(frameRef.current);
+                props.onSelectionHandled?.();
+              }}
+              onDismiss={() => setSelection(null)}
+              aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection`}
+              className="pointer-events-auto"
+            />,
+            props.touchCiteAnchor,
+          )
+        : null}
+      {(props.onCite || props.onAskInSideChat) && selection && !selection.touch ? (
         <AssistantSelectionMenu
           ref={(menu) => {
             menuRef.current = menu;

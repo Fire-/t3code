@@ -15,6 +15,7 @@ import {
   KEY_DOWN_METHOD,
   OPEN_IMAGE_METHOD,
   SELECTION_METHOD,
+  CLEAR_SELECTION_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   INERT_LINKS_FRAGMENT_KEY,
@@ -638,7 +639,6 @@ export function injectHtmlRenderBootstrap(html: string): string {
 }
 
 const FRAME_SELECTION_METHOD = "t3/notifications/frame-selection";
-const FRAME_CLEAR_SELECTION_METHOD = "t3/frame/clear-selection";
 const FRAME_SELECTION_CONTEXT_LENGTH = 64;
 // One past the longest cite, so an overlong selection still reads as too long.
 const FRAME_SELECTION_MAX_TEXT_LENGTH = ASSISTANT_CITATION_MAX_TEXT_LENGTH + 1;
@@ -671,7 +671,7 @@ export interface FrameSelectionReport {
  * clears it when the parent asks. Before and after context grows from the selection's own nodes,
  * so a long page is not serialized on every change.
  */
-export const FRAME_SELECTION_SCRIPT = `<script>(function(){var p=window.parent,f=0,had=0,touch=false,N=${FRAME_SELECTION_MAX_TEXT_LENGTH},C=${FRAME_SELECTION_CONTEXT_LENGTH};if(p===window)return;function around(r,after){var n=after?r.endContainer:r.startContainer,c=document.createRange(),t="";for(;n;n=n.parentNode){try{if(after){c.setStart(r.endContainer,r.endOffset);c.setEnd(n,n.nodeType===3?n.length:n.childNodes.length)}else{c.setStart(n,0);c.setEnd(r.startContainer,r.startOffset)}t=String(c)}catch(e){break}if(t.length>=C||n===document.body)break}return after?t.slice(0,C):t.slice(-C)}function post(q){p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(FRAME_SELECTION_METHOD)},params:q},"*")}function report(){f=0;var s=getSelection(),r=s&&s.rangeCount&&!s.isCollapsed?s.getRangeAt(0):null,t=r?String(s):"";if(!t.trim()){if(had){had=0;post(null)}return}had=1;var b=r.getBoundingClientRect(),l=r.getClientRects(),e=l[l.length-1]||b;post({text:t.slice(0,N),before:around(r,false),after:around(r,true),bounds:{left:b.left,top:b.top,right:b.right,bottom:b.bottom},end:{x:e.right,y:e.bottom},touch:touch})}function queue(){if(!f)f=requestAnimationFrame(report)}addEventListener("pointerdown",function(e){touch=e.pointerType!=="mouse"},true);document.addEventListener("selectionchange",queue);addEventListener("scroll",queue,{passive:true,capture:true});addEventListener("resize",queue);addEventListener("message",function(e){var d=e.data,s;if(e.source!==p||!d||d.jsonrpc!=="2.0"||d.method!==${JSON.stringify(FRAME_CLEAR_SELECTION_METHOD)})return;s=getSelection();if(s)s.removeAllRanges()})})();</script>`;
+export const FRAME_SELECTION_SCRIPT = `<script>(function(){var p=window.parent,f=0,had=0,touch=false,N=${FRAME_SELECTION_MAX_TEXT_LENGTH},C=${FRAME_SELECTION_CONTEXT_LENGTH};if(p===window)return;function around(r,after){var n=after?r.endContainer:r.startContainer,c=document.createRange(),t="";for(;n;n=n.parentNode){try{if(after){c.setStart(r.endContainer,r.endOffset);c.setEnd(n,n.nodeType===3?n.length:n.childNodes.length)}else{c.setStart(n,0);c.setEnd(r.startContainer,r.startOffset)}t=String(c)}catch(e){break}if(t.length>=C||n===document.body)break}return after?t.slice(0,C):t.slice(-C)}function post(q){p.postMessage({jsonrpc:"2.0",method:${JSON.stringify(FRAME_SELECTION_METHOD)},params:q},"*")}function report(){f=0;var s=getSelection(),r=s&&s.rangeCount&&!s.isCollapsed?s.getRangeAt(0):null,t=r?String(s):"";if(!t.trim()){if(had){had=0;post(null)}return}had=1;var b=r.getBoundingClientRect(),l=r.getClientRects(),e=l[l.length-1]||b;post({text:t.slice(0,N),before:around(r,false),after:around(r,true),bounds:{left:b.left,top:b.top,right:b.right,bottom:b.bottom},end:{x:e.right,y:e.bottom},touch:touch})}function queue(){if(!f)f=requestAnimationFrame(report)}addEventListener("pointerdown",function(e){touch=e.pointerType!=="mouse"},true);document.addEventListener("selectionchange",queue);addEventListener("scroll",queue,{passive:true,capture:true});addEventListener("resize",queue);addEventListener("message",function(e){var d=e.data,s;if(e.source!==p||!d||d.jsonrpc!=="2.0"||d.method!==${JSON.stringify(CLEAR_SELECTION_METHOD)})return;s=getSelection();if(s)s.removeAllRanges()})})();</script>`;
 
 function readFrameSelectionRect(value: unknown): FrameSelectionRect | undefined {
   if (typeof value !== "object" || value === null) return undefined;
@@ -722,7 +722,7 @@ export function readFrameSelection(data: unknown): FrameSelectionReport | null |
 }
 
 export function frameClearSelectionMessage() {
-  return { jsonrpc: "2.0", method: FRAME_CLEAR_SELECTION_METHOD } as const;
+  return { jsonrpc: "2.0", method: CLEAR_SELECTION_METHOD } as const;
 }
 
 export interface FilePreviewScroll {
@@ -775,7 +775,7 @@ export function readHtmlRenderSelection(data: unknown) {
   const { jsonrpc, method, params } = data as Record<string, unknown>;
   if (jsonrpc !== "2.0" || method !== SELECTION_METHOD) return undefined;
   if (typeof params !== "object" || params === null) return undefined;
-  const { text, left, top, bottom } = params as Record<string, unknown>;
+  const { text, left, top, bottom, touch } = params as Record<string, unknown>;
   if (
     typeof text !== "string" ||
     text.length > 8001 ||
@@ -787,5 +787,5 @@ export function readHtmlRenderSelection(data: unknown) {
     !Number.isFinite(bottom)
   )
     return undefined;
-  return text.trim() ? { text, left, top, bottom } : null;
+  return text.trim() ? { text, left, top, bottom, touch: touch === true } : null;
 }

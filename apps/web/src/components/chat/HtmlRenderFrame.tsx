@@ -57,7 +57,8 @@ function ExpandedHtmlRender(
 
 export function HtmlRenderFrame(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
-  readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCite?: ((text: string, touch?: boolean) => boolean) | undefined;
+  readonly touchCiteAnchor?: HTMLElement | null | undefined;
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
@@ -116,6 +117,7 @@ export function HtmlRenderFrame(props: {
             threadRef={props.threadRef}
             onAskInSideChat={props.onAskInSideChat}
             onCite={props.onCite}
+            touchCiteAnchor={props.touchCiteAnchor}
             className="block size-full"
             containScroll
             awaitingHeight={knownHeight === undefined}

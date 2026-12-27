@@ -15,11 +15,14 @@ import {
   agentWorkingDirectories,
 } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
-import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
+import {
+  captureAssistantMessageOpening,
+  type AssistantCitationSourceAnchor,
+} from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -481,16 +484,36 @@ export function HtmlRenderTimelineRow({
   const { onAppFullscreenChange } = ctx;
   const onFullscreenChange = (fullscreen: boolean) => onAppFullscreenChange(row.id, fullscreen);
   const { threadRef } = ctx;
-  const selectionAction = (action: typeof ctx.onCiteAssistantText) =>
-    threadRef && action
-      ? (text: string) => action(htmlRenderCitation(threadRef, row.id, text))
+  const laneRef = useRef<HTMLDivElement>(null);
+  // The page's text is out of reach, so a comment opened by touch hangs on the whole visual.
+  const commentAnchor = (): AssistantCitationSourceAnchor | undefined => {
+    const source = laneRef.current?.querySelector<HTMLElement>("[data-assistant-citation-source]");
+    const viewport = source?.closest<HTMLElement>("[data-assistant-citation-viewport]");
+    if (!source || !viewport) return undefined;
+    const range = source.ownerDocument.createRange();
+    range.selectNodeContents(source);
+    return { source, range, viewport, textInFrame: true };
+  };
+  const onCiteText = ctx.onCiteAssistantText;
+  const onCite =
+    threadRef && onCiteText
+      ? (text: string, touch = false) =>
+          onCiteText(
+            htmlRenderCitation(threadRef, row.id, text),
+            touch ? commentAnchor() : undefined,
+          )
+      : undefined;
+  const onAsk = ctx.onAskAssistantTextInSideChat;
+  const onAskInSideChat =
+    threadRef && onAsk
+      ? (text: string) => onAsk(htmlRenderCitation(threadRef, row.id, text))
       : undefined;
 
   if (ctx.renderHtmlRender) {
     return <div className="min-w-0 px-1">{ctx.renderHtmlRender(row)}</div>;
   }
   return (
-    <div className="html-preview-lane relative min-w-0 px-1">
+    <div ref={laneRef} className="html-preview-lane relative min-w-0 px-1">
       <AssistantCitationSource
         messageId={MessageId.make(row.id)}
         itemKey={row.id}
@@ -500,8 +523,9 @@ export function HtmlRenderTimelineRow({
         textInFrame
       >
         <HtmlRenderFrame
-          onCite={selectionAction(ctx.onCiteAssistantText)}
-          onAskInSideChat={selectionAction(ctx.onAskAssistantTextInSideChat)}
+          onCite={onCite}
+          touchCiteAnchor={ctx.citeChipAnchor}
+          onAskInSideChat={onAskInSideChat}
           key={row.htmlRender.attachmentId}
           environmentId={ctx.activeThreadEnvironmentId}
           htmlRender={row.htmlRender}

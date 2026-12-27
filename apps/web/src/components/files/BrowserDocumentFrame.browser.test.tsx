@@ -48,6 +48,16 @@ const sizeChanged = (height: number) => ({
   params: { height },
 });
 
+/** A finger tap at a point inside `frame`, through the browser's own input. */
+async function touchFrame(frame: HTMLIFrameElement, point: { x: number; y: number }) {
+  const outer = window.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 };
+  const box = frame.getBoundingClientRect();
+  const at = { x: outer.left + box.left + point.x, y: outer.top + box.top + point.y };
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+  await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await vi.waitFor(() => expect(document.activeElement).toBe(frame));
+}
+
 describe("HtmlRenderDocument", () => {
   it("offers the same selection toolbar for preview text as for replies", async () => {
     const html =
@@ -133,6 +143,63 @@ describe("HtmlRenderDocument", () => {
     expect(onCite).toHaveBeenCalledTimes(2);
     await userEvent.keyboard("{/u}");
     await vi.waitFor(() => expect(onCite).toHaveBeenCalledTimes(3));
+  });
+
+  it("docks Cite away from a touch selection, where Android shows its own menu", async () => {
+    const html = injectHtmlRenderBootstrap(`<!doctype html><html><body>
+      <p style="margin:120px 0 0">Revenue</p><script>
+      const text = document.querySelector("p");
+      const report = () => parent.postMessage(
+        { selected: String(getSelection()), bottom: text.getBoundingClientRect().bottom }, "*");
+      addEventListener("message", ({ data }) => {
+        if (data === "select") getSelection().selectAllChildren(text);
+      });
+      document.addEventListener("selectionchange", report);
+      addEventListener("load", report);
+    </script></body></html>`);
+    const src = URL.createObjectURL(
+      new Blob([html, HTML_RENDER_SELECTION_SCRIPT], { type: "text/html" }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    let shown: { selected: string; bottom: number } | undefined;
+    const listener = new AbortController();
+    using _listener = { [Symbol.dispose]: () => listener.abort() };
+    window.addEventListener(
+      "message",
+      ({ data }) => {
+        if (typeof data?.selected === "string") shown = data;
+      },
+      { signal: listener.signal },
+    );
+    const onCite = vi.fn(() => true);
+    await using _screen = await render(
+      <HtmlRenderDialog
+        src={src}
+        htmlRender={{ attachmentId: "report", title: "Chart", height: 300 }}
+        onCite={onCite}
+        onAskInSideChat={() => true}
+        onClose={() => undefined}
+      />,
+    );
+    await vi.waitFor(() => expect(shown).toBeDefined());
+    const frame = page.getByTitle("Chart").element() as HTMLIFrameElement;
+    await touchFrame(frame, { x: 20, y: 20 });
+    frame.contentWindow!.postMessage("select", "*");
+
+    const cite = page.getByRole("button", { name: "Cite selection", exact: true });
+    await expect.element(cite).toBeVisible();
+    await expect
+      .element(page.getByRole("toolbar", { name: "Selection actions" }))
+      .not.toBeInTheDocument();
+    expect(cite.element().getBoundingClientRect().top).toBeGreaterThan(
+      frame.getBoundingClientRect().top + shown!.bottom,
+    );
+
+    await cite.click();
+    expect(onCite).toHaveBeenCalledWith("Revenue", true);
+    await expect.element(cite).not.toBeInTheDocument();
+    // Android keeps its menu up for as long as the page has a selection.
+    await vi.waitFor(() => expect(shown?.selected).toBe(""));
   });
 
   it("focuses the fullscreen document and closes on an unhandled Escape", async () => {

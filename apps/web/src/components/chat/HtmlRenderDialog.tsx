@@ -17,7 +17,7 @@ import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 
 export function HtmlRenderDialog(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
-  readonly onCite?: ((text: string) => boolean) | undefined;
+  readonly onCite?: ((text: string, touch?: boolean) => boolean) | undefined;
   readonly src: string;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef?: ScopedThreadRef | undefined;
@@ -28,6 +28,7 @@ export function HtmlRenderDialog(props: {
   const { title } = props.htmlRender;
   const [zoom, setZoom] = useState(1);
   const previewRef = useRef<HTMLIFrameElement>(null);
+  const [citeDock, setCiteDock] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   // A callback ref, since the popup can mount after this component's first commit.
   const measureBox = (box: HTMLDivElement) => {
@@ -77,6 +78,7 @@ export function HtmlRenderDialog(props: {
                   onContentHeight={(height) => setContentHeight(height)}
                   {...(props.onComplete ? { onComplete: props.onComplete } : {})}
                   onCite={props.onCite}
+                  touchCiteAnchor={citeDock}
                   onAskInSideChat={props.onAskInSideChat}
                   onSelectionHandled={props.onClose}
                   onUnhandledEscape={props.onClose}
@@ -84,7 +86,12 @@ export function HtmlRenderDialog(props: {
               </div>
             </div>
           </div>
-          <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
+          {/* 7rem above the bottom of the screen, clear of Chrome's Touch to Search bar. */}
+          <div
+            ref={setCiteDock}
+            className="peer pointer-events-none absolute inset-x-0 bottom-[calc(7rem-(100dvh-100%)/2)] z-20 flex justify-center"
+          />
+          <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80 peer-[:not(:empty)]:invisible">
             <span className="truncate" dir={textDirection(title)}>
               {title}
             </span>

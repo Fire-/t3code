@@ -1,15 +1,11 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import {
-  frameClearSelectionMessage,
-  readFrameSelection,
-  type FrameSelectionReport,
-} from "@t3tools/shared/htmlRender";
+import { readFrameSelection, type FrameSelectionReport } from "@t3tools/shared/htmlRender";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isSelectionRectVisible } from "~/lib/selectionActions";
-import { postMessageFrom } from "./BrowserDocumentFrame";
+import { clearFrameSelection } from "./BrowserDocumentFrame";
 import { FileCiteControls, resolveSelectionActionPosition, useFileCite } from "./fileCiteControls";
 import { resolveFileCiteLineRange } from "./fileMarkdownCite.logic";
 import {
@@ -96,13 +92,6 @@ function useFrameCiteSelection(options: {
     view.addEventListener("message", onMessage);
     return () => view.removeEventListener("message", onMessage);
   }, [host]);
-}
-
-/** Asks the page to drop its selection, as a cite does for selections in the app. */
-function clearFrameSelection(frame: HTMLIFrameElement) {
-  const page = frame.contentWindow;
-  if (page === null) return;
-  postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameClearSelectionMessage());
 }
 
 /** Where a frame's viewport starts in the app's viewport. */
