@@ -4088,6 +4088,14 @@ describe("PrimeAdapterV2", () => {
       assert.notInclude(commandsAtOffer[0]!, "prompt");
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+  it.effect("reports that a stopped Prime run cannot be resumed", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      // T3 hides Resume only on an explicit false.
+      assert.strictEqual(runtime.providerSession.capabilities.turns.supportsNativeResume, false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
