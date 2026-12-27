@@ -45,7 +45,8 @@ export type FileCiteOffer = {
   /** 1-based, inclusive source lines the quote spans. */
   readonly startLine: number;
   readonly endLine: number;
-  readonly quote: { readonly text: string; readonly prefix: string; readonly suffix: string };
+  /** Unset for whole source lines, which need no quote inside them. */
+  readonly quote?: { readonly text: string; readonly prefix: string; readonly suffix: string };
   /** Null for a touch offer, which shows as the docked chip. */
   readonly position: SelectionActionPoint | null;
   /** The file text the captured lines map to, kept so a rewrite cannot skew them. */
@@ -58,13 +59,20 @@ type OpenComment = {
   readonly comment: ReviewCommentContext;
   /** Null when the form docks where the touch chip was. */
   readonly position: SelectionActionPoint | null;
+  /** Cited by a tap, so the next tap can take its place. */
+  readonly tapped: boolean;
 };
 
 /**
  * The Cite offer and comment form state shared by every file surface that cites a selection;
  * each surface feeds it offers from its own kind of selection.
  */
-export function useFileCite(target: { readonly composerDraftTarget: ScopedThreadRef | DraftId }) {
+export function useFileCite(target: {
+  readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  readonly filePath: string;
+  /** The cite's section, when the quoted page is not a file comment's usual file. */
+  readonly sectionTitle?: string | undefined;
+}) {
   const [offer, setOffer] = useState<FileCiteOffer | null>(null);
   const [comment, setComment] = useState<OpenComment | null>(null);
   const [draftText, setDraftText] = useState("");
@@ -73,6 +81,7 @@ export function useFileCite(target: { readonly composerDraftTarget: ScopedThread
   const popoverRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
+  const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
 
   // Saves the typed text on the chip and closes the form, so a cite in progress is never lost.
   const settleComment = useStableCallback(() => {
@@ -81,13 +90,54 @@ export function useFileCite(target: { readonly composerDraftTarget: ScopedThread
     setComment(null);
   });
 
+  /** Adds the offer's chip to the draft and opens its comment form. */
+  const citeOffer = useStableCallback((open: FileCiteOffer, tapped: boolean) => {
+    const next = buildFileReviewComment({
+      id: nextFileCommentId(),
+      filePath: target.filePath,
+      startLine: open.startLine,
+      endLine: open.endLine,
+      text: "",
+      contents: open.sourceText,
+      ...(open.quote
+        ? {
+            quote: {
+              exact: open.quote.text,
+              prefix: open.quote.prefix,
+              suffix: open.quote.suffix,
+            },
+          }
+        : {}),
+      sectionTitle: target.sectionTitle,
+    });
+    addReviewComment(target.composerDraftTarget, next);
+    setOffer(null);
+    setDraftText("");
+    setComment({ comment: next, position: open.position, tapped });
+  });
+
+  /**
+   * Cites what a tap landed on in "Cite items" mode. As in messages, it takes the place of a
+   * tapped cite whose comment is still empty, and a typed comment is saved first.
+   */
+  const citeTapped = useStableCallback((tapped: FileCiteOffer) => {
+    if (comment?.tapped && !draftText.trim()) {
+      removeReviewComment(target.composerDraftTarget, comment.comment.id);
+    } else {
+      settleComment();
+    }
+    citeOffer(tapped, true);
+  });
+
   const getActionElement = useStableCallback(
     () => formRef.current ?? chipRef.current ?? popoverButtonRef.current,
   );
 
-  // A press outside the open form settles it: typed text saved, chip kept, form closed.
+  // A press outside the open form settles it: typed text saved, chip kept, form closed. One in a
+  // tap-to-cite surface may be a scroll or the next cite, so that surface decides on the click.
   const settleOnOutsidePress = useStableCallback((event: PointerEvent) => {
     if (event.target instanceof Node && formRef.current?.contains(event.target)) return;
+    if (event.target instanceof Element && event.target.closest("[data-file-tap-cite]")) return;
     settleComment();
   });
   const commentOpen = comment !== null;
@@ -106,6 +156,8 @@ export function useFileCite(target: { readonly composerDraftTarget: ScopedThread
     draftText,
     setDraftText,
     settleComment,
+    citeOffer,
+    citeTapped,
     getActionElement,
     refs: { chipRef, popoverButtonRef, popoverRef, formRef },
   };
@@ -124,8 +176,6 @@ export function FileCiteControls(props: {
    */
   readonly raiseTouchChip?: boolean | undefined;
   readonly filePath: string;
-  /** The cite's section, when the quoted page is not a file comment's usual file. */
-  readonly sectionTitle?: string | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | undefined;
@@ -153,22 +203,8 @@ export function FileCiteControls(props: {
   });
 
   const citeOffer = (open: FileCiteOffer) => {
-    const next = buildFileReviewComment({
-      id: nextFileCommentId(),
-      filePath: props.filePath,
-      startLine: open.startLine,
-      endLine: open.endLine,
-      text: "",
-      contents: open.sourceText,
-      quote: { exact: open.quote.text, prefix: open.quote.prefix, suffix: open.quote.suffix },
-      sectionTitle: props.sectionTitle,
-    });
-    addReviewComment(props.composerDraftTarget, next);
+    cite.citeOffer(open, false);
     props.onCited();
-    cite.setOffer(null);
-    cite.setDraftText("");
-    cite.setComment({ comment: next, position: open.position });
-    return true;
   };
 
   const finishComment = (text: string) => {
@@ -187,6 +223,10 @@ export function FileCiteControls(props: {
   };
 
   if (comment) {
+    const rangeLabel = formatFileCommentRange(
+      comment.comment.startIndex + 1,
+      comment.comment.endIndex + 1,
+    );
     const form = (
       <DiffCommentAnnotation
         environmentId={props.environmentId}
@@ -194,10 +234,9 @@ export function FileCiteControls(props: {
         ownerKey={JSON.stringify([props.composerDraftTarget, props.filePath, comment.comment.id])}
         kind="draft"
         allowEmpty
-        rangeLabel={formatFileCommentRange(
-          comment.comment.startIndex + 1,
-          comment.comment.endIndex + 1,
-        )}
+        // Focus would open the soft keyboard over the items still to tap.
+        focusOnMount={!comment.tapped}
+        rangeLabel={rangeLabel}
         text={draftText}
         onTextChange={cite.setDraftText}
         onComment={finishComment}
@@ -211,8 +250,15 @@ export function FileCiteControls(props: {
         : createPortal(
             <div
               ref={formRef}
-              className="pointer-events-auto w-[min(24rem,calc(100vw-2rem))] rounded-lg border border-border/70 bg-background p-1 shadow-lg"
+              className="pointer-events-auto w-[min(24rem,calc(100vw-2rem),100cqw)] rounded-lg border border-border/70 bg-background p-1 shadow-lg"
             >
+              {/* A tap leaves nothing selected, and the chip can be hidden behind the file. */}
+              {comment.tapped ? (
+                <p className="truncate px-3 pt-1.5 text-xs text-muted-foreground" dir="auto">
+                  <span className="me-1.5 font-mono">{rangeLabel}</span>
+                  {comment.comment.quote?.exact ?? comment.comment.diff.trim()}
+                </p>
+              ) : null}
               {form}
             </div>,
             props.anchor,
@@ -230,7 +276,7 @@ export function FileCiteControls(props: {
   }
 
   if (!offer) return null;
-  const tooLong = offer.quote.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
+  const tooLong = (offer.quote?.text.length ?? 0) > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const notInSource = !tooLong && offer.notInSource === true;
   const dismiss = () => {
     props.onDismiss();

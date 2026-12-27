@@ -220,6 +220,8 @@ import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { buildFileReviewComment } from "~/reviewCommentContext";
 import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { setTapCiteMode } from "~/tapCiteStore";
 import FilePreviewPanel from "./FilePreviewPanel";
 import { markdownPieces } from "./markdownPieces";
 
@@ -2163,5 +2165,98 @@ describe("rendered Markdown cite", () => {
         diff: ["First paragraph with selectable text.", "", "- list one", "- list two"].join("\n"),
       }),
     ]);
+  });
+});
+
+describe("Cite items in a file preview", () => {
+  function touchScreen() {
+    const realMatchMedia = window.matchMedia.bind(window);
+    return vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) => realMatchMedia(query === "(pointer: coarse)" ? "all" : query));
+  }
+
+  function tapCiteDraft() {
+    return {
+      cites: () =>
+        (useComposerDraftStore.getState().getComposerDraft(threadRef)?.reviewComments ?? []).map(
+          ({ rangeLabel, text, quote, diff }) => [rangeLabel, quote?.exact ?? diff, text],
+        ),
+      [Symbol.dispose]: () => {
+        useComposerDraftStore.getState().clearComposerContent(threadRef);
+        setTapCiteMode(scopedThreadKey(threadRef), false);
+      },
+    };
+  }
+
+  const toggle = () => page.getByRole("button", { name: "Cite items" });
+
+  it("cites the tapped block of rendered Markdown, one empty cite at a time", async () => {
+    using _settings = setup();
+    using _touch = touchScreen();
+    using draft = tapCiteDraft();
+    const contents =
+      "# Notes\n\nFirst paragraph.\n\n- outer item\n  - inner item\n\n| Pier | Boats |\n| --- | --- |\n| North | 42 |\n";
+    await using screen = await render(markdownPreview(false, contents, "notes.md"));
+    await userEvent.click(screen.getByText("First paragraph."));
+    expect(draft.cites()).toEqual([]);
+
+    await userEvent.click(toggle());
+    await userEvent.click(screen.getByText("First paragraph."));
+    expect(draft.cites()).toEqual([["L3", "First paragraph.", ""]]);
+    await userEvent.click(screen.getByText("outer item", { exact: false }).first(), {
+      position: { x: 5, y: 5 },
+    });
+    expect(draft.cites()).toEqual([["L5", "outer item", ""]]);
+
+    await userEvent.click(page.getByRole("textbox", { name: "Comment on lines L5" }));
+    await userEvent.keyboard("Reword");
+    await userEvent.click(screen.getByText("42"));
+    expect(draft.cites()).toEqual([
+      ["L5", "outer item", "Reword"],
+      ["L10", "North\n42", ""],
+    ]);
+  });
+
+  it("cites the tapped source line without opening the editor", async () => {
+    using _settings = setup();
+    using _touch = touchScreen();
+    using draft = tapCiteDraft();
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const contents = "const one = 1;\nconst two = 2;\n\nconst four = 4;\n";
+    state.file = {
+      relativePath: "server.ts",
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+    };
+    await using _screen = await render(
+      <div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+        {filePreview("server.ts")}
+      </div>,
+    );
+    await userEvent.click(toggle());
+    const line = (number: number) =>
+      document
+        .querySelector("[data-file-tap-cite] diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${number}"]`);
+    await vi.waitFor(() => expect(line(2)).toBeTruthy());
+
+    await userEvent.click(line(2)!);
+    expect(draft.cites()).toEqual([["L2", "const two = 2;", ""]]);
+    expect(deepActiveElement()?.closest("[contenteditable]") ?? null).toBeNull();
+    await userEvent.click(line(4)!);
+    expect(draft.cites()).toEqual([["L4", "const four = 4;", ""]]);
+    // A tap on no text closes the box and keeps the cite, as a tap beside a message does.
+    await userEvent.click(line(3)!);
+    await expect.element(page.getByRole("textbox", { name: /Comment on/ })).not.toBeInTheDocument();
+    expect(draft.cites()).toEqual([["L4", "const four = 4;", ""]]);
+  });
+
+  it("is not offered with a mouse", async () => {
+    using _settings = setup();
+    await using screen = await render(markdownPreview(false, "First paragraph.\n", "notes.md"));
+    await expect.element(screen.getByText("First paragraph.")).toBeVisible();
+    await expect.element(toggle()).not.toBeInTheDocument();
   });
 });

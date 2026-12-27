@@ -58,6 +58,7 @@ function Harness(props: {
   readonly src: string;
   readonly filePath?: string;
   readonly sectionTitle?: string;
+  readonly tapCiteOn?: boolean;
 }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -76,6 +77,7 @@ function Harness(props: {
         anchor={dock}
         filePath={props.filePath ?? "report.html"}
         sectionTitle={props.sectionTitle}
+        tapCiteOn={props.tapCiteOn}
         composerDraftTarget={threadRef}
         environmentId={environmentId}
       />
@@ -238,5 +240,36 @@ describe("FileFrameCite", () => {
     const chip = page.getByRole("button", { name: "Cite selection", exact: true });
     await expect.element(chip).toBeVisible();
     expect(chip.element().closest("[data-file-cite-dock]")).not.toBeNull();
+  });
+
+  it("cites the tapped item with its source line while Cite items is on", async () => {
+    using _draft = clearsDraft();
+    using source = pageUrl();
+    const ready = pageReady();
+    await using _screen = await render(<Harness src={source.url} tapCiteOn />);
+    await ready;
+    const report = page.frameLocator(page.getByTitle("Report"));
+
+    await report.getByText("Neon").click();
+    await vi.waitFor(() =>
+      expect(draftReviewComments()).toEqual([
+        expect.objectContaining({
+          filePath: "report.html",
+          rangeLabel: "L4",
+          quote: expect.objectContaining({ exact: "Caption: Neon thumbnail sheet" }),
+        }),
+      ]),
+    );
+    await expect.element(page.getByRole("textbox", { name: "Comment on lines L4" })).toBeVisible();
+
+    await report.getByText("Pass two").click();
+    await vi.waitFor(() =>
+      expect(draftReviewComments()).toEqual([expect.objectContaining({ rangeLabel: "L3" })]),
+    );
+
+    await report.getByText("Words from a script").click();
+    await expect
+      .element(page.getByRole("button", { name: "Only text in the page source can be cited" }))
+      .toBeDisabled();
   });
 });

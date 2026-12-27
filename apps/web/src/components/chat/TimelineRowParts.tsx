@@ -6,6 +6,7 @@ import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TAP_CITE_OUTLINE_CLASS_NAME } from "./tapCiteOutline";
 import { TimelineRowCtx } from "./timelineRowContext";
 
 export const MESSAGE_HEADING_LEVEL = 3;
@@ -18,8 +19,7 @@ export function MessageAuthorHeading({ children }: { children: string }) {
 }
 
 /** Marks a message whose paragraphs and list items a tap cites while "Cite items" is on. */
-export const TAP_CITE_AREA_CLASS_NAME =
-  "rounded-md outline-1 -outline-offset-1 outline-primary/50 outline-dashed [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10";
+export const TAP_CITE_AREA_CLASS_NAME = `${TAP_CITE_OUTLINE_CLASS_NAME} rounded-md [&_:is(p,li)]:cursor-pointer [&_:is(p,li):active]:bg-primary/10`;
 
 /** "Cite items" on any message switches tap-to-cite for the whole thread. */
 export function TapCiteToggle({ text }: { text: string }) {

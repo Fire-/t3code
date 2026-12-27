@@ -45,6 +45,7 @@ export default function LargeFilePreview(props: {
   readonly revealRequestId: number;
   readonly wordWrap: boolean;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  readonly onTapLine?: ((line: ReadOnlySourceQuoteSelection | null) => void) | undefined;
 }) {
   const plain = props.delimiter !== null || props.sizeBytes > FULL_TEXT_MAX_BYTES;
   return plain ? <PlainViewer {...props} /> : <FullTextPreview {...props} />;
@@ -82,6 +83,7 @@ function FullTextPreview(props: Parameters<typeof LargeFilePreview>[0]) {
           onPostRender={props.onPostRender?.(file.done)}
           wordWrap={props.wordWrap}
           tokenizeMaxLength={highlight ? Number.POSITIVE_INFINITY : 0}
+          onTapLine={props.onTapLine}
           {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
         />
       )}

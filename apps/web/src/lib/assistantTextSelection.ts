@@ -278,30 +278,52 @@ function lineAroundCaret(item: Element, extent: Range, caret: Caret): Range | nu
 }
 
 /**
- * The paragraph or list item a tap landed on, captured as if it were selected. Taps on links,
- * code and controls belong to them. A list item leaves out its nested list. In the user's own
+ * The nearest block under `target` matching `items`, captured as if it were selected. Taps on
+ * links, code and controls belong to them. A list item leaves out its nested list.
+ */
+export function captureTappedBlock(
+  source: HTMLElement,
+  target: EventTarget | null,
+  items: string,
+  narrow?: (block: Element, extent: Range) => Range | null,
+): { selector: AssistantTextSelector; range: Range; nestedList: Element | undefined } | null {
+  if (!(target instanceof Element) || target.closest(TAP_CITE_PASSTHROUGH_SELECTOR)) return null;
+  const block = target.closest(items);
+  if (!block || !source.contains(block)) return null;
+  const range = block.ownerDocument.createRange();
+  range.selectNodeContents(block);
+  const nestedList =
+    block.tagName === "LI"
+      ? Array.from(block.children).find((child) => child.matches("ul, ol"))
+      : undefined;
+  if (nestedList) range.setEndBefore(nestedList);
+  const captured = captureRenderedTextRange(source, narrow?.(block, range) ?? range, true);
+  return captured === null ? null : { ...captured, nestedList };
+}
+
+/**
+ * The paragraph or list item a tap landed on, captured as if it were selected. In the user's own
  * message a tap takes just the line under `point`, and a citation's comment is an item of its own.
  */
 export function captureTappedAssistantBlock(
   target: EventTarget | null,
   point?: TapPoint,
 ): { source: HTMLElement; selector: AssistantTextSelector; range: Range } | null {
-  if (!(target instanceof Element) || target.closest(TAP_CITE_PASSTHROUGH_SELECTOR)) return null;
+  if (!(target instanceof Element)) return null;
   const source = target.closest<HTMLElement>("[data-assistant-citation-source]");
   if (!source) return null;
   const ownWords = citationSourceAuthor(source).author === "user";
-  const block = target.closest(ownWords ? "[data-citation-comment], li, p" : "li, p");
-  if (!block || !source.contains(block)) return null;
-  const range = block.ownerDocument.createRange();
-  range.selectNodeContents(block);
-  const nestedList = Array.from(block.children).find((child) => child.matches("ul, ol"));
-  if (block.tagName === "LI" && nestedList) range.setEndBefore(nestedList);
-  const caret = ownWords && point ? caretFromPoint(block.ownerDocument, point) : null;
-  const line = caret && lineAroundCaret(block, range, caret);
-  const captured = captureRenderedTextRange(source, line ?? range, true);
-  return captured === null ? null : { source, ...captured };
+  const captured = captureTappedBlock(
+    source,
+    target,
+    ownWords ? "[data-citation-comment], li, p" : "li, p",
+    (block, extent) => {
+      const caret = ownWords && point ? caretFromPoint(block.ownerDocument, point) : null;
+      return caret && lineAroundCaret(block, extent, caret);
+    },
+  );
+  return captured && { source, selector: captured.selector, range: captured.range };
 }
-
 /** What a tap cites in a response in "Cite items" mode, or null where the tap cites nothing. */
 export function captureTapCiteItem(
   target: EventTarget | null,

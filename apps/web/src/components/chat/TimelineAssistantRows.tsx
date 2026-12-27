@@ -525,6 +525,7 @@ export function HtmlRenderTimelineRow({
         <HtmlRenderFrame
           onCite={onCite}
           touchCiteAnchor={ctx.citeChipAnchor}
+          tapCiteOn={ctx.tapCiteOn}
           onAskInSideChat={onAskInSideChat}
           key={row.htmlRender.attachmentId}
           environmentId={ctx.activeThreadEnvironmentId}

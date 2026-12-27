@@ -1,3 +1,4 @@
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect, useRef } from "react";
@@ -10,7 +11,7 @@ import {
   type SelectionPoint,
 } from "~/lib/selectionActions";
 import { FileCiteControls, resolveSelectionActionPosition, useFileCite } from "./fileCiteControls";
-import { captureFileCiteSelection } from "./fileMarkdownCiteSelection";
+import { captureFileCiteSelection, captureFileCiteTap } from "./fileMarkdownCiteSelection";
 
 /**
  * Offers Cite over text selected in rendered file markdown; citing lands a file comment chip
@@ -28,24 +29,27 @@ export function FileMarkdownCite(props: {
    * dock sitting at the viewport's bottom edge; the composer dock already sits clear of it.
    */
   readonly raiseTouchChip?: boolean | undefined;
+  /** "Cite items" is on: a tap cites the tapped block. */
+  readonly tapCiteOn?: boolean | undefined;
   readonly filePath: string;
   readonly sourceText: string;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | undefined;
 }) {
-  const cite = useFileCite({ composerDraftTarget: props.composerDraftTarget });
+  const { content, tapCiteOn } = props;
+  const cite = useFileCite(props);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
 
   // File cites place themselves from the selection rect, so the release point is not used here.
   const update = useStableCallback((_release: SelectionPoint | null, touch: boolean) => {
     const viewport = props.viewport;
-    const content = props.content;
     if (!viewport || !content) return;
-    // A new selection settles any open form first, then offers Cite for itself.
-    cite.settleComment();
     const sourceText = props.sourceText;
     const captured = captureFileCiteSelection(content, window.getSelection(), sourceText);
+    // A new selection settles any open form first, then offers Cite for itself. A tap that selects
+    // nothing is left to citeTap, which may be about to replace the cite in that form.
+    if (captured !== null || !tapCiteOn) cite.settleComment();
     if (
       captured === null ||
       !isSelectionRectVisible(captured.range.getBoundingClientRect(), [
@@ -93,6 +97,25 @@ export function FileMarkdownCite(props: {
       actionsRef.current = null;
     };
   }, [getActionElement, props.viewport, setOffer, update]);
+
+  const citeTap = useStableCallback((event: MouseEvent) => {
+    const { sourceText } = props;
+    // A long press selects text, which the Cite chip offers instead.
+    if (!content || window.getSelection()?.isCollapsed === false) return;
+    const tapped = captureFileCiteTap(content, event.target, sourceText);
+    if (tapped === null || tapped.quote.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH) {
+      cite.settleComment();
+      return;
+    }
+    const { startLine, endLine, quote } = tapped;
+    cite.citeTapped({ startLine, endLine, quote, sourceText, position: null });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for taps on the rendered page, which another component draws
+  useEffect(() => {
+    if (!content || !tapCiteOn) return;
+    content.addEventListener("click", citeTap);
+    return () => content.removeEventListener("click", citeTap);
+  }, [citeTap, content, tapCiteOn]);
 
   if (!props.viewport || !props.content) return null;
 

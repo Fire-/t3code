@@ -3457,7 +3457,7 @@ describe("MessagesTimeline on touch", () => {
     await using screen = await renderAtEnd();
     let release!: () => void;
     await act(async () => {
-      release = holdCitationCommentOpen();
+      release = holdCitationCommentOpen(() => undefined);
     });
     using _comment = { [Symbol.dispose]: release };
     await vi.waitFor(() => expect(screen.list.getState().isFollowingEnd).toBe(true));
@@ -3476,7 +3476,7 @@ describe("MessagesTimeline on touch", () => {
     await using screen = await renderAtEnd({ working: true });
     let release!: () => void;
     await act(async () => {
-      release = holdCitationCommentOpen();
+      release = holdCitationCommentOpen(() => undefined);
     });
     using _comment = { [Symbol.dispose]: release };
     const scrollToEnd = vi.spyOn(screen.list, "scrollToEnd");

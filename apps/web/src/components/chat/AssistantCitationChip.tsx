@@ -30,6 +30,7 @@ import { useOwnerWindow } from "../../lib/ownerWindow";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
@@ -295,10 +296,6 @@ export function AssistantCitationChip({
       setPencil(undefined);
     };
   }, [commentOpen]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
-  useEffect(() => {
-    if (commentOpen) return holdCitationCommentOpen();
-  }, [commentOpen]);
   const settleDraft = (reason: string): boolean => {
     const dismissal = resolveAssistantCitationCommentDismissal({
       reason,
@@ -323,16 +320,26 @@ export function AssistantCitationChip({
   };
   // Closing an empty new cite keeps its chip, and the tap's click is about to cite the tapped
   // item; staying open lets that cite take this one's place. A typed comment closes and saves.
-  const yieldsToTappedItem = (reason: string, event: Event | undefined): boolean =>
-    reason === "outside-press" &&
+  const isEmptyNewCite = (): boolean =>
     commentEditor?.onYieldToNextCite !== undefined &&
     !citation.comment &&
     !draftCommentRef.current?.trim() &&
-    editorRef.current?.active() !== true &&
+    editorRef.current?.active() !== true;
+  const yieldsToTappedItem = (reason: string, event: Event | undefined): boolean =>
+    reason === "outside-press" &&
+    isEmptyNewCite() &&
     captureTapCiteItem(
       event?.target ?? null,
       event instanceof MouseEvent ? { x: event.clientX, y: event.clientY } : undefined,
     ) !== null;
+  const settleForNextCite = useStableCallback(() => {
+    if (isEmptyNewCite()) commentEditor?.onYieldToNextCite?.();
+    else if (settleDraftOnClose("outside-press")) commentEditor?.onOpenChange(false);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
+  useEffect(() => {
+    if (commentOpen) return holdCitationCommentOpen(settleForNextCite);
+  }, [commentOpen, settleForNextCite]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the cited DOM source while the comment editor is open and reacts when it disappears
   useEffect(() => {
     const trigger = commentTriggerRef.current;

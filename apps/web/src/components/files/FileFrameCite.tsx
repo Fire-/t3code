@@ -1,12 +1,21 @@
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { readFrameSelection, type FrameSelectionReport } from "@t3tools/shared/htmlRender";
+import {
+  readFrameSelection,
+  readFrameTapCite,
+  type FrameSelectionReport,
+} from "@t3tools/shared/htmlRender";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import type { DraftId } from "~/composerDraftStore";
 import { isSelectionRectVisible } from "~/lib/selectionActions";
-import { clearFrameSelection } from "./BrowserDocumentFrame";
-import { FileCiteControls, resolveSelectionActionPosition, useFileCite } from "./fileCiteControls";
+import { clearFrameSelection, setFrameTapCiteMode } from "./BrowserDocumentFrame";
+import {
+  FileCiteControls,
+  resolveSelectionActionPosition,
+  useFileCite,
+  type FileCiteOffer,
+} from "./fileCiteControls";
 import { resolveFileCiteLineRange } from "./fileMarkdownCite.logic";
 import {
   htmlCiteExcerpt,
@@ -35,12 +44,19 @@ type LoadedSource = { readonly html: string; readonly projection: HtmlTextProjec
  */
 function useFrameCiteSelection(options: {
   readonly host: HTMLElement | null;
+  readonly tapCiteOn: boolean;
   readonly onSelection: (selection: FrameCiteSelection) => void;
+  readonly onTap: (tapped: {
+    readonly text: string;
+    readonly match: HtmlCiteMatch | null;
+    readonly source: string;
+  }) => void;
   readonly onClear: () => void;
 }) {
   const onSelection = useEffectEvent(options.onSelection);
+  const onTap = useEffectEvent(options.onTap);
   const onClear = useEffectEvent(options.onClear);
-  const { host } = options;
+  const { host, tapCiteOn } = options;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for selection reports from the frames under host
   useEffect(() => {
     if (host === null) return;
@@ -59,13 +75,32 @@ function useFrameCiteSelection(options: {
     };
     let reportedText: string | null = null;
     let latest = 0;
+    let latestTap = 0;
     const onMessage = (event: MessageEvent) => {
+      const tapped = tapCiteOn ? readFrameTapCite(event.data) : undefined;
       const report = readFrameSelection(event.data);
-      if (report === undefined) return;
+      if (report === undefined && tapped === undefined) return;
       const frame = Array.from(host.querySelectorAll("iframe")).find(
         (candidate) => candidate.contentWindow === event.source && !candidate.inert,
       );
       if (frame === undefined) return;
+      if (tapped !== undefined) {
+        if (
+          frame.ownerDocument.activeElement !== frame ||
+          view.navigator.userActivation?.isActive === false
+        ) {
+          return;
+        }
+        latestTap += 1;
+        const ticket = latestTap;
+        void load(frame.src).then((loaded) => {
+          if (ticket !== latestTap || loaded === null || !frame.isConnected) return;
+          const match = matchHtmlCiteQuote(loaded.projection, tapped);
+          onTap({ text: tapped.text, match, source: loaded.html });
+        });
+        return;
+      }
+      if (report === undefined) return;
       latest += 1;
       if (report === null) {
         reportedText = null;
@@ -90,8 +125,37 @@ function useFrameCiteSelection(options: {
       });
     };
     view.addEventListener("message", onMessage);
-    return () => view.removeEventListener("message", onMessage);
-  }, [host]);
+    // Load events do not bubble. Each revision of the page loads in a frame of its own.
+    const onLoad = (event: Event) => {
+      if (event.target instanceof HTMLIFrameElement) setFrameTapCiteMode(event.target, tapCiteOn);
+    };
+    host.addEventListener("load", onLoad, true);
+    for (const frame of host.querySelectorAll("iframe")) setFrameTapCiteMode(frame, tapCiteOn);
+    return () => {
+      view.removeEventListener("message", onMessage);
+      host.removeEventListener("load", onLoad, true);
+    };
+  }, [host, tapCiteOn]);
+}
+
+/** What a cite of `text` in the page takes from the page's source. */
+function frameCiteQuote(
+  text: string,
+  match: HtmlCiteMatch | null,
+  source: string,
+): Omit<FileCiteOffer, "position"> {
+  const lines =
+    match === null ? null : resolveFileCiteLineRange(source, match.sourceStart, match.sourceEnd);
+  return {
+    startLine: lines?.startLine ?? 1,
+    endLine: lines?.endLine ?? 1,
+    quote: match?.quote ?? { text, prefix: "", suffix: "" },
+    sourceText:
+      match === null || lines === null
+        ? ""
+        : htmlCiteExcerpt(source, match.sourceStart, match.sourceEnd, lines.startLine),
+    ...(lines === null ? { notInSource: true as const } : {}),
+  };
 }
 
 /** Where a frame's viewport starts in the app's viewport. */
@@ -110,16 +174,19 @@ export function FileFrameCite(props: {
   /** Where the touch chip and its comment form dock: the composer dock, or the file surface. */
   readonly anchor: HTMLElement | null;
   readonly raiseTouchChip?: boolean | undefined;
+  /** "Cite items" is on: a tap in the page cites the tapped item. */
+  readonly tapCiteOn?: boolean | undefined;
   readonly filePath: string;
   readonly sectionTitle?: string | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly environmentId: EnvironmentId;
   readonly projectId?: ProjectId | undefined;
 }) {
-  const cite = useFileCite({ composerDraftTarget: props.composerDraftTarget });
+  const cite = useFileCite(props);
   const citedFrame = useRef<HTMLIFrameElement | null>(null);
   useFrameCiteSelection({
     host: props.host,
+    tapCiteOn: props.tapCiteOn === true,
     onSelection: ({ frame, report, match, source }) => {
       // A new selection settles any open form first, then offers Cite for itself.
       cite.settleComment();
@@ -135,19 +202,8 @@ export function FileFrameCite(props: {
         return;
       }
       citedFrame.current = frame;
-      const lines =
-        match === null
-          ? null
-          : resolveFileCiteLineRange(source, match.sourceStart, match.sourceEnd);
       cite.setOffer({
-        startLine: lines?.startLine ?? 1,
-        endLine: lines?.endLine ?? 1,
-        quote: match?.quote ?? { text: report.text, prefix: "", suffix: "" },
-        sourceText:
-          match === null || lines === null
-            ? ""
-            : htmlCiteExcerpt(source, match.sourceStart, match.sourceEnd, lines.startLine),
-        ...(lines === null ? { notInSource: true as const } : {}),
+        ...frameCiteQuote(report.text, match, source),
         position: report.touch
           ? null
           : resolveSelectionActionPosition({
@@ -156,6 +212,15 @@ export function FileFrameCite(props: {
               viewport: { width: window.innerWidth, height: window.innerHeight },
             }),
       });
+    },
+    onTap: ({ text, match, source }) => {
+      const tapped = { ...frameCiteQuote(text, match, source), position: null };
+      if (!tapped.notInSource) {
+        cite.citeTapped(tapped);
+        return;
+      }
+      cite.settleComment();
+      cite.setOffer(tapped);
     },
     onClear: () => cite.setOffer(null),
   });
@@ -182,7 +247,6 @@ export function FileFrameCite(props: {
       anchor={props.anchor}
       raiseTouchChip={props.raiseTouchChip}
       filePath={props.filePath}
-      sectionTitle={props.sectionTitle}
       composerDraftTarget={props.composerDraftTarget}
       environmentId={props.environmentId}
       projectId={props.projectId}

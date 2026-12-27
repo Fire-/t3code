@@ -140,6 +140,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { setTapCiteMode, useTapCiteMode } from "~/tapCiteStore";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -584,10 +585,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   useLayoutEffect(() => {
     if (keyboardMayResizeList) listRef.current?.cancelScroll();
   }, [keyboardMayResizeList, listRef]);
-  const [tapCite, setTapCite] = useState<{
-    /** When the newest message of that moment was written; null until the next render reads it. */
-    readonly since: string | null;
-  } | null>(null);
+  const tapCiteMode = useTapCiteMode(routeThreadKey);
+  /** When the newest message was written as the mode came on; null until the next render reads it. */
+  const [tapCiteSince, setTapCiteSince] = useState<string | null>(null);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -613,7 +613,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
     setFullscreenAppRowId(null);
-    setTapCite(null);
+    setTapCiteSince(null);
     paintedRunFolds = rememberedPosition?.disclosures?.runs ?? INITIAL_RUN_FOLDS;
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
@@ -899,18 +899,28 @@ const ConversationTimeline = memo(function ConversationTimeline({
         };
   // Sending a message ends the mode. Only a newer one counts: loading older history can bring
   // an earlier message of the user's into the list.
-  if (tapCite !== null) {
-    if (tapCite.since === null) {
-      const newest = rows.findLast((row) => row.kind === "message");
-      setTapCite({ since: newest?.kind === "message" ? newest.message.createdAt : "" });
-    } else {
-      const own = rows.findLast(timelineRowIsOwnUserMessage);
-      if (own && own.message.createdAt > tapCite.since) setTapCite(null);
-    }
+  if (!tapCiteMode) {
+    if (tapCiteSince !== null) setTapCiteSince(null);
+  } else if (tapCiteSince === null) {
+    const newest = rows.findLast((row) => row.kind === "message");
+    setTapCiteSince(newest?.kind === "message" ? newest.message.createdAt : "");
   }
+  const newestOwn =
+    tapCiteMode && tapCiteSince !== null ? rows.findLast(timelineRowIsOwnUserMessage) : undefined;
+  const tapCiteEnded =
+    newestOwn !== undefined && tapCiteSince !== null && newestOwn.message.createdAt > tapCiteSince;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sent message arrives from the server, with no event here, and the file panel shares this mode
+  useEffect(() => {
+    if (tapCiteEnded) setTapCiteMode(routeThreadKey, false);
+  }, [routeThreadKey, tapCiteEnded]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the mode lives outside React and must not outlast this view of the thread
+  useEffect(() => {
+    setTapCiteMode(routeThreadKey, false);
+    return () => setTapCiteMode(routeThreadKey, false);
+  }, [routeThreadKey]);
   const canTapCite =
     coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
-  const tapCiteOn = !identityChanged && canTapCite && tapCite !== null;
+  const tapCiteOn = !identityChanged && canTapCite && tapCiteMode && !tapCiteEnded;
   const tapCiteTarget = (target: EventTarget, point: TapPoint) => {
     if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
     // A long press selects text, which the Cite chip offers instead.
@@ -1635,7 +1645,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
     tapCiteOn,
-    onToggleTapCite: canTapCite ? () => setTapCite(tapCiteOn ? null : { since: null }) : undefined,
+    onToggleTapCite: canTapCite ? () => setTapCiteMode(routeThreadKey, !tapCiteOn) : undefined,
   };
   const compactionAwaitingRow =
     isCompacting &&

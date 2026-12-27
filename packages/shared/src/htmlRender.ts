@@ -16,6 +16,8 @@ import {
   OPEN_IMAGE_METHOD,
   SELECTION_METHOD,
   CLEAR_SELECTION_METHOD,
+  TAP_CITE_METHOD,
+  TAP_CITE_MODE_METHOD,
   THEME_FRAGMENT_KEY,
   CONTAIN_SCROLL_FRAGMENT_KEY,
   INERT_LINKS_FRAGMENT_KEY,
@@ -29,6 +31,7 @@ import {
   escape,
   nativeOpenImage,
   selection,
+  tapCite,
   filePreviewScroll,
 } from "./htmlRender/assets.generated.ts";
 import { graphemeCutIndex } from "./String.ts";
@@ -725,6 +728,31 @@ export function frameClearSelectionMessage() {
   return { jsonrpc: "2.0", method: CLEAR_SELECTION_METHOD } as const;
 }
 
+/** Turns "Cite items" on or off in a sandboxed page; while on, a tap reports the tapped item. */
+export function frameTapCiteModeMessage(on: boolean) {
+  return { jsonrpc: "2.0", method: TAP_CITE_MODE_METHOD, params: { on } } as const;
+}
+
+/** The item a page says the reader tapped, with the text around it. A claim, like a selection. */
+export function readFrameTapCite(
+  data: unknown,
+): Pick<FrameSelectionReport, "text" | "before" | "after"> | undefined {
+  if (typeof data !== "object" || data === null) return undefined;
+  const { jsonrpc, method, params } = data as Record<string, unknown>;
+  if (jsonrpc !== "2.0" || method !== TAP_CITE_METHOD) return undefined;
+  if (typeof params !== "object" || params === null) return undefined;
+  const { text, before, after } = params as Record<string, unknown>;
+  return typeof text === "string" &&
+    text.trim() !== "" &&
+    text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH &&
+    typeof before === "string" &&
+    before.length <= FRAME_SELECTION_CONTEXT_LENGTH &&
+    typeof after === "string" &&
+    after.length <= FRAME_SELECTION_CONTEXT_LENGTH
+    ? { text, before, after }
+    : undefined;
+}
+
 export interface FilePreviewScroll {
   readonly x: number;
   readonly y: number;
@@ -736,7 +764,7 @@ export interface FilePreviewScroll {
  * scroll position across the reload that follows each workspace change. It also carries the
  * selection reporter, so a cite can quote the page.
  */
-export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>${filePreviewScroll}</script>${FRAME_SELECTION_SCRIPT}`;
+export const FILE_PREVIEW_SCROLL_SCRIPT = `<script>${filePreviewScroll}${tapCite}</script>${FRAME_SELECTION_SCRIPT}`;
 
 export function readFilePreviewScroll(data: unknown): FilePreviewScroll | undefined {
   if (typeof data !== "object" || data === null) return undefined;
@@ -767,7 +795,7 @@ export function filePreviewRestoreScrollMessage(scroll: FilePreviewScroll) {
 }
 
 export const HTML_RENDER_SELECTION_PARAM = "t3-selection";
-export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}</script>`;
+export const HTML_RENDER_SELECTION_SCRIPT = `<script>${selection}${tapCite}</script>`;
 export const HTML_RENDER_NATIVE_SELECTION_SCRIPT = `${selection}true;`;
 
 export function readHtmlRenderSelection(data: unknown) {

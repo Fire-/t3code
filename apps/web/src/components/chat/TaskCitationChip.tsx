@@ -17,6 +17,7 @@ import { createContext, useEffect, useRef, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { textDirection } from "~/textDirection";
 import { ContextChip, ContextChipAction, ContextChipLabel } from "../ContextChip";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -97,10 +98,6 @@ export function TaskCitationChip({
   useEffect(() => {
     if (!commentOpen) draftCommentRef.current = null;
   }, [commentOpen]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
-  useEffect(() => {
-    if (commentOpen) return holdCitationCommentOpen();
-  }, [commentOpen]);
   const settleDraft = (reason: string): boolean => {
     const dismissal = resolveAssistantCitationCommentDismissal({
       reason,
@@ -120,6 +117,13 @@ export function TaskCitationChip({
       });
     return !finishing && settleDraft(reason);
   };
+  const settleForNextCite = useStableCallback(() => {
+    if (settleDraftOnClose("outside-press")) commentEditor?.onOpenChange(false);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the timeline a comment box is open, so it stops pinning its end through soft keyboard resizes
+  useEffect(() => {
+    if (commentOpen) return holdCitationCommentOpen(settleForNextCite);
+  }, [commentOpen, settleForNextCite]);
   const label = taskCitationLabel(taskCitation);
   const staleLabel =
     staleness?.kind === "gone"

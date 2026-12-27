@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-let openCount = 0;
+/** One entry per open comment box: how it makes way for a cite its own press handling cannot see. */
+const openBoxes = new Set<{ readonly settle: () => void }>();
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -14,20 +15,25 @@ function subscribe(listener: () => void) {
   };
 }
 
-const getSnapshot = () => openCount > 0;
+const getSnapshot = () => openBoxes.size > 0;
 const getServerSnapshot = () => false;
 
 /** Marks a citation comment box open until the returned release runs. */
-export function holdCitationCommentOpen(): () => void {
-  openCount += 1;
+export function holdCitationCommentOpen(settle: () => void): () => void {
+  const box = { settle };
+  openBoxes.add(box);
   notify();
-  let released = false;
   return () => {
-    if (released) return;
-    released = true;
-    openCount -= 1;
-    notify();
+    if (openBoxes.delete(box)) notify();
   };
+}
+
+/**
+ * Readies open comment boxes for a cite tapped inside a sandboxed page, whose presses never reach
+ * the app: a typed comment is saved, and an empty new cite gives its place to the next one.
+ */
+export function settleCitationComments(): void {
+  for (const box of openBoxes) box.settle();
 }
 
 /** Whether any citation comment box is open, in any composer. */

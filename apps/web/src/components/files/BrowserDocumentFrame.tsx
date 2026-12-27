@@ -1,6 +1,8 @@
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import { AssistantSelectionMenu } from "../chat/AssistantSelectionMenu";
 import { CiteButton } from "../chat/AssistantSelectionToolbar";
+import { settleCitationComments } from "../chat/citationCommentPresence";
+import { TAP_CITE_OUTLINE_CLASS_NAME } from "../chat/tapCiteOutline";
 import {
   intersectSelectionRects,
   resolveSelectionToolbarPosition,
@@ -18,6 +20,8 @@ import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
   frameClearSelectionMessage,
+  frameTapCiteModeMessage,
+  readFrameTapCite,
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
@@ -282,6 +286,13 @@ export function clearFrameSelection(frame: HTMLIFrameElement) {
   postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameClearSelectionMessage());
 }
 
+/** Tells the page whether a tap on an item should report it. */
+export function setFrameTapCiteMode(frame: HTMLIFrameElement, on: boolean) {
+  const page = frame.contentWindow;
+  if (page === null) return;
+  postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameTapCiteModeMessage(on));
+}
+
 // URL renewals keep a revision's first URL, so they do not discard form input or scroll. A new
 // revision loads beneath the page on screen, takes its scroll position and replaces it once
 // painted, so no blank frame shows and the reader keeps their place.
@@ -385,6 +396,8 @@ export function HtmlRenderDocument(props: {
   readonly onCite?: ((text: string, touch?: boolean) => boolean) | undefined;
   /** Where Cite docks for a touch selection; Android's own menu covers the spot beside it. */
   readonly touchCiteAnchor?: HTMLElement | null | undefined;
+  /** "Cite items" is on: a tap in the page cites the tapped item through `onCite`. */
+  readonly tapCiteOn?: boolean | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -442,6 +455,12 @@ export function HtmlRenderDocument(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const tapCiteOn = props.tapCiteOn === true && props.onCite !== undefined;
+  const postTapCiteMode = () => {
+    if (frameRef.current) setFrameTapCiteMode(frameRef.current, tapCiteOn);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the sandboxed iframe's window whether a tap cites
+  useEffect(postTapCiteMode, [frameRef, tapCiteOn]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -561,6 +580,12 @@ export function HtmlRenderDocument(props: {
     }
     const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
+    const tapped = tapCiteOn ? readFrameTapCite(event.data) : undefined;
+    if (tapped !== undefined) {
+      settleCitationComments();
+      if (props.onCite?.(tapped.text, true)) props.onSelectionHandled?.();
+      return;
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -625,9 +650,15 @@ export function HtmlRenderDocument(props: {
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();
+          postTapCiteMode();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", reveal, props.className)}
+        className={cn(
+          "border-0 scheme-light",
+          tapCiteOn && TAP_CITE_OUTLINE_CLASS_NAME,
+          reveal,
+          props.className,
+        )}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
       {selection?.touch && props.onCite && props.touchCiteAnchor
