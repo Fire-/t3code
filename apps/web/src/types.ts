@@ -6,10 +6,11 @@ import type {
   ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type {
-  ChatFileAttachment as ContractChatFileAttachment,
-  ChatImageAttachment as ContractChatImageAttachment,
-  ChatUnknownAttachment as ContractChatUnknownAttachment,
+import {
+  type ChatFileAttachment as ContractChatFileAttachment,
+  type ChatImageAttachment as ContractChatImageAttachment,
+  type ChatUnknownAttachment as ContractChatUnknownAttachment,
+  isImageOriginalAttachment,
 } from "@t3tools/contracts/chatAttachment";
 import type {
   OrchestrationV2Actor,
@@ -69,6 +70,13 @@ export function isImageAttachment(attachment: ChatAttachment): attachment is Cha
 export function isFileAttachment(attachment: ChatAttachment): attachment is ChatFileAttachment {
   // Keep disjoint from isImageAttachment so independently filtered sets do not render legacy images twice.
   return attachment.type === "file" && !isImageAttachment(attachment);
+}
+
+/** Images a message draws. A shrunk image's kept original opens when its copy is expanded. */
+export function isShownImageAttachment(
+  attachment: ChatAttachment,
+): attachment is ChatImageAttachment {
+  return isImageAttachment(attachment) && !isImageOriginalAttachment(attachment);
 }
 
 export function isVideoAttachment(attachment: ChatFileAttachment): boolean {
