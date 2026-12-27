@@ -12,6 +12,7 @@ import {
   threadLinkCandidates,
   type ThreadLink,
 } from "@t3tools/shared/threadLinks";
+import { SHARE_LINK_APP_URL } from "@t3tools/shared/connectAuth";
 import { unknownThreadLinkLabel } from "@t3tools/shared/threadLinksCopy";
 import { resolveLinkedThreadOpen } from "@t3tools/client-runtime/linked-thread";
 
@@ -140,7 +141,7 @@ export function MarkdownThreadLink(props: {
               />
             }
             aria-label={gt`Thread, ${{ title }}`}
-            data-markdown-copy={formatHostedThreadLink(writtenRef, title, configuredHostedAppUrl())}
+            data-markdown-copy={formatHostedThreadLink(writtenRef, title, SHARE_LINK_APP_URL)}
           >
             <MessagesSquareIcon />
             <ContextChipLabel>{title}</ContextChipLabel>
@@ -160,7 +161,7 @@ export function MarkdownThreadLink(props: {
     <ThreadContextChip
       record={{ ...ref, title }}
       projectId={resolved?.metadata.projectId ?? null}
-      copyMarkdown={formatHostedThreadLink(ref, title, configuredHostedAppUrl())}
+      copyMarkdown={formatHostedThreadLink(ref, title, SHARE_LINK_APP_URL)}
     />
   );
 }

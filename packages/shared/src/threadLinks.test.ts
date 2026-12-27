@@ -7,7 +7,9 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import type { M } from "gt-i18n";
 
+import { SHARE_LINK_APP_URL } from "./connectAuth.ts";
 import {
+  formatHostedThreadLink,
   formatThreadLink,
   guessThreadLinkRef,
   hostedThreadLink,
@@ -358,6 +360,22 @@ describe("hosted thread links", () => {
     expect(parseThreadLinkHref("https://app.t3.codes/threads/env-1")).toBeNull();
     expect(parseThreadLinkHref("https://app.t3.codes/env-1/thread-1")).toBeNull();
     expect(parseThreadLinkHref("https://evil.test/threads/env-1/thread-1")).toBeNull();
+  });
+
+  it("reads links copied for the share origin like hosted ones", () => {
+    const thread = ref("env.1", "mcp:delegated");
+    const link = formatHostedThreadLink(thread, "Fix login", SHARE_LINK_APP_URL);
+    expect(link).toBe("[Fix login](https://go.fire.ad/threads/env%2E1/mcp%3Adelegated)");
+    expect(threadLinkRefs(link, local)).toEqual([thread]);
+    expect(
+      relabelThreadLinks(
+        "See https://go.fire.ad/threads/there/t1.",
+        local,
+        titlesIn({ there: { t1: "There" } }),
+      ),
+    ).toBe("See [There](t3-thread://v2/there/t1).");
+    expect(parseThreadLinkHref("https://go.fire.ad/threads/env-1/thread-1?prompt=go")).toBeNull();
+    expect(parseThreadLinkHref("https://go.fire.ad.evil.test/threads/env-1/thread-1")).toBeNull();
   });
 
   it("titles hosted links in every Markdown form and writes them as v2 links", () => {
