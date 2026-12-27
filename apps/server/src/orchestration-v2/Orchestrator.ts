@@ -17346,7 +17346,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (run.status === "running" || candidate.status === "running" || hasBackgroundWork),
       ) ?? (hasBackgroundWork ? yield* latestProviderTurn(providerThread.id) : undefined);
     const now = yield* DateTime.now;
-    const pendingAutoRetry = projection.thread.autoRetry;
+    const pendingAutoRetry = projection.thread.autoRetry ?? null;
     if (pendingAutoRetry !== null && command.holdQueue !== true) {
       yield* emit(
         events,
