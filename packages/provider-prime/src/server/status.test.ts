@@ -59,6 +59,7 @@ const MINISTRAL_3B = {
 
 interface FakePrimeOptions {
   readonly versionOutput?: string;
+  readonly versionExitCode?: number;
   readonly missingBinary?: boolean;
   readonly models?: ReadonlyArray<Record<string, unknown>>;
   readonly modelsError?: string;
@@ -70,6 +71,7 @@ interface FakePrimeOptions {
 interface SpawnRecord {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
+  readonly env?: Readonly<Record<string, unknown>> | undefined;
 }
 
 function finishedProcess(input: {
@@ -170,8 +172,8 @@ function makeFakePrime(options: FakePrimeOptions = {}) {
   const spawns: Array<SpawnRecord> = [];
   const received: Array<Record<string, unknown>> = [];
   const spawner = ChildProcessSpawner.make((command) => {
-    const record = ChildProcess.isStandardCommand(command)
-      ? { command: command.command, args: command.args.map(String) }
+    const record: SpawnRecord = ChildProcess.isStandardCommand(command)
+      ? { command: command.command, args: command.args.map(String), env: command.options.env }
       : { command: "", args: [] };
     spawns.push(record);
     if (options.missingBinary === true) {
@@ -188,6 +190,7 @@ function makeFakePrime(options: FakePrimeOptions = {}) {
       return Effect.succeed(
         finishedProcess({
           stdout: options.versionOutput ?? "1.0.0\n",
+          exitCode: options.versionExitCode ?? 0,
           answered: Effect.sleep(options.versionDelay ?? 0),
         }),
       );
@@ -497,6 +500,34 @@ describe("checkPrimeProviderStatus", () => {
       assert.equal(snapshot.installed, false);
       assert.equal(snapshot.version, null);
     }),
+  );
+
+  it.effect(
+    "keeps mise from installing Prime on `--version` without marking the daemon offline",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakePrime();
+        yield* runStatus(fake, { PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true) });
+
+        const offline = (spawn: SpawnRecord) => spawn.env?.["MISE_OFFLINE"];
+        assert.deepEqual(
+          fake.spawns.filter((spawn) => spawn.args.includes("--version")).map(offline),
+          ["1"],
+        );
+        // An RPC probe can start Prime's daemon, whose environment every later session inherits.
+        assert.deepEqual(rpcSpawns(fake).map(offline), [undefined]);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reports no version when `--version` fails, as with a mise shim's error", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* runStatus(
+        makeFakePrime({ versionOutput: "mise ERROR Version: 2026.11.5\n", versionExitCode: 1 }),
+        {},
+      );
+      assert.equal(snapshot.status, "error");
+      assert.equal(snapshot.version, null);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("[VAL-STATUS-005] a missing binary reports not installed with Prime's installer", () =>

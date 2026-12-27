@@ -34,8 +34,9 @@ import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderL
 import {
   buildServerProvider,
   isCommandMissingCause,
-  parseGenericCliVersion,
+  parseCliVersionResult,
   providerModelsFromSettings,
+  providerProbeEnvironment,
   spawnAndCollect,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
@@ -364,7 +365,12 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
     });
   }
 
-  const versionResult = yield* runPrimeVersionCommand(primeSettings, environment).pipe(
+  // Only `--version` runs offline: an RPC probe can start the daemon, and every later session would
+  // inherit MISE_OFFLINE from it.
+  const versionResult = yield* runPrimeVersionCommand(
+    primeSettings,
+    providerProbeEnvironment(environment),
+  ).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("prime", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
@@ -396,7 +402,7 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
   }
 
   const versionOutput = versionResult.success.value;
-  const version = parseGenericCliVersion(`${versionOutput.stdout}\n${versionOutput.stderr}`);
+  const version = parseCliVersionResult(versionOutput);
   if (versionOutput.code !== 0) {
     return draft({
       installed: true,
