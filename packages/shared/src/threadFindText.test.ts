@@ -408,3 +408,10 @@ it("keeps inline and prose drive paths as written on a host that cannot open the
     "Open app.ts · C:/work · L42, a.md and app.ts · work/src.",
   ]);
 });
+
+it("searches a wikilink by the text it shows", () => {
+  const find = (text: string) =>
+    searchableMessageSegments({ role: "assistant", text, streaming: false }, "/repo");
+  expect(find("See [[Tooling Index|the tools note]] next")).toEqual(["See the tools note next"]);
+  expect(find("See [[Tooling Index#Mise]] next")).toEqual(["See Tooling Index > Mise next"]);
+});
