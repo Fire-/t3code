@@ -55,6 +55,19 @@ export function webhookDedupeDraftChanged(draft: WebhookDedupeDraft): boolean {
   );
 }
 
+export interface WebhookAcceptFilesDraft {
+  readonly acceptFiles: boolean;
+  /** Whether the task accepted files when the form opened. */
+  readonly savedAcceptFiles: boolean;
+}
+
+/** Sends `false` only to turn a stored opt-in off, so other tasks save exactly as before. */
+export function webhookAcceptFilesField(draft: WebhookAcceptFilesDraft): {
+  readonly acceptFiles?: boolean;
+} {
+  return draft.acceptFiles || draft.savedAcceptFiles ? { acceptFiles: draft.acceptFiles } : {};
+}
+
 /**
  * One editable filter row. `in` takes a comma-separated list, which is
  * lossless because list values can't contain commas; `exists` ignores the value.

@@ -1,15 +1,23 @@
+import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
+import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no generateKeyPairSync.
 import * as NodeCrypto from "node:crypto";
+import * as NodeV8 from "node:v8";
+import * as NodeVM from "node:vm";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Etag from "effect/http/Etag";
 import * as HttpPlatform from "effect/http/HttpPlatform";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -31,13 +39,21 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Workflows from "../workflows/Workflows.ts";
-import { makeScheduledTaskServiceLayer } from "../../testkit/ScheduledTaskHarness.ts";
+import { makeThread } from "../../testkit/PersistenceFixtures.ts";
+import {
+  makeScheduledTaskServiceLayer,
+  type ScheduledTaskDepsOptions,
+} from "../../testkit/ScheduledTaskHarness.ts";
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as RelayDeliveryProof from "./RelayDeliveryProof.ts";
 import {
   ScheduledTaskService,
   type WebhookTriggerRequest,
   type WebhookTriggerResult,
 } from "./ScheduledTaskService.ts";
+import { WEBHOOK_MAX_FILES } from "./webhookFiles.ts";
 import { WEBHOOK_MAX_BODY_BYTES } from "./webhookRoute.ts";
 import * as WebhookRoute from "./webhookRoute.ts";
 
@@ -84,9 +100,10 @@ const relayProof = Effect.fn("relayProof")(function* (claims: {
 });
 
 const makeWebhookRouteHarness = (
-  trigger: (
+  trigger?: (
     request: WebhookTriggerRequest,
   ) => Effect.Effect<WebhookTriggerResult, ScheduledTaskError>,
+  serviceOptions: ScheduledTaskDepsOptions = {},
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -108,16 +125,14 @@ const makeWebhookRouteHarness = (
         Layer.mergeAll(layerConfig, layerSecretStore, ServerSettings.layerTest(), layerNode),
       ),
     );
-    const layerObservedScheduledTasks = Layer.effect(
+    const services = yield* Layer.build(makeScheduledTaskServiceLayer(serviceOptions)).pipe(
+      Effect.orDie,
+    );
+    const real = Context.get(services, ScheduledTaskService);
+    const layerObservedScheduledTasks = Layer.succeed(
       ScheduledTaskService,
-      Effect.map(Effect.service(ScheduledTaskService), (real) =>
-        ScheduledTaskService.of({
-          ...real,
-          triggerWebhook: trigger,
-        }),
-      ),
-    ).pipe(Layer.provide(makeScheduledTaskServiceLayer()));
-
+      trigger === undefined ? real : ScheduledTaskService.of({ ...real, triggerWebhook: trigger }),
+    );
     const layerWorkflows = Layer.succeed(
       Workflows.Workflows,
       Workflows.Workflows.of({
@@ -163,8 +178,24 @@ const makeWebhookRouteHarness = (
     );
     const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    return { handler, environmentId, workflowDeliveries };
+    return { handler, environmentId, workflowDeliveries, services };
   });
+
+const seedThread = Effect.fn("seedThread")(function* (threadId: ThreadId, projectId: ProjectId) {
+  const eventSink = yield* EventSink.EventSinkV2;
+  const now = yield* DateTime.now;
+  yield* eventSink.write({
+    events: [
+      {
+        id: EventId.make(`seed:thread:${threadId}`),
+        type: "thread.created",
+        threadId,
+        occurredAt: now,
+        payload: makeThread(threadId, now, { projectId }),
+      },
+    ],
+  });
+});
 
 const post = (
   path: string,
@@ -350,6 +381,340 @@ describe("webhook route", () => {
         );
         expect(streamed.status).toBe(413);
         expect(calls).toBe(0);
+      }),
+    ),
+  );
+});
+
+const encoder = new TextEncoder();
+
+const multipart = (parts: ReadonlyArray<Uint8Array | string>, boundary = "hex-report") => ({
+  headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+  head: (name: string, filename?: string) =>
+    encoder.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${name}"${filename === undefined ? "" : `; filename="${filename}"`}\r\n\r\n`,
+    ),
+  parts,
+  tail: encoder.encode(`--${boundary}--\r\n`),
+});
+
+const formBody = (form: FormData) =>
+  Effect.promise(async () => {
+    const request = new Request("http://hook.local", { method: "POST", body: form });
+    return {
+      headers: { "content-type": request.headers.get("content-type")! },
+      body: new Uint8Array(await request.arrayBuffer()),
+    };
+  });
+
+/** 16 kHz mono 16-bit PCM, the shape Hex's debug report sends. */
+const makeWav = (samples: number) => {
+  const bytes = new Uint8Array(44 + samples * 2);
+  const view = new DataView(bytes.buffer);
+  bytes.set(encoder.encode("RIFF"), 0);
+  view.setUint32(4, 36 + samples * 2, true);
+  bytes.set(encoder.encode("WAVEfmt "), 8);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16_000, true);
+  view.setUint32(28, 32_000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  bytes.set(encoder.encode("data"), 36);
+  view.setUint32(40, samples * 2, true);
+  for (let index = 0; index < samples; index += 1) {
+    view.setInt16(44 + index * 2, Math.round(Math.sin(index / 8) * 12_000), true);
+  }
+  return bytes;
+};
+
+const decodeUpsertInput = Schema.decodeUnknownEffect(ScheduledTaskUpsertInput);
+
+const saveWebhookTask = Effect.fn("saveWebhookTask")(function* (
+  services: Context.Context<ScheduledTaskService>,
+  overrides: Record<string, unknown> = {},
+) {
+  const { task } = yield* Context.get(services, ScheduledTaskService).upsert(
+    yield* decodeUpsertInput({
+      id: "scheduled-task:hex",
+      title: "Hex reports",
+      prompt: "Triage this keyboard report: {{body.report}}",
+      enabled: true,
+      schedule: { type: "webhook", acceptFiles: true },
+      projectId: "project:hex",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      ...overrides,
+    }),
+  );
+  return { task, path: task.webhook!.path };
+});
+
+const acceptedDelivery = ScheduledTaskWebhookDeliveryId.make("delivery:1");
+
+describe("webhook route with files", () => {
+  it.effect("a task that accepts files gets them streamed to disk, within its caps", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const received: Array<WebhookTriggerRequest> = [];
+        const { handler, services } = yield* makeWebhookRouteHarness((request) => {
+          received.push(request);
+          return Effect.succeed({
+            _tag: "accepted",
+            deliveryId: acceptedDelivery,
+            outcome: "accepted",
+          });
+        });
+        const { path } = yield* saveWebhookTask(services);
+        const send = (body: Uint8Array<ArrayBuffer>, headers: Record<string, string>, to = path) =>
+          Effect.promise(() => handler(post(to, body, headers))).pipe(
+            Effect.map((response) => response.status),
+          );
+
+        const small = new FormData();
+        small.append("report", '{"mode":"debug"}');
+        small.append("audio", new Blob([makeWav(1600)]), "2026-12-21T10-00.wav");
+        const smallForm = yield* formBody(small);
+        expect(yield* send(smallForm.body, smallForm.headers)).toBe(202);
+        expect(received[0]?.bodyText).toBe('{"report":"{\\"mode\\":\\"debug\\"}"}');
+        expect(received[0]?.body.byteLength).toBe(0);
+        expect(
+          received[0]?.files?.files.map(({ field, attachment }) => [field, attachment.name]),
+        ).toEqual([["audio", "2026-12-21T10-00.wav"]]);
+
+        const twoMegabytes = new FormData();
+        twoMegabytes.append("audio", new Blob([new Uint8Array(2 * 1024 * 1024)]), "big.wav");
+        const big = yield* formBody(twoMegabytes);
+        expect(yield* send(big.body, { ...big.headers, "x-t3-relay-delivery-id": "relay-1" })).toBe(
+          413,
+        );
+        const textOnly = new FormData();
+        textOnly.append("report", "x".repeat(WEBHOOK_MAX_BODY_BYTES + 1));
+        const longText = yield* formBody(textOnly);
+        expect(yield* send(longText.body, longText.headers)).toBe(413);
+        const many = new FormData();
+        for (let index = 0; index <= WEBHOOK_MAX_FILES; index += 1) {
+          many.append(`file${index}`, new Blob([makeWav(16)]), `${index}.wav`);
+        }
+        const tooMany = yield* formBody(many);
+        expect(yield* send(tooMany.body, tooMany.headers)).toBe(413);
+        const wrongToken = path.replace(/[^/]+$/, "wrong");
+        expect(yield* send(big.body, big.headers, wrongToken)).toBe(413);
+        expect(received).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("a task that does not accept files reads multipart as before", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const received: Array<WebhookTriggerRequest> = [];
+        const { handler, services } = yield* makeWebhookRouteHarness((request) => {
+          received.push(request);
+          return Effect.succeed({
+            _tag: "accepted",
+            deliveryId: acceptedDelivery,
+            outcome: "accepted",
+          });
+        });
+        const { path } = yield* saveWebhookTask(services, { schedule: { type: "webhook" } });
+        const form = new FormData();
+        form.append("report", "{}");
+        form.append("audio", new Blob([makeWav(16)]), "a.wav");
+        const { body, headers } = yield* formBody(form);
+        const response = yield* Effect.promise(() => handler(post(path, body, headers)));
+        expect(response.status).toBe(202);
+        expect(received[0]?.files).toBeUndefined();
+        expect(received[0]?.body).toEqual(body);
+        expect(received[0]?.bodyText).toBe(new TextDecoder().decode(body));
+      }),
+    ),
+  );
+
+  it.effect("streams a 40 MB upload to disk without holding it in memory", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const received: Array<WebhookTriggerRequest> = [];
+        const { handler, services } = yield* makeWebhookRouteHarness((request) => {
+          received.push(request);
+          return Effect.succeed({
+            _tag: "accepted",
+            deliveryId: acceptedDelivery,
+            outcome: "accepted",
+          });
+        });
+        const { path } = yield* saveWebhookTask(services);
+        const form = multipart([]);
+        const fileBytes = 40 * 1024 * 1024;
+        const chunkBytes = 256 * 1024;
+        // Garbage chunks would hide the signal, so memory is read after a full collection.
+        NodeV8.setFlagsFromString("--expose-gc");
+        const collectGarbage = NodeVM.runInNewContext("gc") as () => void;
+        const retained = () => {
+          collectGarbage();
+          const usage = process.memoryUsage();
+          return usage.heapUsed + usage.arrayBuffers;
+        };
+        const samples: Array<number> = [];
+        let sent = 0;
+        let stage = 0;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (stage === 0) {
+              controller.enqueue(form.head("report"));
+              controller.enqueue(encoder.encode('{"long":true}\r\n'));
+              controller.enqueue(form.head("audio", "long.wav"));
+              stage = 1;
+            } else if (sent < fileBytes) {
+              if (sent % (4 * 1024 * 1024) === 0) samples.push(retained());
+              // A fresh buffer per chunk, so anything that kept chunks would show in memory.
+              controller.enqueue(new Uint8Array(chunkBytes).fill(sent / chunkBytes));
+              sent += chunkBytes;
+            } else {
+              controller.enqueue(encoder.encode("\r\n"));
+              controller.enqueue(form.tail);
+              controller.close();
+            }
+          },
+        });
+        const response = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://env.local${path}`, {
+              method: "POST",
+              body,
+              headers: form.headers,
+              duplex: "half",
+            }),
+          ),
+        );
+        expect(response.status).toBe(202);
+        const stored = received[0]?.files?.files[0]?.attachment;
+        expect(stored?.sizeBytes).toBe(fileBytes);
+        expect(samples).toHaveLength(10);
+        expect(Math.max(...samples) - Math.min(...samples)).toBeLessThan(8 * 1024 * 1024);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const storedPath = resolveAttachmentPath({
+          attachmentsDir: Context.get(services, ServerConfig.ServerConfig).attachmentsDir,
+          attachment: stored!,
+        });
+        expect((yield* fileSystem.stat(storedPath!)).size).toBe(BigInt(fileBytes));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
+
+  it.effect("a bound task's run message carries the report's files byte for byte, once", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const sent = yield* Queue.unbounded<ThreadManagementService.ThreadManagementSendInput>();
+        const { handler, services } = yield* makeWebhookRouteHarness(undefined, {
+          decorateThreadManagement: (real) => ({
+            ...real,
+            sendToThread: (input) =>
+              real.sendToThread(input).pipe(Effect.tap(() => Queue.offer(sent, input))),
+          }),
+        });
+        const threadId = ThreadId.make("thread:hex");
+        const projectId = ProjectId.make("project:hex");
+        yield* seedThread(threadId, projectId).pipe(Effect.provideContext(services));
+        const { task, path } = yield* saveWebhookTask(services, {
+          threadId,
+          threadMode: "continue",
+          schedule: {
+            type: "webhook",
+            acceptFiles: true,
+            dedupe: { replayKey: "{{headers.x-report-id}}" },
+          },
+        });
+
+        const wav = makeWav(3200);
+        const sidecar = encoder.encode('{"durationMs":200,"sampleRate":16000}');
+        const report = '{"text":"hello wrld","model":"debug"}';
+        const form = new FormData();
+        form.append("report", report);
+        form.append("audio", new Blob([wav], { type: "audio/wav" }), "20261221-100000.wav");
+        form.append(
+          "sidecar",
+          new Blob([sidecar], { type: "application/json" }),
+          "20261221-100000.json",
+        );
+        const { body, headers } = yield* formBody(form);
+        const deliver = Effect.promise(() =>
+          handler(post(path, body, { ...headers, "x-report-id": "report-1" })),
+        );
+
+        const first = yield* deliver;
+        expect([first.status, first.headers.get("x-t3-hook-outcome")]).toEqual([202, "accepted"]);
+        const message = yield* Queue.take(sent);
+        expect(message.text).toContain("hello wrld");
+        const attachmentsDir = Context.get(services, ServerConfig.ServerConfig).attachmentsDir;
+        const fileSystem = Context.get(services, FileSystem.FileSystem);
+        const listFiles = fileSystem
+          .readDirectory(attachmentsDir, { recursive: true })
+          .pipe(Effect.map((entries) => new Set(entries)));
+        const before = yield* listFiles;
+
+        const threadManagement = Context.get(
+          services,
+          ThreadManagementService.ThreadManagementService,
+        );
+        const { messages } = yield* threadManagement.getThreadRecords(threadId, ["messages"]);
+        const runMessage = messages.find((candidate) => candidate.scheduledTaskId === task.id)!;
+        expect(
+          runMessage.attachments.map((attachment) => [attachment.type, attachment.name]),
+        ).toEqual([
+          ["file", "20261221-100000.wav"],
+          ["file", "20261221-100000.json"],
+        ]);
+        for (const [attachment, expected] of [
+          [runMessage.attachments[0]!, wav],
+          [runMessage.attachments[1]!, sidecar],
+        ] as const) {
+          expect(isPathOnlyAttachment(attachment)).toBe(true);
+          const stored = resolveAttachmentPath({ attachmentsDir, attachment });
+          expect(new Uint8Array(yield* fileSystem.readFile(stored!))).toEqual(expected);
+        }
+
+        const replay = yield* deliver;
+        expect([replay.status, replay.headers.get("x-t3-hook-outcome")]).toEqual([
+          202,
+          "duplicate",
+        ]);
+        const after = yield* listFiles;
+        expect([...after].filter((entry) => !before.has(entry))).toEqual([]);
+        const again = yield* threadManagement.getThreadRecords(threadId, ["messages"]);
+        expect(
+          again.messages.filter((candidate) => candidate.scheduledTaskId === task.id),
+        ).toHaveLength(1);
+
+        const service = Context.get(services, ScheduledTaskService);
+        const { deliveries } = yield* service.listWebhookDeliveries({
+          id: task.id,
+          acceptAnyOutcome: true,
+        });
+        const { delivery } = yield* service.getWebhookDelivery({
+          id: task.id,
+          deliveryId: deliveries.find((entry) => entry.outcome === "accepted")!.id,
+        });
+        expect(JSON.parse(delivery.body)).toEqual({
+          fields: { report },
+          files: [
+            {
+              field: "audio",
+              name: "20261221-100000.wav",
+              mimeType: "audio/wav",
+              sizeBytes: wav.byteLength,
+            },
+            {
+              field: "sidecar",
+              name: "20261221-100000.json",
+              mimeType: "application/json",
+              sizeBytes: sidecar.byteLength,
+            },
+          ],
+        });
       }),
     ),
   );

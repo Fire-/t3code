@@ -209,6 +209,20 @@ describe("webhook scheduled tasks", () => {
     });
   });
 
+  it("sends Accept files only once a task has turned it on", () => {
+    const draft = taskToDraft(webhookTask);
+    expect(scheduleFromDraft(draft)).not.toHaveProperty("acceptFiles");
+    expect(scheduleFromDraft({ ...draft, acceptFiles: true })).toMatchObject({ acceptFiles: true });
+    const accepting = taskToDraft({
+      ...webhookTask,
+      schedule: { type: "webhook", signature, acceptFiles: true },
+    });
+    expect(accepting.acceptFiles).toBe(true);
+    expect(scheduleFromDraft({ ...accepting, acceptFiles: false })).toMatchObject({
+      acceptFiles: false,
+    });
+  });
+
   it("omits untouched dedupe settings when renaming a webhook", () => {
     const dedupe = {
       replayKey: "{{headers.delivery-id}}",
