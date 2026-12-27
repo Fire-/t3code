@@ -178,7 +178,9 @@ export const resolveTarget = Effect.fn("PullRequestsToolkit.resolveTarget")(func
   const recognizedKind = sourceControlDefinitions.recognizeRemote(`https://${host}`)?.kind;
   const kind =
     sourceControlDefinitions.findByPublicHost(host)?.kind ??
-    (recognizedKind === "gitcafe" ? recognizedKind : projectHost.kind);
+    (recognizedKind === "gitcafe" || recognizedKind === "tangled"
+      ? recognizedKind
+      : projectHost.kind);
   const definition = kind === null ? null : sourceControlDefinitions.get(kind);
   const ownIdentity = project?.repositoryIdentity;
   // `onProjectHost` compares names only, and another port is another server.
