@@ -5,6 +5,7 @@ import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { readToolOutputImage } from "@t3tools/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2ExecutionNode,
@@ -524,6 +525,12 @@ interface ActivePrimeTurn {
   readonly sessionCommands: Set<string>;
   /** Hashes of the user entries this turn added to the session, in order. */
   readonly userEntryHashes: Array<string>;
+  /** Steers Prime has accepted, in send order, that it has not echoed back yet. */
+  readonly unreadSteers: Array<MessageId>;
+  /** Set while the prompt that started the run has not been echoed; that echo is not a steer. */
+  awaitingPromptEcho: boolean;
+  /** The connection ended mid-turn, so a steer still unread may be gone. */
+  transportLost: boolean;
   /** The first model-visible message this turn added; rollback can cut cleanly only before a user entry. */
   historyLead: Exclude<PrimeTurnLead, "none"> | null;
   latestCompactionAfterTokens: number | null;
@@ -781,6 +788,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       const pendingPromptResponses: Array<{
         readonly providerTurnId: OrchestrationV2ProviderTurn["id"] | null;
         readonly kind: "turn_start" | "steer" | "runtime_mode";
+        readonly messageId?: MessageId;
         readonly sessionCommand?: string | undefined;
       }> = [];
       // A recovered Prime worker restarts from its launch environment, so a
@@ -800,6 +808,22 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         );
       const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
+
+      const emitSteerStatus = (
+        turn: ActivePrimeTurn,
+        messageId: MessageId,
+        status: "pending" | "completed" | "cancelled",
+        atPromptStart = false,
+      ) =>
+        emit({
+          type: "steer.updated",
+          driver: PRIME_PROVIDER,
+          threadId: turn.turnInput.threadId,
+          runId: turn.turnInput.runId,
+          messageId,
+          status,
+          ...(atPromptStart ? { atPromptStart: true } : {}),
+        });
 
       const updateProviderSession =
         /* Provider events include streaming deltas; avoid a span for each update. */
@@ -1847,6 +1871,14 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           }
         }
         yield* cancelPendingPrompts(completedAt);
+        // Stop keeps Prime's queue, and an unread steer goes out with the next prompt.
+        for (const messageId of turn.unreadSteers.splice(0)) {
+          yield* emitSteerStatus(
+            turn,
+            messageId,
+            turn.transportLost && !interrupted ? "cancelled" : "completed",
+          );
+        }
         // Prime 1.0.0 has no get_entries (modes/rpc/rpc-mode.ts), so the ref stays
         // synthetic; its fingerprint is what rollback and fork match against
         // get_fork_messages.
@@ -2270,9 +2302,23 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             return;
           }
           case "message_start": {
-            if (turn !== null && recordString(event["message"], "role") === "assistant") {
+            if (turn === null) return;
+            const role = recordString(event["message"], "role");
+            if (role === "assistant") {
               turn.sawAgentActivity = true;
               turn.messageOrdinal += 1;
+            } else if (
+              role === "user" &&
+              primeAutonomousContinuation(event["message"]) === undefined
+            ) {
+              if (turn.awaitingPromptEcho) {
+                turn.awaitingPromptEcho = false;
+                return;
+              }
+              const readSteer = turn.unreadSteers.shift();
+              if (readSteer !== undefined) {
+                yield* emitSteerStatus(turn, readSteer, "completed", true);
+              }
             }
             return;
           }
@@ -2647,6 +2693,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             if (event["success"] === true) {
               if (pendingPrompt?.sessionCommand !== undefined && responseTurn !== null) {
                 responseTurn.sessionCommands.add(pendingPrompt.sessionCommand);
+              } else if (pendingPrompt?.messageId !== undefined && responseTurn !== null) {
+                // Prime answers a prompt before emitting what it caused, and says nothing
+                // about queueing, so a steer is unread until Prime echoes it.
+                responseTurn.unreadSteers.push(pendingPrompt.messageId);
+                yield* emitSteerStatus(responseTurn, pendingPrompt.messageId, "pending");
               }
               // Deferred success ack. Command-only prompts (pure extension slash commands)
               // never start an agent run or emit `agent_end`, so probe for idleness. The probe
@@ -2882,6 +2933,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                       message: exitMessage,
                       class: "transport_error",
                     });
+                state.activeTurn.transportLost = true;
                 yield* finalizeTurn(state, false);
               } else {
                 yield* cancelPendingPrompts(yield* DateTime.now);
@@ -3414,6 +3466,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 initialSessionCommand === undefined ? [] : [initialSessionCommand],
               ),
               userEntryHashes: [],
+              unreadSteers: [],
+              awaitingPromptEcho: false,
+              transportLost: false,
               historyLead: null,
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
@@ -3466,6 +3521,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                   streamingBehavior: "steer",
                   ...(payload.images.length === 0 ? {} : { images: payload.images }),
                 });
+                activeTurn.awaitingPromptEcho = true;
                 pendingPromptResponses.push({
                   providerTurnId: providerTurn.id,
                   kind: "turn_start",
@@ -3557,6 +3613,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 pendingPromptResponses.push({
                   providerTurnId: turn.providerTurn.id,
                   kind: "steer",
+                  messageId: steerInput.message.messageId,
                   sessionCommand: primeSessionCommandName(payload.message),
                 });
                 turn.settleProbeGeneration += 1;

@@ -4406,6 +4406,74 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { outcome: "Prime reads it", status: "completed" },
+    // Prime keeps a queued steer through abort and sends it with the next prompt.
+    { outcome: "Stop ends the run", status: "completed" },
+    { outcome: "Prime exits", status: "cancelled" },
+  ] as const)("reports a queued steer as waiting until $outcome", ({ outcome, status }) =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      const running = yield* takeEvent(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+      );
+      if (running.type !== "provider_turn.updated") return assert.fail("expected a running turn");
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      yield* fake.emit({ type: "agent_start" });
+
+      const messageId = "message:thread-prime-test:queued-steer" as never;
+      yield* runtime.steerTurn({
+        threadId: THREAD_ID,
+        runId: RunId.make(`run:${THREAD_ID}:1`),
+        providerThread,
+        providerTurnId: running.providerTurn.id,
+        message: {
+          messageId,
+          text: "Steer behind a command",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+        },
+      });
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "response", command: "prompt", success: true });
+      // The run's own prompt echo can arrive after the steer was queued.
+      yield* fake.emit({
+        type: "message_start",
+        message: { role: "user", content: "Hello prime-agent" },
+      });
+      const queued = yield* takeEvent((event) => event.type === "steer.updated");
+      assert.deepInclude(queued, { messageId, status: "pending" });
+      if (outcome === "Prime reads it") {
+        yield* fake.emit({
+          type: "message_start",
+          message: { role: "user", content: "Steer behind a command" },
+        });
+      } else if (outcome === "Stop ends the run") {
+        yield* runtime.interruptTurn({ providerThread, providerTurnId: running.providerTurn.id });
+        yield* fake.takeRequest("abort");
+        yield* fake.emit(agentEnd(true));
+      } else {
+        yield* fake.exit(1);
+      }
+      const settled = yield* takeEvent((event) => event.type === "steer.updated");
+      assert.deepInclude(settled, { messageId, status });
+      assert.equal(
+        settled.type === "steer.updated" && settled.atPromptStart === true,
+        outcome === "Prime reads it",
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
