@@ -3,6 +3,8 @@
  * `@earendil-works/pi-coding-agent` and `typebox` from the user's prime-agent install.
  */
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
+import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
 
 export const PRIME_T3_MCP_EXTENSION_FILENAME = "prime-t3-mcp-extension.ts";
 
@@ -38,6 +40,9 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PRIME_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PRIME_MCP_EXTENSION_PATH_ENV)};
 const RUNTIME_MODE_COMMAND = ${JSON.stringify(PRIME_RUNTIME_MODE_COMMAND)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
+const SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=(?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
+const SKILL_TRAILING_PUNCTUATION = new Set(${JSON.stringify([...SKILL_TRAILING_PUNCTUATION])});
+const CURRENCY_NAME_PATTERN = /^[0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?$/;
 const PROTOCOL = "2025-06-18";
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
 
@@ -278,14 +283,18 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Keep skill chips in the request. Prime expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!event.text.includes("$")) return;
+    if (!/\\p{Sc}/u.test(event.text)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
-    for (const match of event.text.matchAll(/(^|\\s)\\$([^\\s]+)(?=\\s|$)/g)) {
-      const name = match[2];
-      if (name === undefined || seen.has(name)) continue;
+    for (const match of event.text.matchAll(SKILL_MENTION_PATTERN)) {
+      // Trim prose punctuation in one pass; a regex boundary here rescans long punctuation runs.
+      const token = match[1] ?? "";
+      let end = token.length;
+      while (end > 0 && SKILL_TRAILING_PUNCTUATION.has(token.charAt(end - 1))) end--;
+      const name = token.slice(0, end);
+      if (name === "" || seen.has(name) || CURRENCY_NAME_PATTERN.test(name)) continue;
       const command = commands.find((candidate) => candidate.name === "skill:" + name);
       if (command === undefined) continue;
       seen.add(name);
