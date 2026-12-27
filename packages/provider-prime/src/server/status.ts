@@ -101,9 +101,13 @@ function primeModelsFromSettings(
   );
 }
 
-function parseDiscoveredModels(data: unknown, state: unknown): ReadonlyArray<ServerProviderModel> {
+/** Undefined when the reply is not a model list, which must not read as an empty one. */
+function parseDiscoveredModels(
+  data: unknown,
+  state: unknown,
+): ReadonlyArray<ServerProviderModel> | undefined {
   const models = recordField(data, "models");
-  if (!Array.isArray(models)) return [];
+  if (!Array.isArray(models)) return undefined;
   const activeModel = recordField(state, "model");
   const activeProvider = recordString(activeModel, "provider");
   const activeModelId = recordString(activeModel, "id");
@@ -112,7 +116,7 @@ function parseDiscoveredModels(data: unknown, state: unknown): ReadonlyArray<Ser
   for (const model of models) {
     const provider = recordString(model, "provider");
     const id = recordString(model, "id");
-    if (provider === undefined || id === undefined) continue;
+    if (!provider?.trim() || !id?.trim()) return undefined;
     const slug = `${provider}/${id}`;
     if (seen.has(slug)) continue;
     seen.add(slug);
@@ -204,6 +208,12 @@ const discoverPrimeViaRpc = Effect.fn("PrimeProviderStatus.discoverPrimeViaRpc")
     .pipe(Effect.orElseSucceed(() => undefined));
   const { slashCommands, skills } = parsePrimeDiscoveredCommands(commandsData);
   const models = parseDiscoveredModels(modelsData, stateData);
+  if (models === undefined) {
+    return yield* new PrimeRpcError({
+      operation: "get_available_models",
+      detail: "Invalid model list",
+    });
+  }
   const activeModel = recordField(stateData, "model");
   const activeSlug = `${recordString(activeModel, "provider")}/${recordString(activeModel, "id")}`;
   return {
@@ -502,7 +512,8 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
       installed: true,
       version,
       status: discovery.models.length > 0 ? "ready" : "warning",
-      auth,
+      // Prime lists only models with credentials: an empty list means it is signed out everywhere.
+      auth: discovery.models.length > 0 ? auth : { status: "unauthenticated" },
       ...(discovery.models.length > 0
         ? {}
         : { message: "Prime returned no models. Check the providers configured in Prime." }),

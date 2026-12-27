@@ -63,6 +63,8 @@ interface FakePrimeOptions {
   readonly missingBinary?: boolean;
   readonly models?: ReadonlyArray<Record<string, unknown>>;
   readonly modelsError?: string;
+  /** Replaces the whole `get_available_models` data. */
+  readonly modelsData?: unknown;
   /** How long `--version` and `get_available_models` take to answer. */
   readonly versionDelay?: Duration.Input;
   readonly modelsDelay?: Duration.Input;
@@ -128,7 +130,9 @@ const makeRpcProcess = (options: FakePrimeOptions, received: Array<Record<string
                       ? {
                           ...response,
                           success: true,
-                          data: { models: options.models ?? [GLM_5_3, MINISTRAL_3B] },
+                          data: options.modelsData ?? {
+                            models: options.models ?? [GLM_5_3, MINISTRAL_3B],
+                          },
                         }
                       : { ...response, success: false, error: options.modelsError },
                   ),
@@ -566,13 +570,28 @@ describe("checkPrimeProviderStatus", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each([
+    { name: "no model list", modelsData: {} },
+    { name: "a model without a provider", modelsData: { models: [{ id: "qwen3" }] } },
+    { name: "a model with a blank id", modelsData: { models: [{ provider: "mistral", id: " " }] } },
+  ])("[VAL-STATUS-005] $name is a failed discovery, not a signed-out Prime", ({ modelsData }) =>
+    Effect.gen(function* () {
+      const snapshot = yield* runStatus(makeFakePrime({ modelsData }), {
+        PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true),
+      });
+      assert.equal(snapshot.status, "warning");
+      assert.equal(snapshot.auth.status, "authenticated");
+      assert.include(snapshot.message ?? "", "could not load its models");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
   it.effect("[VAL-STATUS-005] an empty model list is a warning, not a ready inventory", () =>
     Effect.gen(function* () {
       const snapshot = yield* runStatus(makeFakePrime({ models: [] }), {
         PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true),
       });
       assert.equal(snapshot.status, "warning");
-      assert.equal(snapshot.auth.status, "authenticated");
+      // The registry drops cached models only for a signed-out Prime.
+      assert.equal(snapshot.auth.status, "unauthenticated");
       assert.equal(
         snapshot.message,
         "Prime returned no models. Check the providers configured in Prime.",
