@@ -11,7 +11,7 @@ import {
 /** Where a thread came from, for the one link that leads back there. */
 export type ThreadOrigin =
   | {
-      readonly kind: "side-chat" | "subagent" | "fork" | "launched";
+      readonly kind: "side-chat" | "subagent" | "supervised" | "fork" | "launched";
       readonly ref: ScopedThreadRef;
       /** Its title when this thread started, for a client that cannot read it. */
       readonly title: string | null;
@@ -41,11 +41,12 @@ export function messageSenderReference(
 
 /**
  * The closest origin wins: a fork of a side chat leads to the thread the side chat was about, and
- * a workflow's agent step to its run, which is where its work is read.
+ * a workflow's agent step to its run, which is where its work is read. A supervisor that also
+ * launched the thread reads as its launcher.
  */
 export function resolveThreadOrigin(
   thread: Pick<OrchestrationV2AppThread, "lineage" | "forkedFrom"> & {
-    readonly [Key in "delegatedFrom" | "launchedFrom" | "workflowRun"]?:
+    readonly [Key in "delegatedFrom" | "launchedFrom" | "supervisorThreadId" | "workflowRun"]?:
       | OrchestrationV2AppThread[Key]
       | null;
   },
@@ -66,17 +67,19 @@ export function resolveThreadOrigin(
     const { title, ...ref } = thread.delegatedFrom;
     return { kind: "subagent", ref, title };
   }
+  const launcher =
+    thread.launchedFrom == null ? null : threadReferenceRef(thread.launchedFrom, environmentId);
+  if (
+    thread.supervisorThreadId != null &&
+    (launcher?.threadId !== thread.supervisorThreadId || launcher.environmentId !== environmentId)
+  ) {
+    return here("supervised", thread.supervisorThreadId);
+  }
   const forkedThreadId =
     thread.forkedFrom?.type === "run" ? thread.forkedFrom.threadId : lineage.parentThreadId;
   if (forkedThreadId !== null) return here("fork", forkedThreadId);
-  if (thread.launchedFrom != null) {
-    return {
-      kind: "launched",
-      ref: threadReferenceRef(thread.launchedFrom, environmentId),
-      title: thread.launchedFrom.title ?? null,
-    };
-  }
-  return null;
+  if (launcher === null) return null;
+  return { kind: "launched", ref: launcher, title: thread.launchedFrom?.title ?? null };
 }
 
 /** Whether a notice's summary names something at this spot: in quotes, or as one of a list. */
