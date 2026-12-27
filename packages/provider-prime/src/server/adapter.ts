@@ -686,7 +686,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       }
       const launch = buildPrimeRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
-        environment: options.environment,
+        // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
+        environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,
@@ -709,6 +710,13 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(Scope.Scope, connectionScope),
         );
+        // Prime's tools carry T3CODE_THREAD_ID, so port discovery must scan while Prime runs.
+        const trackAgent = host.trackAgent;
+        if (trackAgent !== undefined) {
+          yield* Effect.acquireRelease(Effect.sync(trackAgent), (release) =>
+            Effect.sync(release),
+          ).pipe(Effect.provideService(Scope.Scope, connectionScope));
+        }
         return { connection: started, scope: connectionScope };
       });
       let current = yield* startConnection().pipe(
