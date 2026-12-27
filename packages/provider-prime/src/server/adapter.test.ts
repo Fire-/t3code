@@ -1479,10 +1479,7 @@ describe("PrimeAdapterV2", () => {
           message: "Ordering barrier",
         });
         yield* takeEvent(
-          (event) =>
-            event.type === "turn_item.updated" &&
-            event.turnItem.type === "dynamic_tool" &&
-            event.turnItem.toolName === "notify",
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
         );
         assert.equal(runtime.providerSession.status, "running");
         fake.queueState({ isStreaming: true });
@@ -3971,7 +3968,7 @@ describe("PrimeAdapterV2", () => {
       const drain = Effect.gen(function* () {
         yield* fake.emit({ type: "extension_ui_request", method: "notify", message: "Barrier" });
         yield* takeEvent(
-          (event) => event.type === "turn_item.updated" && event.turnItem.title === "notify",
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
         );
       });
       const ack = (accepted = true) =>
@@ -4682,6 +4679,67 @@ describe("PrimeAdapterV2", () => {
         usage,
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each([
+    { kind: "notify", notifyType: "warning", level: "warning" },
+    { kind: "notify", notifyType: "info", level: "info" },
+    { kind: "custom message", notifyType: undefined, level: "info" },
+  ])(
+    "shows a late $level $kind as a notice on the turn that had ended",
+    ({ kind, notifyType, level }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        const running = yield* takeEvent(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "running",
+        );
+        if (running.type !== "provider_turn.updated") return assert.fail("expected a running turn");
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit(agentEnd());
+        yield* takeEvent((event) => event.type === "turn.terminal");
+
+        // An extension handler that awaited IO before reporting.
+        yield* fake.emit(
+          kind === "notify"
+            ? {
+                type: "extension_ui_request",
+                id: "ui-late",
+                method: "notify",
+                message: "Late notice",
+                notifyType,
+              }
+            : {
+                type: "message_end",
+                message: {
+                  role: "custom",
+                  customType: "probe-after-turn",
+                  content: "Late notice",
+                  display: true,
+                },
+              },
+        );
+        const next = yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
+        );
+        if (next.type !== "turn_item.updated" || next.turnItem.type !== "system_notice") {
+          return assert.fail("expected the late notice");
+        }
+        assert.equal(next.sessionScoped, true);
+        assert.equal(next.turnItem.message, "Late notice");
+        assert.equal(next.turnItem.level, level);
+        assert.equal(next.turnItem.nodeId, null);
+        assert.equal(next.turnItem.providerTurnId, running.providerTurn.id);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.effect("settles a command-only prompt from its deferred ack and idle probe", () =>
@@ -6232,7 +6290,7 @@ describe("Prime settle engine", () => {
     event.turnItem.streaming === false &&
     event.turnItem.text === text;
 
-  /** A notify dialog becomes a turn item, so seeing it proves the pump got this far. */
+  /** A notify becomes a turn item, so seeing it proves the pump got this far. */
   const pumpBarrier = (
     fake: FakePrime,
     record: (predicate: (event: AdapterEvent) => boolean) => Effect.Effect<AdapterEvent>,
@@ -6241,10 +6299,7 @@ describe("Prime settle engine", () => {
     Effect.gen(function* () {
       yield* fake.emit({ type: "extension_ui_request", method: "notify", message });
       yield* record(
-        (event) =>
-          event.type === "turn_item.updated" &&
-          event.turnItem.type === "dynamic_tool" &&
-          event.turnItem.toolName === "notify",
+        (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
       );
     });
 
@@ -7148,7 +7203,7 @@ describe("Prime settle engine", () => {
           yield* record(
             (event) =>
               event.type === "turn.terminal" ||
-              (event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool"),
+              (event.type === "turn_item.updated" && event.turnItem.type === "system_notice"),
           );
           assert.lengthOf(terminals(seen), 0, "an idle probe during a retry delay does not settle");
 
@@ -7206,7 +7261,7 @@ describe("Prime settle engine", () => {
           yield* record(
             (event) =>
               event.type === "turn.terminal" ||
-              (event.type === "turn_item.updated" && event.turnItem.type === "dynamic_tool"),
+              (event.type === "turn_item.updated" && event.turnItem.type === "system_notice"),
           );
           assert.lengthOf(terminals(seen), 0, "an idle probe during a retry delay does not settle");
 
@@ -9305,8 +9360,15 @@ describe("Prime settle engine", () => {
       }
       return [...items.values()];
     };
+    /** Every notice but the ones `pumpBarrier` sends as notifications. */
+    const noticesOf = (seen: ReadonlyArray<AdapterEvent>) =>
+      latestItems(seen).flatMap((item) =>
+        item.type === "system_notice" && !item.nativeItemRef?.nativeId?.startsWith("notify:")
+          ? [item]
+          : [],
+      );
     const noticeTexts = (seen: ReadonlyArray<AdapterEvent>) =>
-      latestItems(seen).flatMap((item) => (item.type === "system_notice" ? [item.message] : []));
+      noticesOf(seen).map((item) => item.message);
     const assistantLegs = (seen: ReadonlyArray<AdapterEvent>) =>
       latestItems(seen).flatMap((item) => (item.type === "assistant_message" ? [item.text] : []));
     const continuationItems = (seen: ReadonlyArray<AdapterEvent>) =>
@@ -9469,9 +9531,7 @@ describe("Prime settle engine", () => {
           const terminal = yield* nextTerminal(record);
           assert.equal(terminal.status, "completed");
           assert.lengthOf(terminals(seen), 1);
-          const notices = latestItems(seen).flatMap((item) =>
-            item.type === "system_notice" ? [item] : [],
-          );
+          const notices = noticesOf(seen);
           assert.deepEqual(
             notices.map((item) => item.message),
             GATE_NOTICES.map(([, content]) => content),
@@ -9570,8 +9630,7 @@ describe("Prime settle engine", () => {
                 item.type === "system_notice" ||
                 item.type === "user_message" ||
                 item.type === "notification" ||
-                item.type === "error" ||
-                (item.type === "dynamic_tool" && item.toolName === "notify"),
+                item.type === "error",
             );
           const nodeIds = (seen: ReadonlyArray<AdapterEvent>) =>
             seen.flatMap((event) => (event.type === "node.updated" ? [event.node.id] : []));
@@ -9587,7 +9646,7 @@ describe("Prime settle engine", () => {
                 "system_notice",
                 "user_message",
                 "notification",
-                "dynamic_tool",
+                "system_notice",
                 "error",
               ],
             );
@@ -9645,13 +9704,9 @@ describe("Prime settle engine", () => {
       }
       return [...items.values()];
     };
-    /** Items other than the reply and the barrier the test itself produced. */
+    /** Items other than the reply. */
     const customItems = (seen: ReadonlyArray<AdapterEvent>) =>
-      latestItems(seen).filter(
-        (item) =>
-          item.type !== "assistant_message" &&
-          !(item.type === "dynamic_tool" && item.toolName === "notify"),
-      );
+      latestItems(seen).filter((item) => item.type !== "assistant_message");
     const runWith = Effect.fnUntraced(function* (messages: ReadonlyArray<Record<string, unknown>>) {
       const open = yield* openTurn();
       const { fake, seen, record } = open;

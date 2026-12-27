@@ -600,6 +600,8 @@ function primeApprovalRequestKind(title: string): "command" | "file-change" {
 }
 
 interface PrimeThreadState {
+  /** The last turn to end in this session; extension output that follows it lands here. */
+  settledTurn?: ActivePrimeTurn;
   providerThread: OrchestrationV2ProviderThread;
   activeTurn: ActivePrimeTurn | null;
   /** Files an extension moved this thread off (ctx.newSession); queued turns may still name them. */
@@ -1128,23 +1130,34 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           },
         });
 
+      // Extensions can notify or send displayable messages after the turn that caused them ends.
+      const extensionOutputTurn = () => threadState?.activeTurn ?? threadState?.settledTurn ?? null;
+
       const emitSystemNotice = Effect.fnUntraced(function* (
         turn: ActivePrimeTurn,
         nativeItemId: string,
         message: string,
+        level?: "info" | "warning" | "error",
       ) {
         const emittedAt = yield* DateTime.now;
-        yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+        // The ended turn's run no longer ingests, so the session persists late notices itself.
+        const settled = threadState?.activeTurn !== turn;
+        if (!settled) {
+          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
+        }
         yield* emit({
           type: "turn_item.updated",
           driver: PRIME_PROVIDER,
+          ...(settled ? { sessionScoped: true } : {}),
           turnItem: {
             ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
+            ...(settled ? { nodeId: null } : {}),
             status: "completed",
             title: null,
             completedAt: emittedAt,
             type: "system_notice",
             message,
+            ...(level === undefined ? {} : { level }),
           },
         });
       });
@@ -1697,29 +1710,16 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         const nativeRequestId = recordString(event, "id");
         if (method === undefined) return;
         if (method === "notify") {
-          const state = threadState;
-          const turn = state?.activeTurn ?? null;
+          const turn = extensionOutputTurn();
           const message = recordString(event, "message") ?? "";
           if (turn === null || message.length === 0) return;
-          const emittedAt = yield* DateTime.now;
-          const nativeItemId = `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`;
-          yield* emitItemNode(turn, nativeItemId, "system", "completed", emittedAt, emittedAt);
-          yield* emit({
-            type: "turn_item.updated",
-            driver: PRIME_PROVIDER,
-            turnItem: {
-              ...baseItemFields(turn, nativeItemId, emittedAt, emittedAt),
-              status: "completed",
-              completedAt: emittedAt,
-              title: "notify",
-              type: "dynamic_tool",
-              toolName: "notify",
-              input: {
-                message,
-                notifyType: recordString(event, "notifyType") ?? "info",
-              },
-            },
-          });
+          const notifyType = recordString(event, "notifyType");
+          yield* emitSystemNotice(
+            turn,
+            `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`,
+            message,
+            notifyType === "warning" || notifyType === "error" ? notifyType : "info",
+          );
           return;
         }
         if (
@@ -1924,6 +1924,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         const turn = state.activeTurn;
         if (turn === null) return;
         state.activeTurn = null;
+        state.settledTurn = turn;
         const interrupted = turn.interrupted || turn.nativeAborted;
         const completedAt = yield* DateTime.now;
         yield* completeOpenStreamItems(turn);
@@ -2443,9 +2444,21 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             return;
           }
           case "message_end": {
-            if (turn === null) return;
             const message = event["message"];
             const role = recordString(message, "role");
+            if (turn === null) {
+              const target = extensionOutputTurn();
+              const text = role === "custom" ? primeCustomMessageNotice(message) : undefined;
+              if (target !== null && text !== undefined) {
+                yield* emitSystemNotice(
+                  target,
+                  `custom:${target.providerTurn.id}:${target.nextItemOrdinal}`,
+                  text,
+                  "info",
+                );
+              }
+              return;
+            }
             const lead = primeMessageLead(message);
             const leadsHistory = turn.historyLead === null && lead !== undefined;
             if (leadsHistory) turn.historyLead = lead;
@@ -3142,6 +3155,8 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         // State that belonged to the retired process.
         pendingPromptResponses.length = 0;
         outOfTurnExtensionErrors.length = 0;
+        // Extensions restart with the process; their startup notices belong to no turn.
+        delete threadState?.settledTurn;
         heldRuntimeMode = launchedRuntimeMode;
         latestSessionActions = null;
         activeBackgroundJobs = false;
