@@ -1496,16 +1496,20 @@ export const layer: Layer.Layer<
       if (Exit.isFailure(root)) return yield* Effect.failCause(root.cause);
     });
 
-    const deleteStaleRefs: CheckpointServiceV2Shape["deleteStaleRefs"] = (input) =>
-      withWorkspaceLock(
+    const deleteStaleRefs: CheckpointServiceV2Shape["deleteStaleRefs"] = (input) => {
+      // A missing checkpoint never wrote its ref, and outside Git there is no repository to clean.
+      const checkpoints = input.checkpoints.filter((checkpoint) => checkpoint.status !== "missing");
+      const checkpointRefs = checkpoints.map((checkpoint) => checkpoint.ref);
+      if (checkpointRefs.length === 0) return Effect.void;
+      return withWorkspaceLock(
         input.scope.cwd,
         Effect.gen(function* () {
-          const marks = yield* Effect.forEach(input.checkpoints, (checkpoint) =>
+          const marks = yield* Effect.forEach(checkpoints, (checkpoint) =>
             refusedStartRefFor(checkpoint.scopeId, checkpoint.ordinalWithinScope),
           );
           yield* checkpointStore.deleteCheckpointRefs({
             cwd: input.scope.cwd,
-            checkpointRefs: [...input.checkpoints.map((checkpoint) => checkpoint.ref), ...marks],
+            checkpointRefs: [...checkpointRefs, ...marks],
           });
         }),
       ).pipe(
@@ -1518,6 +1522,7 @@ export const layer: Layer.Layer<
             }),
         ),
       );
+    };
 
     return CheckpointServiceV2.of({
       prepareRootRunScope: (input) =>
