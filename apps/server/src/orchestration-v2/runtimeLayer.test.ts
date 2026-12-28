@@ -538,6 +538,9 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(
     ResourceCleanupService.layer.pipe(
       Layer.provide(layerScheduledTasksForCleanup),
+      Layer.provide(
+        RuntimeLayer.layerBackgroundJobs.pipe(Layer.provide(layerServerEnvironmentTest)),
+      ),
       Layer.provide(PreviewManager.layer),
       Layer.provide(layerTerminalManagerTest),
     ),

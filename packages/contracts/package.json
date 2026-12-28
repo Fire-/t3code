@@ -16,6 +16,7 @@
     "./assistantCitations": "./src/assistantCitations.ts",
     "./auth": "./src/auth.ts",
     "./background": "./src/background.ts",
+    "./backgroundJobs": "./src/backgroundJobs.ts",
     "./baseSchemas": "./src/baseSchemas.ts",
     "./browserImport": "./src/browserImport.ts",
     "./browserProfile": "./src/browserProfile.ts",

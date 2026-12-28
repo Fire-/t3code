@@ -11,6 +11,7 @@ import {
   removeAttachmentFiles,
   resolveAttachmentPathById,
 } from "../attachmentStore.ts";
+import * as BackgroundJobs from "../backgroundJobs/BackgroundJobs.ts";
 import * as ServerConfig from "../config.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -36,6 +37,8 @@ export class ResourceCleanupService extends Context.Reference<{
   readonly cleanupAttachments: (
     attachmentIds: ReadonlyArray<string>,
   ) => Effect.Effect<void, ResourceCleanupError>;
+  /** Returns once the stops are recorded; the jobs' grace periods run on without the caller. */
+  readonly stopBackgroundJobs: (threadId: ThreadId) => Effect.Effect<void>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -43,6 +46,7 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupPreviews: () => Effect.void,
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
+    stopBackgroundJobs: () => Effect.void,
   }),
 }) {}
 
@@ -55,7 +59,9 @@ export const layer = Layer.effect(
     const fileSystem = yield* FileSystem.FileSystem;
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
+    const backgroundJobs = yield* BackgroundJobs.BackgroundJobs;
     return {
+      stopBackgroundJobs: backgroundJobs.stopThread,
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {
