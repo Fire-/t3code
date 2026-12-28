@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { partitionThreadList } from "./threadList.ts";
+import { partitionThreadList, supervisorRowKeys } from "./threadList.ts";
 
 function shell(id: string, snoozedUntil: string | null): EnvironmentThreadShell {
   const thread: Partial<EnvironmentThreadShell> = {
@@ -41,5 +41,52 @@ describe("partitionThreadList", () => {
       "tie-b",
       "late",
     ]);
+  });
+});
+
+describe("supervisorRowKeys", () => {
+  const now = "2026-04-10T12:00:00.000Z";
+  const thread = (
+    id: string,
+    supervisor?: string,
+    overrides: Partial<EnvironmentThreadShell> = {},
+  ) => ({
+    ...shell(id, null),
+    supervisorThreadId: supervisor === undefined ? null : ThreadId.make(supervisor),
+    ...overrides,
+  });
+  const rows = (threads: readonly EnvironmentThreadShell[], scopedProjectKeys?: Set<string>) =>
+    Object.fromEntries(
+      [...supervisorRowKeys({ threads, now, scopedProjectKeys })].map(([key, row]) => [
+        key.replace("env-a:", ""),
+        row.replace("env-a:", ""),
+      ]),
+    );
+  const elsewhere = { projectId: ProjectId.make("project-b") };
+
+  it("puts a chain under its topmost supervisor and leaves a cycle at top level", () => {
+    expect(rows([thread("a"), thread("b", "a"), thread("c", "b")])).toEqual({ b: "a", c: "a" });
+    expect(rows([thread("a", "b"), thread("b", "a"), thread("c", "a"), thread("d", "d")])).toEqual(
+      {},
+    );
+  });
+
+  it.each([
+    { state: "a settled supervisor", supervisor: { settledOverride: "settled" as const } },
+    { state: "a snoozed supervisor", supervisor: { snoozedUntil: "2026-04-11T00:00:00.000Z" } },
+    { state: "a settled thread", supervised: { settledOverride: "settled" as const } },
+    { state: "a snoozed thread", supervised: { snoozedUntil: "2026-04-11T00:00:00.000Z" } },
+    { state: "a pinned thread", supervised: { pinnedAt: now } },
+    { state: "a thread in another group", supervised: { group: { id: "g", name: "Group" } } },
+  ])("keeps $state out", ({ supervisor, supervised }) => {
+    expect(rows([thread("a", undefined, supervisor), thread("b", "a", supervised)])).toEqual({});
+  });
+
+  it("follows the supervisor's project scope, not the thread's", () => {
+    const scope = new Set(["env-a:project-a"]);
+    expect(rows([thread("a"), thread("b", "a", elsewhere)], scope)).toEqual({ b: "a" });
+    expect(
+      rows([thread("a", undefined, elsewhere), thread("b", "a"), thread("c", "b")], scope),
+    ).toEqual({ c: "b" });
   });
 });
