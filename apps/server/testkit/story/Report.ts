@@ -62,6 +62,17 @@ export const describeStep = (step: Step): string => {
       return "resumeQueuedRuns";
     case "Advance":
       return `+${typeof step.by === "string" ? step.by : String(step.by)}`;
+    case "UsageReadings":
+      return step.providers
+        .map(
+          ({ instanceId, usageLimits }) =>
+            `${instanceId} ${(usageLimits?.windows ?? []).map((window) => `${window.id}=${window.usedPercent}%`).join(" ")}`,
+        )
+        .join(", ");
+    case "WatchedUsage":
+      return `watches keep ${step.instances.join() || "nothing"} read`;
+    case "WatchUsage":
+      return `${step.threadId} watches usage`;
     case "Reconcile":
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
   }
