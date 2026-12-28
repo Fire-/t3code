@@ -11,6 +11,7 @@ import type * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
 import type * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
+import type * as ThreadManagementService from "../../src/orchestration-v2/ThreadManagementService.ts";
 import type { CallMatcher, CallOutcome, Calls } from "./Calls.ts";
 import { summarize } from "./Match.ts";
 import { type ProviderEventBuilder, ProviderEvents } from "./ProviderEvents.ts";
@@ -77,7 +78,20 @@ export type Step =
       readonly _tag: "Reconcile";
       readonly trigger: "startup" | "shutdown";
       readonly abortInFlightCalls: boolean;
-    };
+      readonly boot?: BootWork;
+    }
+  | { readonly _tag: "BootFinishes" };
+
+export type BootServices =
+  | Orchestrator.OrchestratorV2
+  | ThreadManagementService.ThreadManagementService;
+
+/** Work a server start forks once recovery has committed, before any recovered effect runs. */
+export interface BootWork {
+  readonly run: Effect.Effect<void, never, BootServices>;
+  /** Resolves when `run` waits on recovered work. Without it, the step waits for `run` to end. */
+  readonly parked?: Effect.Effect<void>;
+}
 
 /** Story steps may be grouped; the runner flattens groups so reports point at the inner step. */
 export type Steps = Step | ReadonlyArray<Step>;
@@ -183,12 +197,16 @@ export const advance = (by: Duration.Input): Step => ({ _tag: "Advance", by });
 /** `abortInFlightCalls` models a process death: in-flight provider calls never return. */
 export const reconcile = (
   trigger: "startup" | "shutdown" = "startup",
-  options: { readonly abortInFlightCalls?: boolean } = {},
+  options: { readonly abortInFlightCalls?: boolean; readonly boot?: BootWork } = {},
 ): Step => ({
   _tag: "Reconcile",
   trigger,
   abortInFlightCalls: options.abortInFlightCalls === true,
+  ...(options.boot === undefined ? {} : { boot: options.boot }),
 });
+
+/** Waits for boot work that `reconcile` left parked. */
+export const bootFinishes = (): Step => ({ _tag: "BootFinishes" });
 
 /** The provider receives a turn on `threadId`, accepts it, and reports it running. */
 export const turnStarts = (
