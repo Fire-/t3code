@@ -691,6 +691,7 @@ it.each([
   ["error", "Thread failed"],
 ])("notifies once when a finished side chat's follow-up is %s offline", async (result, title) => {
   await using app = setup();
+  using _timers = fakeTimers();
   const firstTurn = { turnId: "first", state: result, completedAt: "2026-09-13T07:00:01.000Z" };
   const first = sideChat(firstTurn);
   const followUp = sideChat({
@@ -704,6 +705,10 @@ it.each([
   state.shells.set("one", first);
   state.shells.set("one", { ...first, status: "cached" });
   state.shells.set("one", followUp);
+  if (result === "error") {
+    expect(TestNotification.sent).toHaveLength(0);
+    vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  }
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   state.shells.set("one", { ...followUp, status: "cached" });
   state.shells.set("one", followUp);
