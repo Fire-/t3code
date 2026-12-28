@@ -122,6 +122,7 @@ interface SendOptions {
   readonly notification?: OrchestrationV2Notification;
   readonly explicitQueue?: true;
   readonly outputSchema?: OrchestrationV2Run["outputSchema"];
+  readonly timeZone?: string;
 }
 
 const dispatchMessage = (
@@ -150,6 +151,7 @@ const dispatchMessage = (
   ...(options.notification === undefined ? {} : { notification: options.notification }),
   ...(options.explicitQueue === undefined ? {} : { explicitQueue: options.explicitQueue }),
   ...(options.outputSchema === undefined ? {} : { outputSchema: options.outputSchema }),
+  ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
   dispatchMode,
   createdBy: options.createdBy ?? "user",
   creationSource: options.creationSource ?? "web",
