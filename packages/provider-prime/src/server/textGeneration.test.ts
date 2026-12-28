@@ -437,6 +437,10 @@ describe("Prime text generation runner", () => {
       assert.deepEqual(prime.sentTypes(), expected);
       const thinking = prime.received.find((record) => record["type"] === "set_thinking_level");
       assert.equal(thinking?.["level"], level);
+      for (const record of prime.received) {
+        if (record["type"] === "set_model" || record["type"] === "set_thinking_level")
+          assert.equal(record["persistDefault"], false);
+      }
     }),
   );
 

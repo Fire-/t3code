@@ -36,7 +36,8 @@ T3 Code discovers the models Prime reports, named by model provider and model, s
 `mistral/zai-glm-5-3`, and exposes each model's supported thinking levels. The thinking picker
 marks the active model's configured level as its default. **Prime default** uses whichever model
 Prime is configured to use. Generated titles, commit messages, pull request text, and branch names
-use the selected Prime model and its thinking level when the model supports that level.
+use the selected Prime model and its thinking level when the model supports that level. The model and
+thinking level you pick in T3 Code do not change the defaults Prime uses in your terminal.
 
 Prime's `/compact`, `/refine`, `/goal`, `/autonomous`, and `/reload` appear in the composer's slash
 menu with the commands that Prime extensions add. Prime skills appear in the `$` menu. A goal or

@@ -307,6 +307,27 @@ export interface PrimeRpcConnection {
   readonly isDown: Effect.Effect<boolean>;
 }
 
+/**
+ * Sends `set_model` or `set_thinking_level` without saving the choice as the user's Prime default.
+ * A daemon started before Prime supported that rejects it, and then the choice is saved.
+ */
+export const requestUnsavedSelection = (
+  connection: PrimeRpcConnection,
+  record: PrimeRpcRecord,
+  timeoutMs?: number,
+) =>
+  connection.request({ ...record, persistDefault: false }, timeoutMs).pipe(
+    Effect.catchIf(
+      (error) =>
+        error._tag === "PrimeRpcError" &&
+        error.detail?.includes("does not support transient_model_selection") === true,
+      () =>
+        Effect.logWarning(
+          "Prime's running daemon is older than its CLI, so this selection is saved as your default.",
+        ).pipe(Effect.andThen(connection.request(record, timeoutMs))),
+    ),
+  );
+
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /**
  * SIGTERM runs Prime's shutdown (modes/rpc/rpc-mode.ts), which sends `complete_owned_session` and

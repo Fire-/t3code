@@ -104,6 +104,7 @@ import {
   findReportedPrimeModel,
   makePrimeRpcConnection,
   resolvePrimeModelSlug,
+  requestUnsavedSelection,
   PrimeRpcError,
   type PrimeRpcTimeoutError,
   primeRecordField as recordField,
@@ -814,6 +815,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
 
       const request = (record: PrimeRpcRecord, timeoutMs = PRIME_REQUEST_TIMEOUT_MS) =>
         connection.request(record, timeoutMs);
+
+      const selectForSession = (record: PrimeRpcRecord, timeoutMs = PRIME_REQUEST_TIMEOUT_MS) =>
+        requestUnsavedSelection(connection, record, timeoutMs);
 
       const nonNegativeInteger = (input: unknown, key: string): number | undefined => {
         const value = recordNumber(input, key);
@@ -3364,7 +3368,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         if (modelSelection.model === PRIME_INHERIT_MODEL_SLUG) {
           if (appliedModel !== null && baselineModel !== null) {
             // set_model awaits extension model_select hooks, which can be as slow as session hooks.
-            const restoredModel = yield* request(
+            const restoredModel = yield* selectForSession(
               { type: "set_model", ...baselineModel },
               PRIME_SESSION_TIMEOUT_MS,
             );
@@ -3384,7 +3388,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             baselineThinking !== null &&
             appliedThinking !== baselineThinking
           ) {
-            yield* request({ type: "set_thinking_level", level: baselineThinking });
+            yield* selectForSession({ type: "set_thinking_level", level: baselineThinking });
             appliedThinking = baselineThinking;
           }
         } else if (modelDrifted || modelSelection.model !== appliedModel) {
@@ -3398,7 +3402,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               `Prime model '${modelSelection.model}' must use provider/model format`,
             );
           }
-          const selectedModel = yield* request(
+          const selectedModel = yield* selectForSession(
             { type: "set_model", provider: parsed.provider, modelId: parsed.modelId },
             PRIME_SESSION_TIMEOUT_MS,
           );
@@ -3419,7 +3423,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           thinking !== appliedThinking &&
           PRIME_THINKING_LEVELS.has(thinking)
         ) {
-          yield* request({ type: "set_thinking_level", level: thinking });
+          yield* selectForSession({ type: "set_thinking_level", level: thinking });
           appliedThinking = thinking;
         }
       });

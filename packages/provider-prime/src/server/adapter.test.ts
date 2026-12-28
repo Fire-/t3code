@@ -135,6 +135,8 @@ interface FakePrime {
     readonly steering: ReadonlyArray<string>;
     readonly followUp: ReadonlyArray<string>;
   }) => void;
+  /** A daemon started before Prime could keep a selection unsaved rejects `persistDefault: false`. */
+  readonly useDaemonThatAlwaysSavesSelections: () => void;
   readonly closeStdout: Effect.Effect<void>;
   /** The process exits with `code`, then its stdout closes. */
   readonly exit: (code: number) => Effect.Effect<void>;
@@ -368,6 +370,7 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
   let isStreaming: boolean | null = null;
   let isCompacting = false;
   let clearedQueue: Parameters<FakePrime["setClearedQueue"]>[0] = { steering: [], followUp: [] };
+  let alwaysSavesSelections = false;
   let sessionActions: FakeSessionActions = IDLE_ACTIONS;
   let scheduledJobs: ReadonlyArray<unknown> = [];
   let heartbeatJobs: ReadonlyArray<unknown> = [];
@@ -416,6 +419,10 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
     };
     const commandFailure = commandFailures.get(String(record["type"]));
     if (commandFailure !== undefined) return { ...base, success: false, error: commandFailure };
+    if (alwaysSavesSelections && record["persistDefault"] === false) {
+      const error = "The running Prime Agent daemon does not support transient_model_selection.";
+      return { ...base, success: false, error };
+    }
     switch (record["type"]) {
       case "get_state":
         if (failState) {
@@ -605,6 +612,9 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
     queueStats: (data) => statsQueue.push(data),
     setClearedQueue: (queue) => {
       clearedQueue = queue;
+    },
+    useDaemonThatAlwaysSavesSelections: () => {
+      alwaysSavesSelections = true;
     },
     closeStdout: Queue.end(stdout),
     exit: (code) =>
@@ -2522,6 +2532,41 @@ describe("PrimeAdapterV2", () => {
       assert.equal(replayModel["modelId"], "grok-4.6");
       const resetLevel = yield* fake.takeRequest("set_thinking_level");
       assert.equal(resetLevel["level"], "medium");
+      for (const request of [modelRequest, levelRequest, replayModel, resetLevel])
+        assert.equal(request["persistDefault"], false);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("saves the selection when Prime's running daemon cannot leave it unsaved", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      fake.useDaemonThatAlwaysSavesSelections();
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+
+      yield* startTurn(runtime, providerThread, "default", [], "Hello prime-agent", {
+        instanceId: PRIME_INSTANCE_ID,
+        model: "xai/grok-4.6",
+        options: [{ id: "thinking", value: "high" }],
+      });
+      yield* fake.takeRequest("prompt");
+
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .filter((request) => ["set_model", "set_thinking_level"].includes(String(request.type)))
+          .map((request) => [request.type, request["persistDefault"]]),
+        [
+          ["set_model", false],
+          ["set_model", undefined],
+          ["set_thinking_level", false],
+          ["set_thinking_level", undefined],
+        ],
+      );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

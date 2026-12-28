@@ -12,6 +12,7 @@ import type { PrimeSettings } from "../settings.ts";
 import {
   makePrimeRpcConnection,
   resolvePrimeModelSlug,
+  requestUnsavedSelection,
   primeRecordField,
   primeRecordString,
   type PrimeRpcRecord,
@@ -114,28 +115,26 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
             detail: `Prime model '${modelSelection.model}' must use provider/model format.`,
           });
         }
-        selectedModel = yield* connection
-          .request({
-            type: "set_model",
-            provider: parsedModel.provider,
-            modelId: parsedModel.modelId,
-          })
-          .pipe(
-            // Model discovery loads extensions that this background helper disables.
-            Effect.mapError((error) =>
-              error._tag === "PrimeRpcError" && error.operation === "set_model"
-                ? new TextGenerationError({
-                    operation,
-                    detail:
-                      `Prime rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
-                      "If the model comes from a Prime extension or package, text generation cannot use it " +
-                      "because it runs Prime with --no-extensions. Pick a built-in Prime model or one " +
-                      "defined in Prime's models.json.",
-                    cause: error,
-                  })
-                : error,
-            ),
-          );
+        selectedModel = yield* requestUnsavedSelection(connection, {
+          type: "set_model",
+          provider: parsedModel.provider,
+          modelId: parsedModel.modelId,
+        }).pipe(
+          // Model discovery loads extensions that this background helper disables.
+          Effect.mapError((error) =>
+            error._tag === "PrimeRpcError" && error.operation === "set_model"
+              ? new TextGenerationError({
+                  operation,
+                  detail:
+                    `Prime rejected model '${modelSelection.model}': ${error.detail ?? "unknown error"}. ` +
+                    "If the model comes from a Prime extension or package, text generation cannot use it " +
+                    "because it runs Prime with --no-extensions. Pick a built-in Prime model or one " +
+                    "defined in Prime's models.json.",
+                  cause: error,
+                })
+              : error,
+          ),
+        );
       }
 
       // Saved selections may carry options from other drivers (the overlay's
@@ -148,7 +147,10 @@ export const makePrimeTextGeneration = Effect.fn("makePrimeTextGeneration")(func
             ? primeRecordField(yield* connection.request({ type: "get_state" }), "model")
             : selectedModel;
         if (supportedPrimeThinkingLevelsFromModel(model).some((level) => level === thinking)) {
-          yield* connection.request({ type: "set_thinking_level", level: thinking });
+          yield* requestUnsavedSelection(connection, {
+            type: "set_thinking_level",
+            level: thinking,
+          });
         }
       }
 
