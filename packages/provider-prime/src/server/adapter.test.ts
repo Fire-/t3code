@@ -130,6 +130,11 @@ interface FakePrime {
   readonly vetoNextNewSession: () => void;
   readonly allRequests: () => ReadonlyArray<PrimeRpcRecord>;
   readonly queueStats: (data: unknown) => void;
+  /** What `clear_queue` reports it dropped. */
+  readonly setClearedQueue: (queue: {
+    readonly steering: ReadonlyArray<string>;
+    readonly followUp: ReadonlyArray<string>;
+  }) => void;
   readonly closeStdout: Effect.Effect<void>;
   /** The process exits with `code`, then its stdout closes. */
   readonly exit: (code: number) => Effect.Effect<void>;
@@ -362,6 +367,7 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
   let models: ReadonlyArray<unknown> = [];
   let isStreaming: boolean | null = null;
   let isCompacting = false;
+  let clearedQueue: Parameters<FakePrime["setClearedQueue"]>[0] = { steering: [], followUp: [] };
   let sessionActions: FakeSessionActions = IDLE_ACTIONS;
   let scheduledJobs: ReadonlyArray<unknown> = [];
   let heartbeatJobs: ReadonlyArray<unknown> = [];
@@ -457,6 +463,8 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
         return { ...base, data: messagesQueue.shift() ?? { messages: [] } };
       case "get_session_stats":
         return { ...base, data: statsQueue.shift() ?? {} };
+      case "clear_queue":
+        return { ...base, data: clearedQueue };
       case "get_fork_messages":
         return { ...base, data: { messages: [...forkMessages] } };
       case "fork": {
@@ -595,6 +603,9 @@ const makeFakePrime: Effect.Effect<FakePrime> = Effect.gen(function* () {
       isStreaming = streaming;
     },
     queueStats: (data) => statsQueue.push(data),
+    setClearedQueue: (queue) => {
+      clearedQueue = queue;
+    },
     closeStdout: Queue.end(stdout),
     exit: (code) =>
       Deferred.succeed(exitCode, ChildProcessSpawner.ExitCode(code)).pipe(
@@ -4504,8 +4515,9 @@ describe("PrimeAdapterV2", () => {
 
   it.effect.each([
     { outcome: "Prime reads it", status: "completed" },
-    // Prime keeps a queued steer through abort and sends it with the next prompt.
-    { outcome: "Stop ends the run", status: "completed" },
+    { outcome: "Stop clears it from the queue", status: "cancelled" },
+    // A Prime without clear_queue keeps the steer and sends it with the next prompt.
+    { outcome: "Stop cannot clear the queue", status: "completed" },
     { outcome: "Prime exits", status: "cancelled" },
   ] as const)("reports a queued steer as waiting until $outcome", ({ outcome, status }) =>
     Effect.gen(function* () {
@@ -4554,14 +4566,31 @@ describe("PrimeAdapterV2", () => {
           type: "message_start",
           message: { role: "user", content: "Steer behind a command" },
         });
-      } else if (outcome === "Stop ends the run") {
+      } else if (outcome === "Prime exits") {
+        yield* fake.exit(1);
+      } else {
+        if (outcome === "Stop cannot clear the queue") fake.answerAsUnknownCommand("clear_queue");
+        else fake.setClearedQueue({ steering: ["Steer behind a command"], followUp: [] });
         yield* runtime.interruptTurn({ providerThread, providerTurnId: running.providerTurn.id });
         yield* fake.takeRequest("abort");
+        assert.deepEqual(
+          fake.commandLog().filter((type) => type === "clear_queue" || type === "abort"),
+          ["clear_queue", "abort"],
+        );
         yield* fake.emit(agentEnd(true));
-      } else {
-        yield* fake.exit(1);
       }
-      const settled = yield* takeEvent((event) => event.type === "steer.updated");
+      const notices: Array<string> = [];
+      const settled = yield* takeEvent((event) => {
+        if (event.type === "turn_item.updated" && event.turnItem.type === "system_notice")
+          notices.push(event.turnItem.message);
+        return event.type === "steer.updated";
+      });
+      assert.deepEqual(
+        notices,
+        outcome === "Stop clears it from the queue"
+          ? ["Stop cleared 1 queued message Prime had not read:\n\nSteer behind a command"]
+          : [],
+      );
       assert.deepInclude(settled, { messageId, status });
       assert.equal(
         settled.type === "steer.updated" && settled.atPromptStart === true,

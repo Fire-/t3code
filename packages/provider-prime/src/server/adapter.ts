@@ -451,6 +451,8 @@ interface ActivePrimeTurn {
   awaitingPromptEcho: boolean;
   /** The connection ended mid-turn, so a steer still unread may be gone. */
   transportLost: boolean;
+  /** Stop dropped messages from Prime's queue, so a steer still unread is gone. */
+  queueCleared: boolean;
   /** The first model-visible message this turn added; rollback can cut cleanly only before a user entry. */
   historyLead: Exclude<PrimeTurnLead, "none"> | null;
   latestCompactionAfterTokens: number | null;
@@ -1081,6 +1083,39 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             ...(level === undefined ? {} : { level }),
           },
         });
+      });
+
+      // Prime's abort keeps queued steers and follow-ups for the next prompt, so Stop drops them
+      // first. A Prime without clear_queue rejects it and keeps them.
+      const clearNativeQueue = Effect.fnUntraced(function* (turn: ActivePrimeTurn) {
+        const cleared = yield* request({ type: "clear_queue" }, 2_000).pipe(
+          Effect.map((data) =>
+            ["steering", "followUp"].flatMap((key) => {
+              const texts = recordField(data, key);
+              return Array.isArray(texts)
+                ? texts.filter((text): text is string => typeof text === "string")
+                : [];
+            }),
+          ),
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+        );
+        if (cleared.length === 0) return;
+        turn.queueCleared = true;
+        yield* sessionEventPermit.withPermits(1)(
+          threadState?.activeTurn === turn
+            ? emitSystemNotice(
+                turn,
+                `queue-cleared:${turn.providerTurn.id}`,
+                [
+                  `Stop cleared ${cleared.length} queued ${cleared.length === 1 ? "message" : "messages"} Prime had not read:`,
+                  // Image-only messages come back as empty text.
+                  ...cleared.filter((text) => text.length > 0),
+                ]
+                  .join("\n\n")
+                  .slice(0, 2_000),
+              )
+            : Effect.void,
+        );
       });
 
       /** The agent wrote this prompt to itself, so it must never render as the user's words. */
@@ -1897,12 +1932,12 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           }
         }
         yield* cancelPendingPrompts(completedAt);
-        // Stop keeps Prime's queue, and an unread steer goes out with the next prompt.
+        // A steer Stop could not clear stays queued and goes out with the next prompt.
         for (const messageId of turn.unreadSteers.splice(0)) {
           yield* emitSteerStatus(
             turn,
             messageId,
-            turn.transportLost && !interrupted ? "cancelled" : "completed",
+            turn.queueCleared || (turn.transportLost && !interrupted) ? "cancelled" : "completed",
           );
         }
         // Prime 1.0.0 has no get_entries (modes/rpc/rpc-mode.ts), so the ref stays
@@ -3570,6 +3605,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               unreadSteers: [],
               awaitingPromptEcho: false,
               transportLost: false,
+              queueCleared: false,
               historyLead: null,
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
@@ -3776,6 +3812,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               );
             }
             turn.interrupted = true;
+            yield* clearNativeQueue(turn);
             if (
               interruptInput.requestRuntimeRestart === true ||
               turn.sawAgentEnd ||
