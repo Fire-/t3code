@@ -340,6 +340,13 @@ export type EnvironmentSpeechStatus = typeof EnvironmentSpeechStatus.Type;
 
 export const EnvironmentSpeechTranscriptionResult = Schema.Struct({ text: Schema.String });
 
+/** Sent every 15 seconds while a client records, then once with `recording: false`. */
+export const EnvironmentDictationHeartbeat = Schema.Struct({
+  recordingId: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  recording: Schema.Boolean,
+});
+export type EnvironmentDictationHeartbeat = typeof EnvironmentDictationHeartbeat.Type;
+
 export const EnvironmentSpeechAccelerationRequest = Schema.Struct({
   acceleration: SpeechAcceleration,
 });
