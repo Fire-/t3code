@@ -26,7 +26,10 @@ type InputHook = (
   ctx: { ui: { notify: (message: string, level: string) => void } },
 ) => Promise<{ action: string; text: string; images?: ReadonlyArray<unknown> } | undefined>;
 
-async function loadHooks(commands: ReadonlyArray<SkillCommand> = []) {
+async function loadHooks(
+  commands: ReadonlyArray<SkillCommand> = [],
+  env: Record<string, string> = {},
+) {
   const handlers = new Map<string, unknown>();
   const source = NodeModule.stripTypeScriptTypes(
     PRIME_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
@@ -35,7 +38,7 @@ async function loadHooks(commands: ReadonlyArray<SkillCommand> = []) {
     ),
   );
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
-    process: { env: {} },
+    process: { env },
     Buffer,
     NodeFSP,
     NodePath,
@@ -48,6 +51,19 @@ async function loadHooks(commands: ReadonlyArray<SkillCommand> = []) {
   });
   return handlers;
 }
+
+describe("Prime workspace variables", () => {
+  it("gives the session's shells the workspace variables T3 sent under its own prefix", async () => {
+    const env: Record<string, string> = {
+      GH_TOKEN: "daemon-token",
+      T3_WORKSPACE_ENV_GH_TOKEN: "repository-token",
+    };
+
+    await loadHooks([], env);
+
+    assert.deepEqual(env, { GH_TOKEN: "repository-token" });
+  });
+});
 
 describe("Prime image media types", () => {
   it("relabels a mislabelled image already in history before each model call", async () => {

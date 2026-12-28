@@ -124,6 +124,7 @@ import {
   PRIME_RUNTIME_MODE_COMMAND,
   type PrimeRuntimeMode,
   primeRuntimeMode,
+  T3_WORKSPACE_ENV_PREFIX,
 } from "./mcpExtensionSource.ts";
 
 export const PRIME_PROVIDER = ProviderDriverKind.make("prime-agent");
@@ -603,7 +604,15 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       const launch = buildPrimeRpcLaunch({
         launchArgs: resolvedLaunchArgs.args,
         // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-        environment: { ...options.environment, T3CODE_THREAD_ID: input.threadId },
+        environment: {
+          ...options.environment,
+          ...Object.fromEntries(
+            Object.entries(ProviderAdapter.runtimePolicyEnvironment(input.runtimePolicy)).map(
+              ([name, value]) => [`${T3_WORKSPACE_ENV_PREFIX}${name}`, value],
+            ),
+          ),
+          T3CODE_THREAD_ID: input.threadId,
+        },
         mcpSession,
         extensionPath,
         runtimeMode: input.runtimePolicy.runtimeMode,

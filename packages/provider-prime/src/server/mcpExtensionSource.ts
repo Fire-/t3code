@@ -17,6 +17,8 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PRIME_RUNTIME_MODE_ENV = "T3_PRIME_RUNTIME_MODE";
 export const T3_PRIME_MCP_EXTENSION_PATH_ENV = "T3_PRIME_MCP_EXTENSION_PATH";
+/** Prefix for the variables a thread's workspace adds to its session, such as `GH_TOKEN`. */
+export const T3_WORKSPACE_ENV_PREFIX = "T3_WORKSPACE_ENV_";
 /** Hidden bridge command that switches a live session's runtime mode. */
 export const PRIME_RUNTIME_MODE_COMMAND = "t3-runtime-mode";
 
@@ -45,6 +47,7 @@ const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PRIME_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PRIME_MCP_EXTENSION_PATH_ENV)};
 const RUNTIME_MODE_COMMAND = ${JSON.stringify(PRIME_RUNTIME_MODE_COMMAND)};
 const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
+const WORKSPACE_ENV_PREFIX = ${JSON.stringify(T3_WORKSPACE_ENV_PREFIX)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
@@ -288,6 +291,13 @@ function createMcpClient(endpoint: string, token: string) {
 }
 
 export default async function t3McpExtension(pi: ExtensionAPI) {
+  // Prime's daemon keeps the env of the client that launched it and strips only T3's own names
+  // from it, so workspace variables arrive under a T3_ name. Shells and kernels start after this.
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!name.startsWith(WORKSPACE_ENV_PREFIX)) continue;
+    process.env[name.slice(WORKSPACE_ENV_PREFIX.length)] = value;
+    delete process.env[name];
+  }
   // Keep skill chips in the request. Prime expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {

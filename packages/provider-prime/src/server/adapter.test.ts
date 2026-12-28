@@ -2537,6 +2537,20 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("sends the repository's GitHub token under a name Prime's daemon strips", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const policy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
+        ...runtimePolicy,
+        environment: { GH_TOKEN: Redacted.make("repository-token") },
+      });
+      yield* openRuntime(fake, "default", THREAD_ID, SESSION_ID, undefined, undefined, policy);
+      const env = fake.lastSpawn().env;
+      assert.equal(env["T3_WORKSPACE_ENV_GH_TOKEN"], "repository-token");
+      assert.isUndefined(env["GH_TOKEN"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("saves the selection when Prime's running daemon cannot leave it unsaved", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
