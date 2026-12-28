@@ -122,7 +122,7 @@ export function MemoryModelRow() {
                   active.model,
                 )}
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                triggerAriaLabel={gt`Memory model`}
+                settingLabel={gt`Memory model`}
                 {...(mixed
                   ? { triggerLabel: gt`Mixed` }
                   : available
