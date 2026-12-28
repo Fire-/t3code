@@ -1,0 +1,69 @@
+{
+  "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
+  "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+  "author": {
+    "did": "did:plc:bob",
+    "handle": "bob.test"
+  },
+  "state": "open",
+  "value": {
+    "$type": "org.tangled.track.ticket",
+    "title": {
+      "$type": "org.tangled.markup.markdown#inline",
+      "text": "Retry a knot that times out"
+    },
+    "body": {
+      "$type": "org.tangled.markup.markdown",
+      "text": "Fixes #7."
+    },
+    "state": "open",
+    "tangledLabels": [
+      {
+        "$type": "org.tangled.label.defs#labelToken",
+        "key": "bug"
+      }
+    ],
+    "assignees": ["did:plc:alice"],
+    "targetBranch": "main",
+    "createdAt": "2026-11-23T12:00:00.000Z"
+  },
+  "comments": [
+    {
+      "uri": "at://did:plc:repo/org.tangled.feed.comment/3mzpinned2222",
+      "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "This backoff looks right."
+      },
+      "createdAt": "2026-11-23T14:00:00.000Z",
+      "editor": "did:plc:alice",
+      "embed": {
+        "$type": "org.tangled.embed.commit#view",
+        "repo": "did:plc:repo",
+        "commit": "ae47abd582bb137cfbd234ab33332e4064efc98d"
+      }
+    },
+    {
+      "uri": "at://did:plc:carol/org.tangled.feed.comment/3mzcomment222",
+      "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm",
+      "subject": {
+        "uri": "at://did:plc:repo/org.tangled.track.ticket/12",
+        "cid": "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+      },
+      "body": {
+        "$type": "org.tangled.markup.markdown",
+        "text": "Does this cover pushes?"
+      },
+      "createdAt": "2026-11-23T13:00:00.000Z"
+    }
+  ],
+  "diff": {
+    "base": "ae99abd582bb137cfbd234ab33332e4064efc98d",
+    "head": "ae47abd582bb137cfbd234ab33332e4064efc98d",
+    "text": "diff --git a/query.sql b/query.sql\nindex 1111111..2222222 100644\n--- a/query.sql\n+++ b/query.sql\n@@ -1,3 +1,3 @@\n select 1;\n--- old note\n+++ new note\n select 2;\n@@ -10 +10,2 @@ tail\n-a\n+b\n+c\n\\ No newline at end of file\ndiff --git a/logo.png b/logo.png\nnew file mode 100644\nindex 0000000..3333333\nBinary files /dev/null and b/logo.png differ\n"
+  }
+}
