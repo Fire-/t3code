@@ -4095,6 +4095,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
               runtimePolicy: turn.runtimePolicy,
             }),
+            turn.runtimePolicy.memory,
           ]
             .filter(Boolean)
             .join("\n\n");

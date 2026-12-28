@@ -88,6 +88,7 @@ describe("resolveProjectSettings", () => {
     const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       sourceControlWriterModelSelection: envSelection,
       reviewGuideModelSelection: envSelection,
+      agentMemoryModelSelection: envSelection,
       providerInstances: {
         [ProviderInstanceId.make("claudeAgent")]: {
           driver: ProviderDriverKind.make("claudeAgent"),
@@ -99,6 +100,7 @@ describe("resolveProjectSettings", () => {
           defaultModelSelection: disabledSelection,
           sourceControlWriterModelSelection: disabledSelection,
           reviewGuideModelSelection: disabledSelection,
+          agentMemoryModelSelection: disabledSelection,
         },
       },
     });
@@ -109,6 +111,8 @@ describe("resolveProjectSettings", () => {
     expect(resolved.sources.sourceControlWriterModelSelection).toBe("environment");
     expect(resolved.settings.reviewGuideModelSelection).toEqual(envSelection);
     expect(resolved.sources.reviewGuideModelSelection).toBe("environment");
+    // Memory summaries hold parts of chats, so they wait for the picked model instead.
+    expect(resolved.settings.agentMemoryModelSelection).toEqual(disabledSelection);
   });
 
   // regression: #17556 a hidden project default silently became the catalog's first model

@@ -18,6 +18,7 @@ import {
   keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
   resolveProviderInstanceEnabled,
+  resolveTextGenerationSelectionEnabled,
   ResponseStreamingMode,
   ServerSettings,
   ServerSettingsError,
@@ -297,9 +298,14 @@ export function applyProviderInstanceMutation(
   const cleared = Object.fromEntries(
     NULLABLE_MODEL_SELECTION_KEYS.flatMap((key) => (names(settings[key]) ? [[key, null]] : [])),
   );
-  return {
+  const next: ServerSettings = {
     ...settings,
     ...cleared,
+    // Memory sends parts of chats to its model. A removed one stays picked, and unusable, so that
+    // they do not go to whatever text generation uses next.
+    agentMemoryModelSelection:
+      settings.agentMemoryModelSelection ??
+      (names(settings.textGenerationModelSelection) ? settings.textGenerationModelSelection : null),
     providerInstances,
     projectSettingsOverrides,
     favorites:
@@ -310,6 +316,39 @@ export function applyProviderInstanceMutation(
       ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
       : settings.textGenerationModelSelection,
   };
+  for (const key of Object.keys(projectSettingsOverrides)) {
+    const projectId = ProjectId.make(key);
+    const before = memoryModelSelection(settings, projectId);
+    if (names(before) === names(memoryModelSelection(next, projectId))) continue;
+    projectSettingsOverrides[projectId] = {
+      ...projectSettingsOverrides[projectId],
+      agentMemoryModelSelection: names(before) ? before : null,
+    };
+  }
+  return next;
+}
+
+/** What a project's memory is set to use, whether or not that model can run. */
+function memoryModelSelection(settings: ServerSettings, projectId: ProjectId): ModelSelection {
+  const project = settings.projectSettingsOverrides[projectId];
+  const own = project?.agentMemoryModelSelection;
+  const picked = own === undefined ? settings.agentMemoryModelSelection : own;
+  return picked ?? project?.textGenerationModelSelection ?? settings.textGenerationModelSelection;
+}
+
+function usableMemoryModel(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  isDriverAllowed: DriverAllowed = anyDriver,
+): ModelSelection | undefined {
+  const selection = memoryModelSelection(settings, projectId);
+  return resolveTextGenerationSelectionEnabled(settings, projectId, selection.instanceId) &&
+    isDriverAllowed(
+      settings.providerInstances[selection.instanceId]?.driver ??
+        ProviderDriverKind.make(selection.instanceId),
+    )
+    ? selection
+    : undefined;
 }
 
 const NULLABLE_MODEL_SELECTION_KEYS = [
@@ -408,6 +447,15 @@ export class ServerSettingsService extends Context.Service<
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * The model set to write a project's memory summaries, or undefined while it is off or gone.
+     * `getSettings` puts another provider in place of such a text generation model, which must not
+     * receive parts of a chat.
+     */
+    readonly getMemoryModel: (
+      projectId: ProjectId,
+    ) => Effect.Effect<ModelSelection | undefined, ServerSettingsError>;
+
     readonly updateSettings: (
       patch: ServerSettingsPatch,
       guard?: (current: ServerSettings) => boolean,
@@ -491,6 +539,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
+    getMemoryModel: (projectId) =>
+      Ref.get(currentSettingsRef).pipe(
+        Effect.map((settings) => usableMemoryModel(settings, projectId)),
+      ),
     updateSettings: (patch, guard) =>
       updateTestSettings(
         (currentSettings) => Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -2012,6 +2064,21 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
+    getMemoryModel: (projectId) =>
+      getSettingsFromCache.pipe(
+        Effect.map((stored) => {
+          const settings = managed.applyLocks(stored);
+          return usableMemoryModel(
+            {
+              ...managedProviders.applyLimits(settings),
+              // The limits clear a pick they forbid, which would mean "same as text generation".
+              agentMemoryModelSelection: settings.agentMemoryModelSelection,
+            },
+            projectId,
+            managedProviders.isDriverAllowed,
+          );
+        }),
+      ),
     updateSettings: (patch, guard) =>
       updateAndPersistSettings(
         patch,
