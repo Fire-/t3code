@@ -242,7 +242,7 @@ export const discoverPrimeCommandsForCwd = Effect.fn("discoverPrimeCommandsForCw
     }
     const connection = yield* makePrimeDiscoveryConnection(
       primeSettings,
-      environment,
+      providerProbeEnvironment(environment),
       launchArgs.args,
       cwd,
     );
@@ -383,12 +383,8 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
     });
   }
 
-  // Only `--version` runs offline: an RPC probe can start the daemon, and every later session would
-  // inherit MISE_OFFLINE from it.
-  const versionResult = yield* runPrimeVersionCommand(
-    primeSettings,
-    providerProbeEnvironment(environment),
-  ).pipe(
+  const probeEnvironment = providerProbeEnvironment(environment);
+  const versionResult = yield* runPrimeVersionCommand(primeSettings, probeEnvironment).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("prime", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
@@ -477,7 +473,7 @@ export const checkPrimeProviderStatus = Effect.fn("checkPrimeProviderStatus")(fu
 
   const discoveryExit = yield* discoverPrimeViaRpc(
     primeSettings,
-    environment,
+    probeEnvironment,
     resolvedLaunchArgs.args,
     cwd,
   ).pipe(

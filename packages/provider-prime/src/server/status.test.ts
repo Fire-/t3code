@@ -19,6 +19,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   buildInitialPrimeProviderSnapshot,
   checkPrimeProviderStatus,
+  discoverPrimeCommandsForCwd,
   MINIMUM_PRIME_VERSION,
 } from "./status.ts";
 
@@ -511,21 +512,21 @@ describe("checkPrimeProviderStatus", () => {
     }),
   );
 
-  it.effect(
-    "keeps mise from installing Prime on `--version` without marking the daemon offline",
-    () =>
-      Effect.gen(function* () {
-        const fake = makeFakePrime();
-        yield* runStatus(fake, { PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true) });
+  it.effect("keeps mise from installing Prime on any status probe", () =>
+    Effect.gen(function* () {
+      const fake = makeFakePrime();
+      const environment = { PRIME_AGENT_CODING_AGENT_DIR: yield* makeAgentDir(true) };
+      yield* runStatus(fake, environment);
+      yield* discoverPrimeCommandsForCwd(settings, environment, process.cwd()).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner),
+      );
 
-        const offline = (spawn: SpawnRecord) => spawn.env?.["MISE_OFFLINE"];
-        assert.deepEqual(
-          fake.spawns.filter((spawn) => spawn.args.includes("--version")).map(offline),
-          ["1"],
-        );
-        // An RPC probe can start Prime's daemon, whose environment every later session inherits.
-        assert.deepEqual(rpcSpawns(fake).map(offline), [undefined]);
-      }).pipe(Effect.provide(NodeServices.layer)),
+      // `--version`, model discovery, then the workspace command lookup.
+      assert.deepEqual(
+        fake.spawns.map((spawn) => spawn.env?.["MISE_OFFLINE"]),
+        ["1", "1", "1"],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("reports no version when `--version` fails, as with a mise shim's error", () =>
