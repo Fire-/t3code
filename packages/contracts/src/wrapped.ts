@@ -13,6 +13,8 @@ export const WrappedFamily = Schema.Literals([
   "muse",
   "pi",
   "fx",
+  "droid",
+  "prime",
   "other",
 ]);
 export type WrappedFamily = typeof WrappedFamily.Type;
@@ -27,7 +29,7 @@ const WrappedMillis = NonNegativeInt;
 /**
  * When things happened on one machine in the Wrapped year. Peaks, medians and shares cannot be
  * combined from finished numbers, so machines send times and the client counts once. It holds no
- * prompt text, titles, projects or unlisted model names.
+ * prompt text, titles or projects, and no unlisted model names except Droid's and Prime's.
  */
 export const WrappedHistory = Schema.Struct({
   threads: Schema.Array(Schema.String),
@@ -60,7 +62,8 @@ export const WrappedHistory = Schema.Struct({
   /**
    * API-price USD per thread and model, from T3 Code's own turns. Omitted when rates could not
    * load so clients re-read later; `items` is empty when rates loaded with no priced turns.
-   * `m` is omitted for unlisted models so private names never leave the machine.
+   * `m` is omitted for unlisted models so private names never leave the machine, except Droid's and
+   * Prime's.
    */
   spend: Schema.optionalKey(
     Schema.Struct({
@@ -93,6 +96,8 @@ export const WrappedHistory = Schema.Struct({
    * from threads has it only when every thread could be read.
    */
   namesRetired: Schema.optionalKey(Schema.Literal(1)),
+  /** Set since Droid's and Prime's models have names. A saved year without it is read again. */
+  namesByProvider: Schema.optionalKey(Schema.Literal(1)),
 });
 export type WrappedHistory = typeof WrappedHistory.Type;
 

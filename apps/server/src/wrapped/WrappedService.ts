@@ -5,7 +5,6 @@ import {
 } from "@t3tools/contracts/wrapped";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import { COMPARED_FROM, WRAPPED_FROM, WRAPPED_UNTIL } from "@t3tools/shared/wrappedEveryone";
-import { wrappedFamilyOf } from "@t3tools/shared/wrappedReport";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -169,7 +168,7 @@ const make = Effect.gen(function* () {
   const compute = Effect.fn("WrappedService.compute")(function* (
     aliases: ReadonlyMap<string, string>,
   ) {
-    const resolveModel = makeModelResolver(aliases, yield* providers.getProviders);
+    const resolver = makeModelResolver(aliases, yield* providers.getProviders);
     const [promptRows, settledRows, turnRows, taskRows, rateTable] = yield* Effect.all([
       readPrompts.pipe(readOnly, Effect.mapError(readFailed)),
       readSettledThreads.pipe(readOnly, Effect.mapError(readFailed)),
@@ -187,12 +186,16 @@ const make = Effect.gen(function* () {
     const models: WrappedModel[] = [];
     const modelIndexes = new Map<string, number>();
     const model = (driver: string | null, id: string | null) => {
-      const named = id === null ? null : resolveModel(id, driver);
+      const named = id === null ? null : resolver.name(id, driver);
       if (!named) return undefined;
-      const known = modelIndexes.get(named.name);
+      const family = resolver.family(driver, named.slug);
+      // Droid and Prime can run one model, and each prompt keeps its own provider's colour.
+      const key =
+        family === "droid" || family === "prime" ? `${family}\n${named.name}` : named.name;
+      const known = modelIndexes.get(key);
       if (known !== undefined) return known;
-      modelIndexes.set(named.name, models.length);
-      return models.push({ name: named.name, family: wrappedFamilyOf(driver, named.slug) }) - 1;
+      modelIndexes.set(key, models.length);
+      return models.push({ name: named.name, family }) - 1;
     };
 
     const rateCache = new Map<string, ReturnType<typeof lookupRate>>();
@@ -233,7 +236,7 @@ const make = Effect.gen(function* () {
       const inputTokens = row.inputTokens ?? 0;
       const outputTokens = row.outputTokens ?? 0;
       if (inputTokens <= 0 && outputTokens <= 0) continue;
-      const named = resolveModel(row.model);
+      const named = resolver.name(row.model);
       const rate = rateFor(rateTable, row.model, named?.slug);
       if (rate === null) continue;
       // Stored counts are per-turn totals (not per-request), so use base rates to avoid overcharging.
@@ -295,7 +298,7 @@ const make = Effect.gen(function* () {
           at: Date.parse(row.sentAt),
           f:
             named === undefined
-              ? wrappedFamilyOf(row.driver, row.model ?? "")
+              ? resolver.family(row.driver, row.model ?? "")
               : models[named]!.family,
           // A thread without stored runs only knows the last model it used.
           ...(row.runId === null || named === undefined ? {} : { m: named }),
@@ -323,6 +326,7 @@ const make = Effect.gen(function* () {
       threads: Array.from(threads.keys()),
       models,
       namesRetired: 1,
+      namesByProvider: 1,
     } satisfies WrappedHistory;
   });
 
