@@ -134,6 +134,22 @@ export function resolveMarkdownFileLinkMeta(
   );
 }
 
+/** Where an Obsidian link may point: beside its note, then in the project root. */
+export function resolveWikilinkFileMetas(
+  href: string,
+  cwd: string | undefined,
+  baseDir: string | undefined,
+  homeDirectory?: string,
+): MarkdownFileLinkMeta[] {
+  // `./` marks a path, so a note's name can hold any punctuation.
+  const path = /^\.{1,2}\//.test(href) ? href : `./${href}`;
+  const beside = resolveMarkdownFileLinkMeta(path, cwd, baseDir, homeDirectory);
+  const inRoot = resolveMarkdownFileLinkMeta(path, cwd, cwd, homeDirectory);
+  return [beside, ...(inRoot?.filePath === beside?.filePath ? [] : [inRoot])].filter(
+    (meta) => meta !== null,
+  );
+}
+
 function resolveMarkdownFileLinkMetaUncached(
   href: string | undefined,
   cwd: string | undefined,

@@ -22,6 +22,7 @@ Open files from agent file links, the file picker, or the Diff pane to read or e
 On web and desktop, a file link in the chat opens in a dialog, so the right panel keeps what it was showing. **Open in panel** moves the file beside the conversation, and folder links always open there. To open files in the panel every time, change **Settings → Chat → Open file links in**.
 
 - Supports syntax-highlighted code/JSON, rendered and raw views for Markdown, HTML, CSV, and TSV, PDF previews, and ZIP browsing. Large files open automatically when the app and environment run on the same machine. If a remote file exceeds the preview download limit, select **Load anyway**.
+- On web and desktop, Obsidian links such as `[[Note]]`, `[[Note#Heading|label]]` and `![[image.png|300]]` open from Markdown previews and chat. T3 Code looks beside the note, then in the project root; a dimmed link has no matching file there.
 - Files outside the workspace open read-only.
 - Edits save on their own. If an agent changes the same file while you edit it, T3 Code keeps both texts and asks which one to use.
 
