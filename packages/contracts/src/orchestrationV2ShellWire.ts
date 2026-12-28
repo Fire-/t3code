@@ -86,6 +86,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunPermissionDenied: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
+  activityRunPausedAt: "null",
   activityRunStatus: "null",
   blockedOnThreadWait: { default: false },
   handoffBlocked: "keep",
