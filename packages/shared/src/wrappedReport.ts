@@ -25,6 +25,8 @@ const DRIVER_FAMILY: Readonly<Record<string, WrappedFamily>> = {
   muse: "muse",
   pi: "pi",
   fx: "fx",
+  droid: "droid",
+  "prime-agent": "prime",
 };
 
 /**
@@ -584,7 +586,29 @@ function familyShares(
 
 type ModelPrompt = Prompt & { readonly model: WrappedModel };
 
-function mainModel(prompts: ReadonlyArray<ModelPrompt>): WrappedReport["mainModel"] {
+/**
+ * One model can come through two providers. Where it is shown once, it takes the colour of the
+ * provider it was prompted through most.
+ */
+function usualModels(prompts: ReadonlyArray<ModelPrompt>): (model: WrappedModel) => WrappedModel {
+  const usual = new Map(
+    Array.from(
+      Map.groupBy(prompts, (prompt) => prompt.model.name),
+      ([name, list]) => {
+        const [most] = Array.from(Map.groupBy(list, (prompt) => prompt.model.family).values()).sort(
+          (a, b) => b.length - a.length,
+        );
+        return [name, most![0]!.model] as const;
+      },
+    ),
+  );
+  return (model) => usual.get(model.name) ?? model;
+}
+
+function mainModel(
+  prompts: ReadonlyArray<ModelPrompt>,
+  usual: (model: WrappedModel) => WrappedModel,
+): WrappedReport["mainModel"] {
   const days = Array.from(
     Map.groupBy(prompts, (prompt) => prompt.day),
     ([day, list]) => {
@@ -595,7 +619,7 @@ function mainModel(prompts: ReadonlyArray<ModelPrompt>): WrappedReport["mainMode
     },
   );
   const ranking = Array.from(Map.groupBy(days, (entry) => entry.model.name).values(), (list) => ({
-    model: list[0]!.model,
+    model: usual(list[0]!.model),
     days: list.length,
   })).sort((a, b) => b.days - a.days);
   if (days.length < 5 || ranking.length < 2) return undefined;
@@ -605,6 +629,7 @@ function mainModel(prompts: ReadonlyArray<ModelPrompt>): WrappedReport["mainMode
 function handoffs(
   tasks: ReadonlyArray<Task>,
   ownThreads: ReadonlySet<string>,
+  usual: (model: WrappedModel) => WrappedModel,
 ): WrappedReport["handoffs"] {
   // A model that starts copies of itself would hide who works with whom.
   const between = tasks.flatMap(({ threadId, from, to }) =>
@@ -614,8 +639,8 @@ function handoffs(
   return Array.from(
     Map.groupBy(between, ({ from, to }) => `${from.name}\n${to.name}`).values(),
     (list) => ({
-      from: list[0]!.from,
-      to: list[0]!.to,
+      from: usual(list[0]!.from),
+      to: usual(list[0]!.to),
       tasks: list.length,
     }),
   )
@@ -741,6 +766,7 @@ function spendReport(
   sinceAt: number | null,
   prompts: ReadonlyArray<Prompt>,
   dayOf: (at: number) => string,
+  usual: (model: WrappedModel) => WrappedModel,
 ): WrappedReport["spend"] {
   if (sinceAt === null || items.length === 0) return undefined;
   let totalUsd = 0;
@@ -755,7 +781,7 @@ function spendReport(
     }
     const existing = byModel.get(item.model.name);
     if (existing) existing.usd += item.usd;
-    else byModel.set(item.model.name, { model: item.model, usd: item.usd });
+    else byModel.set(item.model.name, { model: usual(item.model), usd: item.usd });
     byFamily.set(item.model.family, (byFamily.get(item.model.family) ?? 0) + item.usd);
   }
   if (totalUsd < MIN_SPEND_USD) return undefined;
@@ -906,6 +932,7 @@ export function buildWrappedReport(
   if (!first || prompts.length < WRAPPED_MIN_PROMPTS) return base;
 
   const periods = splitPeriods(prompts, unit);
+  const usual = usualModels(withModel);
   const comparedFrom = Date.parse(COMPARED_FROM);
   const compared = all.filter((prompt) => prompt.sentAt >= comparedFrom);
   const startedPercent = topPercent(
@@ -997,10 +1024,17 @@ export function buildWrappedReport(
     away: busiestBreak(compared, history.turns),
     workday: busiestWorkday(runs, dayOf),
     launches: launches(prompts),
-    spend: spendReport(history.spend, history.spendByDay, history.spendSince, prompts, dayOf),
+    spend: spendReport(
+      history.spend,
+      history.spendByDay,
+      history.spendSince,
+      prompts,
+      dayOf,
+      usual,
+    ),
     families: familyShares(periods, unit),
-    mainModel: mainModel(withModel),
-    handoffs: handoffs(history.tasks, ownThreads),
+    mainModel: mainModel(withModel, usual),
+    handoffs: handoffs(history.tasks, ownThreads, usual),
     promptsPerDay: trend(periods, unit),
     hours,
     startedBeforePercent:
