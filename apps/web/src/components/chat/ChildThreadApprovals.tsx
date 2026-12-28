@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useEnvironmentScope } from "../../state/session";
 import { childThreadApprovalsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ApprovalEscalationNote } from "./ApprovalEscalationNote";
 import { ApprovalText } from "./ApprovalText";
 import { InlineButton } from "../ui/button";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
@@ -56,7 +57,7 @@ function ChildApproval({
           <PushHooksApprovalDetails pushHooks={approval.pushHooks} />
         </>
       ) : (
-        <ApprovalText text={approval.detail || approval.requestKind} />
+        <ApprovalText text={approval.detail || approval.title || approval.requestKind} />
       )}
       {approval.appName ? <p className="mt-2 text-muted-foreground">{approval.appName}</p> : null}
       {approval.responseCapability !== "live" ? (
@@ -65,6 +66,11 @@ function ChildApproval({
         </p>
       ) : null}
       {approval.reason ? <p className="mt-2 text-muted-foreground">{approval.reason}</p> : null}
+      {approval.escalation ? (
+        <div className="mt-2">
+          <ApprovalEscalationNote escalation={approval.escalation} />
+        </div>
+      ) : null}
       {approval.fullAccessOverride ? (
         <p className="mt-2 text-muted-foreground">
           {fullAccessOverrideExplanation(approval.fullAccessOverride, messages)}

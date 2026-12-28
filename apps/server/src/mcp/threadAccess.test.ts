@@ -93,6 +93,17 @@ it.effect("points a bare uuid at the mcp: thread it belongs to", () =>
   }),
 );
 
+it.effect("points an imported thread's id with an mcp: before it at the thread it names", () =>
+  Effect.gen(function* () {
+    const imported = ThreadId.make(`import:droid:${bareId}`);
+    const error = yield* readBare([imported], client, ThreadId.make(`mcp:${imported}`));
+
+    expect(error.message).toBe(
+      `The thread was not found. Did you mean \`${imported}\`? ${linksHint}`,
+    );
+  }),
+);
+
 it.effect("points an attached thread's thread_ context id at the thread it names", () =>
   Effect.gen(function* () {
     const error = yield* readBare([bareId], client, ThreadId.make(`thread_${bareId}`));
