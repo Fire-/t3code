@@ -59,8 +59,10 @@ function ExpandedHtmlRender(
 export function HtmlRenderFrame(props: {
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?:
-    | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | ((text: string, sourceAnchorOrTouch?: AssistantCitationSourceAnchor | boolean) => boolean)
     | undefined;
+  readonly touchCiteAnchor?: HTMLElement | null | undefined;
+  readonly tapCiteOn?: boolean | undefined;
   readonly environmentId: EnvironmentId;
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
@@ -119,6 +121,8 @@ export function HtmlRenderFrame(props: {
             threadRef={props.threadRef}
             onAskInSideChat={props.onAskInSideChat}
             onCite={props.onCite}
+            touchCiteAnchor={props.touchCiteAnchor}
+            tapCiteOn={props.tapCiteOn}
             className="block size-full"
             containScroll
             awaitingHeight={knownHeight === undefined}
@@ -176,6 +180,7 @@ export function HtmlRenderFrame(props: {
               threadRef={props.threadRef}
               onAskInSideChat={props.onAskInSideChat}
               onCite={props.onCite}
+              tapCiteOn={props.tapCiteOn}
               onClose={() => setExpandedSrc(null)}
             />
           ) : null}

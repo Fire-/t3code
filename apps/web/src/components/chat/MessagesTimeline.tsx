@@ -29,10 +29,10 @@ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import {
   type EnvironmentId,
-  type MessageId,
   type RunAttemptId,
   type RunId,
   ThreadId,
+  MessageId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
   OrchestrationV2Run,
@@ -106,8 +106,14 @@ import {
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
 import { AssistantSelectionToolbar } from "./AssistantSelectionToolbar";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  captureTapCiteItem,
+  citationSourceAuthor,
+  type AssistantCitationSourceAnchor,
+  type TapPoint,
+} from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
+import { useCitationCommentOpen } from "./citationCommentPresence";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
@@ -122,6 +128,7 @@ import {
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
+  timelineRowIsOwnUserMessage,
   liveAnswerPreview,
   type MessagesTimelineRow,
   type TimelineLatestRun,
@@ -133,6 +140,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { setTapCiteMode, useTapCiteMode } from "~/tapCiteStore";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -142,6 +150,7 @@ import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
   TimelineRowCtx,
+  TimelineTapCiteCtx,
   TimelineRowActivityCtx,
   type WorkGroupViewState,
   type TimelineRow,
@@ -262,6 +271,16 @@ const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH = {
   ...TIMELINE_MAINTAIN_SCROLL_AT_END,
   animated: true,
 } as const satisfies MaintainScrollAtEndOptions;
+// A soft keyboard resizes the list as it opens and closes. Re-pinning the end each time moves
+// the text under the reader: up as the keyboard opens, then back down as it closes.
+const TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END,
+  on: { ...TIMELINE_MAINTAIN_SCROLL_AT_END.on, layout: false },
+} as const satisfies MaintainScrollAtEndOptions;
+const TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD = {
+  ...TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD,
+  animated: true,
+} as const satisfies MaintainScrollAtEndOptions;
 
 const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
@@ -288,6 +307,8 @@ interface MessagesTimelineProps {
   ) => boolean;
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
+  /** Dock anchor above the composer where the touch Cite chip mounts. */
+  citeChipAnchor?: HTMLElement | null;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
   isWorking: boolean;
   /** The thread is catching up from a cached copy, whose working state may be stale. */
@@ -434,6 +455,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onCiteAssistantText,
   getShortcutContext,
   onAskAssistantTextInSideChat,
+  citeChipAnchor = null,
   onReplyToResponse,
   isWorking,
   syncing = false,
@@ -555,6 +577,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const [alignedThreadKey, setAlignedThreadKey] = useState<string | null>(null);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const citationCommentOpen = useCitationCommentOpen();
+  // The comment box is where a touch reader opens the soft keyboard while reading the thread.
+  const keyboardMayResizeList = coarsePointer && citationCommentOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops an in-flight end-follow scroll before a soft keyboard resize lets its retry jump the list
+  useLayoutEffect(() => {
+    if (keyboardMayResizeList) listRef.current?.cancelScroll();
+  }, [keyboardMayResizeList, listRef]);
+  const tapCiteMode = useTapCiteMode(routeThreadKey);
+  /** When the newest message was written as the mode came on; null until the next render reads it. */
+  const [tapCiteSince, setTapCiteSince] = useState<string | null>(null);
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -580,6 +613,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
     setFullscreenAppRowId(null);
+    setTapCiteSince(null);
     paintedRunFolds = rememberedPosition?.disclosures?.runs ?? INITIAL_RUN_FOLDS;
     paintedExpandedWorkGroupIds = rememberedPosition?.disclosures?.workGroups ?? new Set();
     paintedExpandedAttemptIds = rememberedPosition?.disclosures?.attempts ?? new Set();
@@ -870,6 +904,48 @@ const ConversationTimeline = memo(function ConversationTimeline({
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };
+  // Sending a message ends the mode. Only a newer one counts: loading older history can bring
+  // an earlier message of the user's into the list.
+  if (!tapCiteMode) {
+    if (tapCiteSince !== null) setTapCiteSince(null);
+  } else if (tapCiteSince === null) {
+    const newest = rows.findLast((row) => row.kind === "message");
+    setTapCiteSince(newest?.kind === "message" ? newest.message.createdAt : "");
+  }
+  const newestOwn =
+    tapCiteMode && tapCiteSince !== null ? rows.findLast(timelineRowIsOwnUserMessage) : undefined;
+  const tapCiteEnded =
+    newestOwn !== undefined && tapCiteSince !== null && newestOwn.message.createdAt > tapCiteSince;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a sent message arrives from the server, with no event here, and the file panel shares this mode
+  useEffect(() => {
+    if (tapCiteEnded) setTapCiteMode(routeThreadKey, false);
+  }, [routeThreadKey, tapCiteEnded]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the mode lives outside React and must not outlast this view of the thread
+  useEffect(() => {
+    setTapCiteMode(routeThreadKey, false);
+    return () => setTapCiteMode(routeThreadKey, false);
+  }, [routeThreadKey]);
+  const canTapCite =
+    coarsePointer && onCiteAssistantText !== undefined && citationThreadRef !== null;
+  const tapCiteOn = !identityChanged && canTapCite && tapCiteMode && !tapCiteEnded;
+  const tapCiteTarget = (target: EventTarget, point: TapPoint) => {
+    if (!onCiteAssistantText || !citationThreadRef || !timelineViewportElement) return;
+    // A long press selects text, which the Cite chip offers instead.
+    if (window.getSelection()?.isCollapsed === false) return;
+    const tapped = captureTapCiteItem(target, point);
+    const messageId = tapped?.source.dataset.assistantCitationSource;
+    if (!tapped || !messageId || !tapCiteOn) return;
+    onCiteAssistantText(
+      {
+        version: 1,
+        ...citationThreadRef,
+        messageId: MessageId.make(messageId),
+        ...tapped.selector,
+        ...citationSourceAuthor(tapped.source),
+      },
+      { source: tapped.source, range: tapped.range, viewport: timelineViewportElement },
+    );
+  };
   const matchedApprovalRequestIds = new Set<string>();
   for (const row of pendingApprovalRequestIds.size > 0 ? rows : []) {
     const entries =
@@ -994,6 +1070,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       ? resolveCitationPhase({
           history: citationHistory,
           messageId: citationRequest.citation.messageId,
+          author: citationRequest.citation.author,
           entries: timelineEntries,
           rows,
         })
@@ -1427,8 +1504,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
           !prefersReducedMotion &&
           settlingListIdentity === null &&
           !insetSettling
-        ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
-        : TIMELINE_MAINTAIN_SCROLL_AT_END;
+        ? keyboardMayResizeList
+          ? TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH_THROUGH_KEYBOARD
+          : TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH
+        : keyboardMayResizeList
+          ? TIMELINE_MAINTAIN_SCROLL_AT_END_THROUGH_KEYBOARD
+          : TIMELINE_MAINTAIN_SCROLL_AT_END;
   // Legend animates every end pin of an animated list and queues resize pins behind a running
   // smooth scroll, so narrowing the timeline or shrinking its height pushes the live end away.
   // The scroll observer fires before Legend's item ResizeObserver, so also pin after rewrapped
@@ -1451,6 +1532,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const pinEndOnResize = useStableCallback((previousHeight?: number) => {
+    // Keep this an identity check: keyboard variants must not re-pin during a soft-keyboard resize.
     if (maintainScrollAtEnd !== TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH) return;
     const list = listRef.current;
     if (!list) return;
@@ -1535,6 +1617,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onRespondToApproval,
     onCiteAssistantText,
     onAskAssistantTextInSideChat,
+    citeChipAnchor,
     citationRequest: readyCitationRequest,
     onReplyToResponse,
     listRef,
@@ -1577,6 +1660,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocally ?? null,
     onOpenWorktreeSetupTerminal: onOpenWorktreeSetupTerminal ?? null,
     workGroupViewState,
+    tapCiteOn,
+    onToggleTapCite: canTapCite ? () => setTapCiteMode(routeThreadKey, !tapCiteOn) : undefined,
   };
   const compactionAwaitingRow =
     isCompacting &&
@@ -1844,23 +1929,25 @@ const ConversationTimeline = memo(function ConversationTimeline({
       : null;
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
-      {gapControls(item.id)}
-      <div
-        className="messages-timeline-row-frame"
-        onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
-        onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
-      >
+      <TimelineTapCiteCtx value={tapCiteTarget}>
+        {gapControls(item.id)}
         <div
-          // An HTML preview can run wider than this lane, which stays the chat column's width.
-          className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
-          data-timeline-root="true"
+          className="messages-timeline-row-frame"
+          onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
+          onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
+          onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
         >
-          <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
-          </AudioPreviewUnmountContext>
+          <div
+            // An HTML preview can run wider than this lane, which stays the chat column's width.
+            className={cn("chat-content-lane", item.kind !== "html-render" && "overflow-x-clip")}
+            data-timeline-root="true"
+          >
+            <AudioPreviewUnmountContext value={onAudioUnmount}>
+              <TimelineRowContent row={item} />
+            </AudioPreviewUnmountContext>
+          </div>
         </div>
-      </div>
+      </TimelineTapCiteCtx>
     </TimelineRowCtx>
   );
   const listExtraData = {
@@ -1961,6 +2048,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   ? { onAskInSideChat: onAskAssistantTextInSideChat }
                   : {})}
                 {...(readFromHere ? { readFromHere } : {})}
+                anchor={citeChipAnchor}
               />
             ) : null}
             <LegendList<MessagesTimelineRow>
