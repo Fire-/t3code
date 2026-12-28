@@ -2426,6 +2426,28 @@ it.each([
   ).toBe(next);
 });
 
+it.each([
+  [undefined, "2026-01-01T00:00:05Z"],
+  ["2026-01-01T00:00:05Z", undefined],
+] as const)("updates the working row when its pause changes from %j to %j", (before, after) => {
+  const row = (
+    pausedAt: string | undefined,
+  ): Extract<MessagesTimelineRow, { kind: "working" }> => ({
+    kind: "working",
+    id: "working-indicator-row",
+    createdAt: "2026-01-01T00:00:00Z",
+    ...(pausedAt === undefined ? {} : { pausedAt }),
+  });
+  const previous = computeStableMessagesTimelineRows([row(before)], {
+    result: [],
+    byId: new Map(),
+  });
+  const next = computeStableMessagesTimelineRows([row(after)], previous);
+  const working = next.result[0];
+  expect(working?.kind === "working" ? working.pausedAt : null).toBe(after);
+  expect(computeStableMessagesTimelineRows([row(after)], next)).toBe(next);
+});
+
 it("keeps the latest stable rows when a text change is followed by a reorder", () => {
   const row = (
     id: string,

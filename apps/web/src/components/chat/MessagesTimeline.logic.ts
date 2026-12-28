@@ -3431,6 +3431,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.createdAt === (b as typeof a).createdAt &&
         a.compacting === (b as typeof a).compacting &&
+        a.pausedAt === (b as typeof a).pausedAt &&
         shallow(a.agents, (b as typeof a).agents)
       );
     case "thinking": {
