@@ -9,11 +9,13 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Exit from "effect/Exit";
 import * as PlatformError from "effect/PlatformError";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts/speech";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
+import * as ConversationTerms from "./vocabulary/ConversationTerms.ts";
 import type { loadNativeSpeechModel } from "./native.ts";
 import { SILERO_VAD } from "./silero.ts";
 
@@ -844,3 +846,382 @@ it.effect("recovers Auto stream finalization on a fresh CPU worker with retained
     expect(cpu.dispose).toHaveBeenCalledOnce();
   }).pipe(Effect.provide(layer));
 });
+const makeFinalPassHarness = (
+  options: {
+    readonly initialModelId?: string;
+    readonly qwenInstalled?: boolean;
+    readonly threadTerms?: ReadonlyArray<string>;
+  } = {},
+) => {
+  const {
+    initialModelId = PRIMARY_MODEL_ID,
+    qwenInstalled = true,
+    threadTerms = ["Qwen3-ASR", "Parakeet", "Effect"],
+  } = options;
+  const readyModels = new Set([
+    PRIMARY_MODEL_ID,
+    MULTILINGUAL_STREAMING_MODEL_ID,
+    FALLBACK_MODEL_ID,
+    ...(qwenInstalled ? [SpeechService.FINAL_PASS_MODEL_ID] : []),
+  ]);
+  const makeMockModel = (
+    overrides: Partial<{
+      backend: string;
+      supportsStreaming: boolean;
+      supportsLongForm: boolean;
+      supportsTranslation: boolean;
+      supportsVocabulary: boolean;
+      languages: string[];
+      transcribeText: string;
+    }> = {},
+  ) => ({
+    backend: overrides.backend ?? "Metal0",
+    supportsStreaming: overrides.supportsStreaming ?? true,
+    supportsLongForm: overrides.supportsLongForm ?? false,
+    supportsTranslation: overrides.supportsTranslation ?? false,
+    supportsVocabulary: overrides.supportsVocabulary ?? true,
+    languages: overrides.languages ?? ["en"],
+    begin: vi.fn<LoadedNativeModel["begin"]>(async () => {}),
+    feed: vi.fn<LoadedNativeModel["feed"]>(async () => ({
+      revision: 1,
+      text: { committed: "", tentative: "hello" },
+    })),
+    finish: vi.fn<LoadedNativeModel["finish"]>(async () => "streamed text"),
+    reset: vi.fn<LoadedNativeModel["reset"]>(async () => {}),
+    dispose: vi.fn<LoadedNativeModel["dispose"]>(async () => {}),
+    transcribe: vi.fn<LoadedNativeModel["transcribe"]>(async () => ({
+      text: overrides.transcribeText ?? "parakeet final",
+    })),
+  });
+  const primary = makeMockModel();
+  const qwen = makeMockModel({
+    supportsStreaming: false,
+    supportsTranslation: false,
+    supportsVocabulary: true,
+    languages: ["en", "zh", "fr", "de"],
+    transcribeText: "Qwen3-ASR final transcript",
+  });
+  const loadNative = vi.fn<typeof loadNativeSpeechModel>(async (modelPath) =>
+    modelPath.includes("Qwen3-ASR-1.7B") ? qwen : primary,
+  );
+  const termLookups: Array<Parameters<ConversationTerms.ConversationTerms["Service"]["top"]>[0]> =
+    [];
+  const cleanCalls: Array<
+    Parameters<SpeechCleanupTagger.SpeechCleanupTagger["Service"]["clean"]>[0]
+  > = [];
+  const store = Layer.succeed(
+    SpeechModelStore.SpeechModelStore,
+    SpeechModelStore.SpeechModelStore.of({
+      isReady: (model) => Effect.sync(() => readyModels.has(model.id)),
+      installedPath: (model) =>
+        Effect.sync(() => (readyModels.has(model.id) ? model.filename : undefined)),
+      download: () => Effect.succeed("silero.gguf"),
+      link: () => Effect.succeed([]),
+      linkedFrom: () => Effect.undefined,
+      remove: (model) =>
+        Effect.sync(() => {
+          readyModels.delete(model.id);
+        }),
+    }),
+  );
+  const cleanupTagger = Layer.succeed(
+    SpeechCleanupTagger.SpeechCleanupTagger,
+    SpeechCleanupTagger.SpeechCleanupTagger.of({
+      clean: (input) =>
+        Effect.sync(() => {
+          cleanCalls.push(input);
+          return input.text;
+        }),
+      release: Effect.void,
+    }),
+  );
+  const conversationTerms = Layer.succeed(
+    ConversationTerms.ConversationTerms,
+    ConversationTerms.ConversationTerms.of({
+      top: (input) =>
+        Effect.sync(() => {
+          termLookups.push(input);
+          return threadTerms;
+        }),
+      ready: Effect.void,
+    }),
+  );
+  const nativeRuntime = Layer.succeed(SpeechService.NativeSpeechRuntime, {
+    loadNativeSpeechModel: loadNative,
+    listNativeSpeechGpuDevices: async () => [{ id: '["metal","gpu-0"]', name: "Apple GPU" }],
+  });
+  const layer = SpeechService.layer.pipe(
+    Layer.provide(nativeRuntime),
+    Layer.provide(store),
+    Layer.provide(cleanupTagger),
+    Layer.provide(conversationTerms),
+    Layer.provideMerge(ServerSettings.layerTest({ speechModelId: initialModelId })),
+    Layer.provide(NodeServices.layer),
+  );
+  return { primary, qwen, loadNative, readyModels, termLookups, cleanCalls, layer };
+};
+
+it.effect(
+  "preloads Qwen3-ASR 1.7B on stream start, merges vocabulary with custom words and hints first, and reuses it",
+  () => {
+    const threadTerms = [
+      "parakeet",
+      "t3code",
+      ...Array.from({ length: 110 }, (_, index) => `ThreadTerm${index}`),
+    ];
+    const { primary, qwen, loadNative, termLookups, cleanCalls, layer } = makeFinalPassHarness({
+      threadTerms,
+    });
+    return Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      const conversation = {
+        threadId: ThreadId.make("thread-1"),
+        projectId: ProjectId.make("project-1"),
+      };
+      const options = {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechLanguage: "en",
+        speechCustomWords: [
+          { term: "Parakeet", aliases: [] },
+          { term: "DeepSeek", aliases: [] },
+        ],
+        speechHints: ["T3Code", "deepseek", "ProjectHint"],
+      };
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(options, {
+          audioEncoding: "float32",
+          partialText: true,
+          conversation,
+        });
+        // Qwen begins loading at stream start, before finish is called.
+        expect(loadNative.mock.calls.map(([path]) => path)).toEqual([
+          "parakeet-unified-en-0.6b-Q8_0.gguf",
+          "Qwen3-ASR-1.7B-Q8_0.gguf",
+        ]);
+        yield* stream.feed(pcm());
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("Qwen3-ASR final transcript");
+      }).pipe(Effect.scoped);
+
+      expect(primary.transcribe).not.toHaveBeenCalled();
+      expect(qwen.transcribe).toHaveBeenCalledOnce();
+      expect(qwen.transcribe.mock.calls[0]?.[0]).toHaveLength(2);
+      const qwenOptions = qwen.transcribe.mock.calls[0]?.[1];
+      expect(qwenOptions?.language).toBe("en");
+      expect(qwenOptions?.vocabulary).toHaveLength(100);
+      expect(qwenOptions?.vocabulary?.slice(0, 6)).toEqual([
+        "Parakeet",
+        "DeepSeek",
+        "T3Code",
+        "ProjectHint",
+        "ThreadTerm0",
+        "ThreadTerm1",
+      ]);
+      expect(termLookups).toEqual([
+        { threadId: conversation.threadId, projectId: conversation.projectId, limit: 100 },
+      ]);
+      expect(cleanCalls[0]).toMatchObject({ asr: "qwen3", text: "Qwen3-ASR final transcript" });
+
+      // Second dictation reuses both loaded models without reloading either.
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(options, {
+          audioEncoding: "float32",
+          partialText: true,
+          conversation,
+        });
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("Qwen3-ASR final transcript");
+      }).pipe(Effect.scoped);
+      expect(loadNative).toHaveBeenCalledTimes(2);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "unloads the cached Qwen3-ASR 1.7B model on idle timeout, manual unload, and removal",
+  () => {
+    const { primary, qwen, loadNative, layer } = makeFinalPassHarness();
+    return Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      const conversation = { threadId: ThreadId.make("thread-idle") };
+      yield* speech.updateModelUnloadTimeout("min_2");
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+          audioEncoding: "float32",
+          partialText: true,
+          conversation,
+        });
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("Qwen3-ASR final transcript");
+      }).pipe(Effect.scoped);
+
+      yield* TestClock.adjust(2 * 60_000 - 1);
+      expect(primary.dispose).not.toHaveBeenCalled();
+      expect(qwen.dispose).not.toHaveBeenCalled();
+      yield* TestClock.adjust(1);
+      expect(primary.dispose).toHaveBeenCalledTimes(1);
+      expect(qwen.dispose).toHaveBeenCalledTimes(1);
+      expect(yield* speech.status).toMatchObject({ modelLoadState: "unloaded" });
+
+      // Reload and verify manual unloadModel disposes Qwen too.
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+          audioEncoding: "float32",
+          partialText: true,
+          conversation,
+        });
+        yield* stream.feed(pcm());
+        yield* stream.finish;
+      }).pipe(Effect.scoped);
+      yield* speech.unloadModel();
+      expect(qwen.dispose).toHaveBeenCalledTimes(2);
+
+      // Reload and verify removeModel disposes the cached Qwen model.
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+          audioEncoding: "float32",
+          partialText: true,
+          conversation,
+        });
+        yield* stream.feed(pcm());
+        yield* stream.finish;
+      }).pipe(Effect.scoped);
+      yield* speech.removeModel(SpeechService.FINAL_PASS_MODEL_ID);
+      expect(qwen.dispose).toHaveBeenCalledTimes(3);
+      expect(loadNative).toHaveBeenCalledTimes(6);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each([
+  "not installed",
+  "load fails",
+  "inference fails",
+  "empty text",
+  "times out",
+  "echoes its vocabulary",
+] as const)("falls back to Parakeet final pass when Qwen %s", (mode) => {
+  const threadTerms = ["Zorblax", "Quintrel", "Vexmoor", "Plindle", "Murnell"];
+  const { primary, qwen, loadNative, layer } = makeFinalPassHarness({
+    qwenInstalled: mode !== "not installed",
+    threadTerms,
+  });
+  const stalled = Promise.withResolvers<{ text: string }>();
+  if (mode === "load fails") {
+    loadNative.mockImplementation(async (modelPath) => {
+      if (modelPath.includes("Qwen3-ASR-1.7B")) throw new Error("Metal OOM");
+      return primary;
+    });
+  } else if (mode === "inference fails") {
+    qwen.transcribe.mockRejectedValueOnce(new Error("transcribe_run: failed"));
+  } else if (mode === "empty text") {
+    qwen.transcribe.mockResolvedValueOnce({ text: "   " });
+  } else if (mode === "times out") {
+    qwen.transcribe.mockImplementationOnce(() => stalled.promise);
+  } else if (mode === "echoes its vocabulary") {
+    qwen.transcribe.mockResolvedValueOnce({ text: `streamed DeepSeek ${threadTerms.join(" ")}` });
+  }
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    const options = {
+      ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+      speechCustomWords: [{ term: "DeepSeek", aliases: [] }],
+    };
+    const result = yield* Effect.gen(function* () {
+      const stream = yield* speech.startStream(options, {
+        audioEncoding: "float32",
+        partialText: true,
+        conversation: { threadId: ThreadId.make("thread-fallback") },
+      });
+      yield* stream.feed(pcm());
+      const fiber = yield* Effect.forkChild(stream.finish);
+      if (mode === "times out") yield* TestClock.adjust("30 seconds");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.scoped);
+
+    expect(result).toBe("parakeet final");
+    expect(primary.transcribe).toHaveBeenCalledOnce();
+    if (mode === "inference fails" || mode === "times out") {
+      expect(qwen.dispose).toHaveBeenCalledOnce();
+    }
+    stalled.resolve({ text: "too late" });
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "skips Qwen final pass when translating to English or without conversation context",
+  () => {
+    const { primary, qwen, loadNative, layer } = makeFinalPassHarness({
+      initialModelId: FALLBACK_MODEL_ID,
+    });
+    primary.supportsStreaming = false;
+    primary.supportsTranslation = true;
+    primary.languages = ["en", "fr"];
+    primary.finish.mockResolvedValue("translated text");
+    return Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      // Translating French to English skips Qwen even with conversation context.
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(
+          {
+            ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            speechLanguage: "fr",
+            speechTranslateToEnglish: true,
+          },
+          {
+            audioEncoding: "float32",
+            partialText: true,
+            conversation: { threadId: ThreadId.make("thread-translate") },
+          },
+        );
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("translated text");
+      }).pipe(Effect.scoped);
+      // Without conversation context, Qwen is also skipped.
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+          audioEncoding: "float32",
+          partialText: true,
+        });
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("translated text");
+      }).pipe(Effect.scoped);
+      expect(qwen.transcribe).not.toHaveBeenCalled();
+      expect(loadNative).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "merges conversation terms directly into the primary stream when Qwen3-ASR 1.7B is selected",
+  () => {
+    const { qwen, loadNative, layer } = makeFinalPassHarness({
+      initialModelId: SpeechService.FINAL_PASS_MODEL_ID,
+      threadTerms: ["Effect", "Parakeet"],
+    });
+    qwen.finish.mockResolvedValueOnce("Using Effect with Parakeet.");
+    return Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(
+          {
+            ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+            speechCustomWords: [{ term: "T3Code", aliases: [] }],
+          },
+          {
+            audioEncoding: "float32",
+            partialText: true,
+            conversation: { threadId: ThreadId.make("thread-qwen-primary") },
+          },
+        );
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("Using Effect with Parakeet.");
+      }).pipe(Effect.scoped);
+      expect(loadNative).toHaveBeenCalledTimes(1);
+      expect(qwen.transcribe).not.toHaveBeenCalled();
+      expect(qwen.begin.mock.calls[0]?.[0]).toMatchObject({
+        vocabulary: ["T3Code", "Effect", "Parakeet"],
+      });
+    }).pipe(Effect.provide(layer));
+  },
+);

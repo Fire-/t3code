@@ -1,10 +1,10 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
-import { EnvironmentId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type {
   EnvironmentSpeechModel,
@@ -18,6 +18,7 @@ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIn
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import { useTextFieldSpeech } from "./useTextFieldSpeech";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -51,6 +52,9 @@ const mocks = vi.hoisted(() => ({
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
+  cleanupConversations: [] as unknown[],
+  cleanupCitedTexts: [] as unknown[],
+  recordingConversations: [] as unknown[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
   transcripts: [] as Array<string | Error>,
@@ -65,7 +69,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../components/sidebar/mainAppLocation", () => ({
   useCloseAppModal: () => () => Promise.resolve(),
 }));
-vi.mock("../state/session", () => ({
+vi.mock("../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/session")>()),
   useEnvironmentScope: (id: string) => mocks.canDictate.has(id),
   usePreparedConnection: (environmentId: string | null) => {
     if (!environmentId || !mocks.connected.has(environmentId)) return Option.none();
@@ -138,6 +143,10 @@ vi.mock("../hooks/useSettings", () => ({
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../state/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/server")>()),
+  primaryServerKeybindingsAtom: (await import("effect/reactivity")).Atom.make([]),
+}));
 vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@t3tools/client-runtime/voice-input")>()),
   getEnvironmentSpeechStatus: (prepared: PreparedConnection) =>
@@ -185,9 +194,13 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     transcript: string,
     draft: unknown,
     options: SpeechPostProcessingOptions,
+    _canSend: () => boolean,
+    context?: { readonly conversation?: unknown; readonly citedText?: unknown },
   ) =>
     Effect.sync(() => {
       mocks.cleanupCalls.push(prepared.environmentId);
+      mocks.cleanupConversations.push(context?.conversation);
+      mocks.cleanupCitedTexts.push(context?.citedText);
       mocks.cleanupDraft(draft);
       mocks.cleanupOptions.push(options);
       return { text: `Cleaned ${transcript}` };
@@ -222,6 +235,7 @@ function mockPlatform(
     transcriber: {
       prepare: async () => {
         mocks.recordingOptions.push(input.getTranscriptionOptions());
+        mocks.recordingConversations.push(input.getConversation?.());
         return {
           locale: "en",
           transcribe: async () => {
@@ -271,6 +285,9 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
   mocks.cleanupOptions = [];
+  mocks.cleanupConversations = [];
+  mocks.cleanupCitedTexts = [];
+  mocks.recordingConversations = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
   mocks.transcripts = [];
@@ -288,6 +305,7 @@ function setDestination(environmentId: string | null) {
 
 function Probe(props: {
   readonly projectId?: string;
+  readonly threadId?: string;
   readonly projectName?: string;
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
@@ -298,6 +316,7 @@ function Probe(props: {
   const value = useEnvironmentSpeechInput({
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
+    threadId: props.threadId as ThreadId | undefined,
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
@@ -698,6 +717,73 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it("names the draft's thread and project on the draft's environment, and omits them elsewhere", async () => {
+  setup({ destination: THREAD_ENV });
+  {
+    await using _screen = await render(<Probe threadId="thread-1" projectId="project-1" />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  {
+    await using _screen = await render(<Probe ownerKey="new-draft" />);
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  setDestination("env-a");
+  {
+    await using _screen = await render(
+      <Probe ownerKey="remote-destination" threadId="thread-1" projectId="project-1" />,
+    );
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+  }
+  expect(mocks.recordingConversations).toEqual([
+    { threadId: "thread-1", projectId: "project-1" },
+    {},
+    undefined,
+  ]);
+});
+
+function TextFieldProbe(props: { readonly threadId?: string; readonly citedText?: string }) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const speech = useTextFieldSpeech({
+    environmentId: THREAD_ENV as EnvironmentId,
+    projectId: "project-1" as ProjectId,
+    threadId: props.threadId as ThreadId | undefined,
+    citedText: props.citedText,
+    ownerKey: "text-field",
+    text: "",
+    textareaRef,
+    onTextChange: () => {},
+  });
+  useLayoutEffect(() => {
+    mocks.voice = speech;
+  });
+  return <textarea ref={textareaRef} />;
+}
+
+it("names the thread a text field's dictation goes into, for transcription and cleanup", async () => {
+  setup({ destination: THREAD_ENV });
+  chooseTranscriptCleanup(true);
+  await using _screen = await render(<TextFieldProbe threadId="thread-1" />);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.recordingConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
+  expect(mocks.cleanupConversations).toEqual([{ threadId: "thread-1", projectId: "project-1" }]);
+  expect(mocks.cleanupCitedTexts).toEqual([undefined]);
+});
+
+it("gives cleanup the passage a citation comment is about", async () => {
+  setup({ destination: THREAD_ENV });
+  chooseTranscriptCleanup(true);
+  await using _screen = await render(
+    <TextFieldProbe threadId="thread-1" citedText="Qwen 3 ASR takes a context prompt." />,
+  );
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCitedTexts).toEqual(["Qwen 3 ASR takes a context prompt."]);
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {
