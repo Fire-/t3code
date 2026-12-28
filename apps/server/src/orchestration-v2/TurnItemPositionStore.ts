@@ -35,6 +35,11 @@ export interface TurnItemPositionStoreV2Shape {
     runOrdinal?: number,
     moveToEnd?: boolean,
   ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
+  /** Like normalize, but an item that already has a position moves after the rest of its run's items. */
+  readonly reposition: (
+    item: OrchestrationV2TurnItem,
+    runOrdinal?: number,
+  ) => Effect.Effect<OrchestrationV2TurnItem, TurnItemPositionStoreError>;
 }
 
 export class TurnItemPositionStoreV2 extends Context.Service<
@@ -126,30 +131,53 @@ export const layer: Layer.Layer<TurnItemPositionStoreV2, never, SqlClient.SqlCli
           ),
       );
 
+    // Per-event normalization shares the enclosing orchestration span.
+    const normalize: TurnItemPositionStoreV2Shape["normalize"] = Effect.fnUntraced(function* (
+      item,
+      runOrdinal,
+      moveToEnd = false,
+    ) {
+      return yield* allocate({
+        threadId: item.threadId,
+        turnItemId: item.id,
+        runId: item.runId,
+        // Queued steers keep their submission order until their run starts (see Orchestrator).
+        keepExisting: item.status === "pending",
+        moveToEnd,
+        ...(runOrdinal === undefined ? {} : { runOrdinal }),
+        // A request that belongs to no run, its reply, and a failed delivery of that reply are
+        // news. Clients would take a position ahead of the first run for history they have not
+        // loaded, and drop it.
+        ...(item.runId === null &&
+        item.nodeId !== null &&
+        (item.type === "approval_request" ||
+          item.type === "user_input_request" ||
+          item.type === "user_message" ||
+          item.type === "error")
+          ? { placement: "newest_run" as const }
+          : {}),
+      }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
+    });
+
     return TurnItemPositionStoreV2.of({
       allocate,
-      // Per-event normalization shares the enclosing orchestration span.
-      normalize: Effect.fnUntraced(function* (item, runOrdinal, moveToEnd = false) {
-        return yield* allocate({
-          threadId: item.threadId,
-          turnItemId: item.id,
-          runId: item.runId,
-          // Queued steers keep their submission order until their run starts (see Orchestrator).
-          keepExisting: item.status === "pending",
-          moveToEnd,
-          ...(runOrdinal === undefined ? {} : { runOrdinal }),
-          // A request that belongs to no run, its reply, and a failed delivery of that reply are
-          // news. Clients would take a position ahead of the first run for history they have not
-          // loaded, and drop it.
-          ...(item.runId === null &&
-          item.nodeId !== null &&
-          (item.type === "approval_request" ||
-            item.type === "user_input_request" ||
-            item.type === "user_message" ||
-            item.type === "error")
-            ? { placement: "newest_run" as const }
-            : {}),
-        }).pipe(Effect.map((ordinal) => (item.ordinal === ordinal ? item : { ...item, ordinal })));
+      normalize,
+      // Per-event repositioning shares the enclosing orchestration span, like normalize.
+      reposition: Effect.fnUntraced(function* (item, runOrdinal) {
+        yield* sql`
+          DELETE FROM orchestration_v2_turn_item_positions
+          WHERE thread_id = ${item.threadId} AND turn_item_id = ${item.id}
+        `.pipe(
+          Effect.mapError(
+            (cause) =>
+              new TurnItemPositionStoreError({
+                threadId: item.threadId,
+                turnItemId: item.id,
+                cause,
+              }),
+          ),
+        );
+        return yield* normalize(item, runOrdinal);
       }),
     });
   }),

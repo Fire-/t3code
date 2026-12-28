@@ -538,9 +538,13 @@ function ModelChip(props: {
       accessibilityTitle={
         !props.compact
           ? undefined
-          : summary.badge?.showBadge
-            ? `${title}, ${summary.badge.displayName}`
-            : title
+          : [
+              title,
+              summary.badge?.showBadge ? summary.badge.displayName : null,
+              summary.privateLabel,
+            ]
+              .filter(Boolean)
+              .join(", ")
       }
       layout={{
         flexDirection: "row",
@@ -566,6 +570,9 @@ function ModelChip(props: {
           size={16}
         />
       )}
+      {summary.privateLabel === null ? null : (
+        <Icon name="lock.fill" size={10} color={theme.secondary} />
+      )}
       {props.compact ? null : (
         <Text
           fontSize={13}
@@ -576,6 +583,11 @@ function ModelChip(props: {
           layout={{ flexShrink: 1 }}
         >
           {title}
+        </Text>
+      )}
+      {props.compact || summary.privateLabel === null ? null : (
+        <Text fontSize={11} color={theme.secondary} numberOfLines={1}>
+          {summary.privateLabel}
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />
@@ -1056,7 +1068,7 @@ export const Composer = memo(function Composer(props: {
           buildModelOptions(picks.config, chipSelection, picks.projectId),
           chipSelection,
         );
-  const summary = useModelSummary(chipModel, chipSelection);
+  const summary = useModelSummary(chipModel, chipSelection, picks);
   const audioModel = queuedEdit?.followsThreadSelection ? picks.current : chipModel;
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;

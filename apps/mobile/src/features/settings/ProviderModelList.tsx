@@ -8,6 +8,11 @@ import {
   type RowPlace,
 } from "@t3tools/client-runtime/grouped-row-drag";
 import {
+  modelRunsPrivate,
+  offersPrivateSwitch,
+  type PrivateModels,
+} from "@t3tools/client-runtime/model-privacy";
+import {
   describeModelCapabilities,
   type ListedModel,
   type listProviderModels,
@@ -29,6 +34,7 @@ import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-na
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ListActionRow } from "../../components/ui/ListActionRow";
+import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { LIST_SECTION_RADIUS } from "../../components/ui/ListSection";
 import { useBarOverlap, useSearchListBottomInset } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
@@ -109,9 +115,13 @@ export function ProviderModelList(props: {
   readonly onHideAll: (hidden: boolean) => void;
   readonly onHide: (row: ListedModel) => void;
   readonly onStar: (row: ListedModel) => void;
+  /** Saved Private choices; only models that carry a Private default show the switch. */
+  readonly privateModels: PrivateModels;
+  readonly canSetPrivate: boolean;
+  readonly onSetPrivate: (slug: string, value: boolean) => void;
 }) {
   const gt = useGT();
-  const { listing, canHide, canStar, customModels } = props;
+  const { listing, canHide, canStar, customModels, privateModels, canSetPrivate } = props;
   const { shown, filtering, favoriteCount, builtIn, allBuiltInHidden } = listing;
   const search = listing.filterable
     ? {
@@ -218,6 +228,13 @@ export function ProviderModelList(props: {
       canEdit={customModels === true}
       canMove={canMove}
       lifted={lifted}
+      runsPrivate={
+        offersPrivateSwitch(place.row.model)
+          ? modelRunsPrivate(place.row.model, privateModels)
+          : undefined
+      }
+      canSetPrivate={canSetPrivate}
+      onSetPrivate={props.onSetPrivate}
       onEdit={props.onEdit}
       onHide={props.onHide}
       onStar={props.onStar}
@@ -234,7 +251,17 @@ export function ProviderModelList(props: {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={{ paddingTop: 16, paddingBottom }}
           data={items}
-          extraData={{ listing, canHide, canStar, customModels, drag, dragged, rowHeight }}
+          extraData={{
+            listing,
+            canHide,
+            canStar,
+            customModels,
+            privateModels,
+            canSetPrivate,
+            drag,
+            dragged,
+            rowHeight,
+          }}
           estimatedItemSize={rowHeight}
           getItemType={(item) => item.kind}
           keyExtractor={(item) => item.key}
@@ -382,6 +409,10 @@ function ModelRow(props: {
   readonly canMove: boolean;
   /** Drawn on its own, over the list. */
   readonly lifted: boolean;
+  /** Undefined when the model offers no Private switch. */
+  readonly runsPrivate: boolean | undefined;
+  readonly canSetPrivate: boolean;
+  readonly onSetPrivate: (slug: string, value: boolean) => void;
   readonly onEdit: (slug: string) => void;
   readonly onHide: (row: ListedModel) => void;
   readonly onStar: (row: ListedModel) => void;
@@ -501,6 +532,20 @@ function ModelRow(props: {
           )}
         </View>
       </Pressable>
+      {props.runsPrivate === undefined ? null : (
+        <View className="flex-row items-center gap-2 self-stretch pr-4">
+          <Text textRole="footnote" className="text-foreground-muted">
+            {gt({ context: "label of a switch that runs a model privately" })`Private`}
+          </Text>
+          <ThemedSwitch
+            value={props.runsPrivate}
+            disabled={!props.canSetPrivate || lifted}
+            onValueChange={(value) => props.onSetPrivate(model.slug, value)}
+            accessibilityLabel={gt`Run ${{ name: model.name }} privately`}
+            accessibilityHint={gt`Threads on this model run with the provider's telemetry and cloud sync off, and stay private after a model switch.`}
+          />
+        </View>
+      )}
       {last || lifted ? null : (
         <View
           pointerEvents="none"

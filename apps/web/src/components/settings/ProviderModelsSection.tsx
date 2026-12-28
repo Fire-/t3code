@@ -9,6 +9,11 @@ import {
   supportsCustomModels,
 } from "@t3tools/client-runtime/custom-model-editor";
 import {
+  modelRunsPrivate,
+  offersPrivateSwitch,
+  type PrivateModels,
+} from "@t3tools/client-runtime/model-privacy";
+import {
   bulkHideModels,
   describeModelCapabilities,
   foldProviderModels,
@@ -55,7 +60,12 @@ interface ProviderModelsSectionProps {
   readonly onFavoriteModelsChange: (next: ReadonlyArray<string>) => void;
   readonly onToggleFavorite: (model: string) => void;
   readonly onModelOrderChange: (next: ReadonlyArray<string>) => void;
+  /** Saved Private choices; only models that carry a Private default show the switch. */
+  readonly privateModels?: PrivateModels;
+  readonly onPrivateModelChange?: (slug: string, value: boolean) => Promise<void>;
 }
+
+const NO_PRIVATE_MODELS: PrivateModels = {};
 
 export function ProviderModelsSection({
   instanceId,
@@ -72,6 +82,8 @@ export function ProviderModelsSection({
   onFavoriteModelsChange,
   onToggleFavorite,
   onModelOrderChange,
+  privateModels = NO_PRIVATE_MODELS,
+  onPrivateModelChange,
 }: ProviderModelsSectionProps) {
   const gt = useGT();
   const m = useMessages();
@@ -279,6 +291,9 @@ export function ProviderModelsSection({
     onSetHidden: useStableCallback(setHidden),
     onToggleEdit: handleToggleEdit,
     onRemove: useStableCallback(handleRemove),
+    onSetPrivate: useStableCallback((slug: string, value: boolean) => {
+      if (canManageCustomModels) void onPrivateModelChange?.(slug, value);
+    }),
   };
 
   const count = bulk.slugs.length;
@@ -478,6 +493,11 @@ export function ProviderModelsSection({
                   flagMissingReasoning={flagMissingReasoning}
                   canWritePreferences={canWritePreferences}
                   canManageCustomModels={canManageCustomModels}
+                  runsPrivate={
+                    offersPrivateSwitch(model) && onPrivateModelChange !== undefined
+                      ? modelRunsPrivate(model, privateModels)
+                      : undefined
+                  }
                   {...rowHandlers}
                 />
                 {editingEntry ? (
@@ -546,6 +566,8 @@ const ProviderModelRow = memo(function ProviderModelRow({
   onSetHidden,
   onToggleEdit,
   onRemove,
+  runsPrivate,
+  onSetPrivate,
 }: {
   readonly model: ServerProviderModel;
   readonly isHidden: boolean;
@@ -563,6 +585,9 @@ const ProviderModelRow = memo(function ProviderModelRow({
   readonly onSetHidden: (slug: string, hidden: boolean) => void;
   readonly onToggleEdit: (slug: string) => void;
   readonly onRemove: (slug: string) => Promise<void>;
+  /** Undefined when the model offers no Private switch. */
+  readonly runsPrivate: boolean | undefined;
+  readonly onSetPrivate: (slug: string, value: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -680,6 +705,23 @@ const ProviderModelRow = memo(function ProviderModelRow({
       ) : hasMenuColumn && canManageCustomModels ? (
         <span aria-hidden className="hidden size-8 shrink-0 sm:size-7 @min-[28rem]/models:block" />
       ) : null}
+      {runsPrivate === undefined ? null : (
+        <SharedTooltipTrigger
+          render={
+            <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" />
+          }
+          label={gt`Threads on this model run with the provider's telemetry and cloud sync off, and stay private after a model switch.`}
+        >
+          <Switch
+            size="sm"
+            checked={runsPrivate}
+            disabled={!canManageCustomModels}
+            onCheckedChange={(checked) => onSetPrivate(model.slug, checked)}
+            aria-label={gt`Run ${{ name: model.name }} privately`}
+          />
+          <T context="label of a switch that runs a model privately">Private</T>
+        </SharedTooltipTrigger>
+      )}
       <span
         className={cn(
           "flex shrink-0",

@@ -1,5 +1,10 @@
 import { placeInGroups, rowMoves, type RowPlace } from "@t3tools/client-runtime/grouped-row-drag";
 import {
+  modelRunsPrivate,
+  offersPrivateSwitch,
+  type PrivateModels,
+} from "@t3tools/client-runtime/model-privacy";
+import {
   describeModelCapabilities,
   type ListedModel,
   type listProviderModels,
@@ -24,6 +29,7 @@ import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { SwipeActions } from "../../ui/SwipeActions.tsx";
+import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { rem, useTextRoles } from "../../ui/typography.ts";
 import { Note } from "./controls.tsx";
@@ -33,7 +39,10 @@ type Place = RowPlace<ListedModel>;
 const IOS = Platform.OS === "ios";
 const CARD_RADIUS = IOS ? 24 : 28;
 
-type Rows = { header: ReactNode; title: string; empty: string; model: Place };
+/** runsPrivate is undefined when the model offers no Private switch. */
+type ModelItem = { readonly place: Place; readonly runsPrivate: boolean | undefined };
+
+type Rows = { header: ReactNode; title: string; empty: string; model: ModelItem };
 
 const sameText = (left: { readonly data: string }, right: { readonly data: string }) =>
   left.data === right.data;
@@ -45,11 +54,12 @@ const createRows = () =>
       title: sameText,
       empty: sameText,
       model: ({ data: left }, { data: right }) =>
-        left.row.model === right.row.model &&
-        left.row.group === right.row.group &&
-        left.row.hidden === right.row.hidden &&
-        left.index === right.index &&
-        left.count === right.count,
+        left.place.row.model === right.place.row.model &&
+        left.place.row.group === right.place.row.group &&
+        left.place.row.hidden === right.place.row.hidden &&
+        left.place.index === right.place.index &&
+        left.place.count === right.place.count &&
+        left.runsPrivate === right.runsPrivate,
     },
   });
 
@@ -64,6 +74,10 @@ interface ModelListProps {
   readonly onEdit: (slug: string) => void;
   readonly onHide: (row: ListedModel) => void;
   readonly onStar: (row: ListedModel) => void;
+  /** Saved Private choices; only models that carry a Private default show the switch. */
+  readonly privateModels: PrivateModels;
+  readonly canSetPrivate: boolean;
+  readonly onSetPrivate: (slug: string, value: boolean) => Promise<void>;
 }
 
 const ModelListContext = createContext<ModelListProps | null>(null);
@@ -72,7 +86,7 @@ const renderers: ListRenderers<Rows> = {
   header: ({ item }) => <View>{item.data}</View>,
   title: ({ item }) => <GroupTitle>{item.data}</GroupTitle>,
   empty: ({ item }) => <Note>{item.data}</Note>,
-  model: ({ item }) => <ModelRow place={item.data} />,
+  model: ({ item }) => <ModelRow item={item.data} />,
 };
 
 /** apps/mobile's ProviderModelList: a tap shows or hides a model, and holding it drags it within its group. */
@@ -105,7 +119,12 @@ export function ProviderModelList(props: ModelListProps) {
           {
             type: "model",
             key: model.slug,
-            data: place,
+            data: {
+              place,
+              runsPrivate: offersPrivateSwitch(model)
+                ? modelRunsPrivate(model, props.privateModels)
+                : undefined,
+            },
             height: rowHeight,
             reorderGroup: group,
             reorderable: !hidden,
@@ -117,7 +136,7 @@ export function ProviderModelList(props: ModelListProps) {
 
   const reorder = ({ item, from, to }: ListReorderEvent<Rows>) => {
     if (item.type !== "model") return;
-    props.onMove(item.data.row.model.slug, item.data.index + to - from);
+    props.onMove(item.data.place.row.model.slug, item.data.place.index + to - from);
   };
 
   return (
@@ -165,12 +184,16 @@ function useRowHeight(): number {
   return Math.max(60, Math.ceil((size("body") + size("footnote")) * 1.4) + 20);
 }
 
-function ModelRow({ place }: { readonly place: Place }) {
+function ModelRow({ item }: { readonly item: ModelItem }) {
   const props = use(ModelListContext);
-  return props === null ? null : <ModelRowContent {...props} place={place} />;
+  return props === null ? null : (
+    <ModelRowContent {...props} place={item.place} runsPrivate={item.runsPrivate} />
+  );
 }
 
-function ModelRowContent(props: ModelListProps & { readonly place: Place }) {
+function ModelRowContent(
+  props: ModelListProps & { readonly place: Place; readonly runsPrivate: boolean | undefined },
+) {
   const m = useMessages();
   const theme = useTheme();
   const size = useTextRoles();
@@ -303,6 +326,22 @@ function ModelRowContent(props: ModelListProps & { readonly place: Place }) {
         </SwipeActions>
       ) : (
         body
+      )}
+      {props.runsPrivate === undefined ? null : (
+        <View
+          layout={{ height, flexDirection: "row", alignItems: "center", gap: 8, paddingRight: 16 }}
+        >
+          <Text fontSize={size("footnote")} color={theme.muted} numberOfLines={1}>
+            {m(msg({ context: "label of a switch that runs a model privately" })`Private`)}
+          </Text>
+          <Switch
+            key={`${model.slug}:private`}
+            value={props.runsPrivate}
+            disabled={!props.canSetPrivate}
+            accessibilityTitle={m(msg`Run ${{ name: model.name }} privately`)}
+            onChange={(value) => props.onSetPrivate(model.slug, value)}
+          />
+        </View>
       )}
       {canMove && !IOS ? (
         // TalkBack gets the moves as a menu beside the row, too narrow for a finger to hit.
