@@ -1390,6 +1390,34 @@ it.each([
   },
 );
 
+it("keeps cites whole when the browser itself joins two lines", async () => {
+  const citation = serializeAssistantCitation({
+    version: 1,
+    environmentId: EnvironmentId.make("environment"),
+    threadId: ThreadId.make("thread"),
+    messageId: MessageId.make("source"),
+    text: "hello",
+    comment: "a comment",
+    start: 0,
+    end: 5,
+    prefix: "",
+    suffix: "",
+  });
+  const second = `second ${citation} ${citation} tail`;
+  await using screen = await mountEditor(`intro\n${second}`);
+  const { editor } = screen;
+  await focusAt(editor, 1);
+  const text = editor.view.dom.querySelectorAll("p")[1]!.firstChild!;
+
+  // Android's Backspace is the browser's own edit, which rebuilds the moved chips as copies.
+  await act(async () => {
+    window.getSelection()!.collapse(text, 0);
+    document.execCommand("delete");
+  });
+
+  await vi.waitFor(() => expect(serializeEditorDoc(editor.state.doc).value).toBe(`intro${second}`));
+});
+
 it("focuses the composer while a voice typing edit is still unread", async () => {
   const editorRef = createRef<ComposerPromptEditorHandle>();
   await using screen = await render(
