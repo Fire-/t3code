@@ -13,6 +13,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../textGeneration/TranscriptionPostProcessing.ts";
 import { applySpeechAliases } from "./customWords.ts";
+import * as DictationLog from "./DictationLog.ts";
 import { SpeechOperationError } from "./SpeechService.ts";
 
 export class SpeechPostProcessing extends Context.Service<
@@ -25,6 +26,7 @@ export class SpeechPostProcessing extends Context.Service<
 >()("t3/speech/postProcessing/SpeechPostProcessing") {}
 
 const make = Effect.gen(function* () {
+  const dictations = yield* DictationLog.DictationLog;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const textGeneration = yield* TextGeneration.TextGeneration;
@@ -61,6 +63,17 @@ const make = Effect.gen(function* () {
       },
       Effect.scoped,
       Effect.mapError((cause) => new SpeechOperationError({ operation: "post-processing", cause })),
+      (cleanup, input) =>
+        dictations.trackCleanup(
+          input.transcript,
+          Effect.all([settingsService.getSettings, providerRegistry.getProviders]).pipe(
+            Effect.map(([settings, providers]) => {
+              const selection = resolveSpeechPostProcessingModelSelection(settings, providers);
+              return `${selection.instanceId}/${selection.model}`;
+            }),
+          ),
+          cleanup,
+        ),
     ),
   });
 });

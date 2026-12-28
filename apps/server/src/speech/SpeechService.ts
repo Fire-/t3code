@@ -33,6 +33,7 @@ import {
   speechRecognitionWords,
 } from "./customWords.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
+import * as DictationLog from "./DictationLog.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import {
   DEFAULT_SPEECH_MODEL_ID,
@@ -236,6 +237,7 @@ const make = Effect.gen(function* () {
   const store = yield* SpeechModelStore.SpeechModelStore;
   const cleanupTagger = yield* SpeechCleanupTagger.SpeechCleanupTagger;
   const nativeRuntime = yield* NativeSpeechRuntime;
+  const dictations = yield* DictationLog.DictationLog;
   const decodeVoice = yield* makeVoiceDecoder;
   const scope = yield* Effect.scope;
   const clock = yield* Clock.Clock;
@@ -844,6 +846,15 @@ const make = Effect.gen(function* () {
               customWords,
             );
           }).pipe(
+            Effect.tap((transcript) =>
+              dictations.transcribed({
+                transcript,
+                audioMs: pcm.length / 16,
+                model: definition.id,
+                kind: "batch",
+                language: effectiveSpeechLanguage(definition, options.speechLanguage),
+              }),
+            ),
             Effect.ensuring(
               Effect.sync(() => {
                 activeTranscriptions -= 1;
@@ -989,6 +1000,7 @@ const make = Effect.gen(function* () {
       }
     });
     let busy = false;
+    let fedBytes = 0;
     // Client revisions stay monotonic across a native restart, whose own counter resets.
     let revisionBase = 0;
     let lastNativeRevision = 0;
@@ -1026,6 +1038,7 @@ const make = Effect.gen(function* () {
             lastCorrectedCommitted = "";
           }
           if (update) lastNativeRevision = update.revision;
+          fedBytes += bytes.byteLength;
           if (wire.partialText && update?.text) {
             if (update.text.committed !== lastRawCommitted) {
               lastRawCommitted = update.text.committed;
@@ -1087,6 +1100,15 @@ const make = Effect.gen(function* () {
             definition.id,
             customWords,
           ),
+        ),
+        Effect.tap((transcript) =>
+          dictations.transcribed({
+            transcript,
+            audioMs: fedBytes / (wire.audioEncoding === "pcm16" ? 2 : 4) / 16,
+            model: definition.id,
+            kind: "stream",
+            language,
+          }),
         ),
       ),
     };

@@ -33,6 +33,7 @@ import {
 } from "../auth/http.ts";
 import * as SpeechPostProcessing from "./postProcessing.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as DictationLog from "./DictationLog.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
@@ -410,6 +411,10 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
               decoded.value.encoding,
             )
             .pipe(
+              Effect.provideService(
+                DictationLog.DictationSource,
+                DictationLog.dictationSource(args.request.headers["user-agent"]),
+              ),
               Effect.catchTags({
                 ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
                 SpeechInvalidAudioError: () => failEnvironmentInvalidRequest("invalid_audio"),
@@ -514,7 +519,15 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
           const decoded = parseAudio(args.payload);
           if (Option.isNone(decoded)) return yield* failEnvironmentInvalidRequest("invalid_audio");
           const { audio, encoding, options } = decoded.value;
-          const text = yield* speech.transcribe(audio, options, encoding).pipe(mapSpeechError);
+          const text = yield* speech
+            .transcribe(audio, options, encoding)
+            .pipe(
+              Effect.provideService(
+                DictationLog.DictationSource,
+                DictationLog.dictationSource(args.request.headers["user-agent"]),
+              ),
+              mapSpeechError,
+            );
           return { text };
         }),
       )
