@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>T3 Code sharing worker</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+      main {
+        max-width: 28rem;
+        margin: 15vh auto 0;
+        padding: 0 1.25rem;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.25rem;
+      }
+      button,
+      a {
+        display: inline-block;
+        min-height: 2.75rem;
+        margin: 0.25rem 0.5rem 0.25rem 0;
+        font: inherit;
+      }
+      button {
+        padding: 0 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Sharing worker</h1>
+      <p>
+        A small background script lets Android share into T3 Code, shows push notifications and
+        opens threads from notifications. Turn it off here if it misbehaves. You stay paired, and
+        drafts and waiting shares are kept.
+      </p>
+      <p id="status" role="status"></p>
+      <button id="off" type="button">Turn off</button>
+      <button id="on" type="button">Turn on</button>
+      <p><a href="/">Open T3 Code</a></p>
+    </main>
+    <script>
+      // Kept free of the app bundle so it works when the app does not. src/serviceWorker.ts reads
+      // the same key.
+      const KEY = "t3code:service-worker-off";
+      const status = document.getElementById("status");
+      const show = async () => {
+        const registrations = (await navigator.serviceWorker?.getRegistrations()) ?? [];
+        const off = localStorage.getItem(KEY) !== null;
+        status.textContent = off
+          ? registrations.length === 0
+            ? "Off. Sharing into T3 Code and push notifications will not work until you turn it on."
+            : "Turning off. Close other T3 Code windows to finish."
+          : registrations.length === 0
+            ? "On. It installs the next time T3 Code opens."
+            : "On.";
+      };
+      document.getElementById("off").addEventListener("click", async () => {
+        localStorage.setItem(KEY, "1");
+        const registrations = (await navigator.serviceWorker?.getRegistrations()) ?? [];
+        await Promise.all(registrations.map((registration) => registration.unregister()));
+        await show();
+      });
+      document.getElementById("on").addEventListener("click", async () => {
+        localStorage.removeItem(KEY);
+        await show();
+      });
+      show();
+    </script>
+  </body>
+</html>
