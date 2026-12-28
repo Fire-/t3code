@@ -360,6 +360,7 @@ import {
   useThreadOutline,
   useThreadNodes,
   useThreadStructureValue,
+  useQuietThreadProjection,
   useQuietThreadVisibleTurnItemsValue,
   useThreadUpdatedAt,
   useThreadLastVisitedAt,
