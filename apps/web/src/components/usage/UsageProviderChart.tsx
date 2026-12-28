@@ -156,7 +156,7 @@ function areaPath(line: string) {
   return line === "" ? "" : `${line} L${VIEW_WIDTH},${VIEW_HEIGHT} L0,${VIEW_HEIGHT} Z`;
 }
 
-function niceScale(
+export function niceScale(
   peak: number,
   count: number,
   minStep: number,

@@ -12,6 +12,7 @@ import * as PlatformError from "effect/PlatformError";
 import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts/speech";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
+import * as DictationLog from "./DictationLog.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import type { loadNativeSpeechModel } from "./native.ts";
@@ -843,4 +844,33 @@ it.effect("recovers Auto stream finalization on a fresh CPU worker with retained
     yield* speech.selectModel(FALLBACK_MODEL_ID);
     expect(cpu.dispose).toHaveBeenCalledOnce();
   }).pipe(Effect.provide(layer));
+});
+
+it.effect("logs finished batch and stream dictations with their length and model", () => {
+  const { layer } = makeHarness();
+  const logged: DictationLog.FinishedTranscription[] = [];
+  const log = Layer.succeed(DictationLog.DictationLog, {
+    transcribed: (transcription) => Effect.sync(() => void logged.push(transcription)),
+    trackCleanup: (_transcript, _model, cleanup) => cleanup,
+    usage: () => Effect.succeed({ buckets: [] }),
+  });
+  const seconds = (count: number) => new Uint8Array(new Float32Array(16_000 * count).buffer);
+  const options = { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "en" };
+  return Effect.gen(function* () {
+    const speech = yield* SpeechService.SpeechService;
+    yield* speech.transcribe(seconds(2), options);
+    yield* Effect.gen(function* () {
+      const stream = yield* speech.startStream(options);
+      // Chunks of a tenth of a second stay under the stream's frame limit.
+      yield* stream.feed(seconds(0.1));
+      yield* stream.feed(seconds(0.1));
+      yield* stream.feed(seconds(0.1));
+      yield* stream.finish;
+    }).pipe(Effect.scoped);
+    const dictation = { transcript: "hello", model: PRIMARY_MODEL_ID, language: "en" };
+    expect(logged).toEqual([
+      { ...dictation, kind: "batch", audioMs: 2_000 },
+      { ...dictation, kind: "stream", audioMs: 300 },
+    ]);
+  }).pipe(Effect.provide(layer.pipe(Layer.provide(log))));
 });

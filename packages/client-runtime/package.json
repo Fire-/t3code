@@ -182,6 +182,7 @@
     "./state/review": "./src/state/review.ts",
     "./state/runtime": "./src/state/runtime.ts",
     "./state/usage": "./src/state/usage.ts",
+    "./state/dictation-usage": "./src/state/dictationUsage.ts",
     "./state/usage-selection": "./src/state/usageSelection.ts",
     "./state/usage-progress": "./src/state/usageProgress.ts",
     "./state/server": "./src/state/server.ts",

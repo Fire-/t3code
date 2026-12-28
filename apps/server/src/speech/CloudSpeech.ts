@@ -44,6 +44,7 @@ import { isEncodableFormat, MAX_SYNTHESIS_BYTES, streamingMp3Encoder } from "./s
 import * as ServerSettings from "../serverSettings.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
+import * as DictationLog from "./DictationLog.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
 import { alignedWords, mp3Duration, type CharacterAlignment } from "./synthesisTimings.ts";
@@ -316,6 +317,7 @@ export const layer = Layer.effect(
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
     const scope = yield* Effect.scope;
+    const dictations = yield* DictationLog.DictationLog;
     const credentials = settings.getSettings.pipe(
       Effect.map((value) => value.cloudSpeechCredentials),
     );
@@ -877,11 +879,22 @@ export const layer = Layer.effect(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
         const corrected = applySpeechAliases(text, options.speechCustomWords);
-        return (
+        const transcript = (
           options.speechRemoveFillerWords
             ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
             : corrected
         ).trim();
+        yield* dictations.transcribed({
+          transcript,
+          audioMs:
+            encoding === "m4a"
+              ? DictationLog.m4aDurationMs(pcm)
+              : pcm.byteLength / (encoding === "pcm16" ? 2 : 4) / 16,
+          model: `${provider}/${provider === "openrouter" ? model : endpoints[provider].model}`,
+          kind: "batch",
+          language,
+        });
+        return transcript;
       },
       (effect, provider) =>
         effect.pipe(

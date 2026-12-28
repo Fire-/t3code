@@ -1876,6 +1876,18 @@ export function createServerEnvironmentAtoms<R, E>(
         );
       }),
     }),
+    dictationUsage: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:dictation-usage",
+      tag: WS_METHODS.serverGetDictationUsage,
+      staleTimeMs: 5_000,
+      execute: (input) =>
+        request(WS_METHODS.serverGetDictationUsage, input).pipe(
+          Effect.catchCauseIf(
+            (cause) => isUnknownRequestTag(cause),
+            () => Effect.succeed({ buckets: [], unsupported: true as const }),
+          ),
+        ),
+    }),
     /** A finished year, so a saved answer is never read again. */
     wrappedHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:wrapped-history",

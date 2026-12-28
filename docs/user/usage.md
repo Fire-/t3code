@@ -16,6 +16,14 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 - **Custom data directories**: Honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, and `XDG_DATA_HOME` (Muse). Use absolute or `~/` paths. Set `T3CODE_HOST_ID` to pin a container's host identity.
 - **Exclusions**: Codex and Claude Code 2.0.63+ text-generation runs (titles, commits, PR text, review guides) are not included.
 
+## Dictation
+
+The **Cost** and **Tokens** views end with a **Dictation** section: how many times you dictated, how
+many minutes of audio and words that was, and which transcription and cleanup models did the work,
+for the period you picked. Tap or hover a bar to read that day.
+
+Each environment keeps its own log of these counts. It holds no audio and no text.
+
 ## See your year in Wrapped
 
 **T3 Code Wrapped 2026** is a short story about your year: your models, your hours, and what your agents did across all your computers. It ends with a card you can share.
