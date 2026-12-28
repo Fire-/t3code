@@ -1,6 +1,8 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no createHmac.
 import * as NodeCrypto from "node:crypto";
+import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
@@ -9,13 +11,17 @@ import { SecretRequestError } from "@t3tools/contracts/secretRequest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 
+import { resolveAttachmentPath } from "../attachmentStore.ts";
+import * as ServerConfig from "../config.ts";
 import type * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import {
   makeScheduledTaskServiceLayer,
@@ -86,6 +92,7 @@ const withService = <A, E>(
     readonly launches: Queue.Queue<LaunchInput>;
     readonly sql: SqlClient.SqlClient;
     readonly secretsByRef: Map<string, string>;
+    readonly attachmentsDir: string;
   }) => Effect.Effect<A, E, never>,
   options: {
     readonly failLaunches?: { remaining: number };
@@ -149,7 +156,8 @@ const withService = <A, E>(
     return yield* Effect.gen(function* () {
       const service = yield* ScheduledTaskService.ScheduledTaskService;
       const sql = yield* SqlClient.SqlClient;
-      return yield* body({ service, launches, sql, secretsByRef });
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      return yield* body({ service, launches, sql, secretsByRef, attachmentsDir });
     }).pipe(Effect.provide(Layer.fresh(serviceLayer)));
   });
 
@@ -848,4 +856,69 @@ it.effect("checks filters after the signature and max age, and runs only matchin
       ]);
     }),
   ),
+);
+
+it.effect(
+  "a coalesced window runs with the latest request's files and deletes the replaced ones",
+  () => {
+    const workers = new Map<string, Effect.Effect<void>>();
+    return withService(
+      ({ service, launches, attachmentsDir }) =>
+        Effect.gen(function* () {
+          const { task } = yield* service.upsert(
+            yield* webhookTaskInput({
+              prompt: "Report {{body.n}}",
+              schedule: {
+                type: "webhook",
+                acceptFiles: true,
+                dedupe: { coalesceKey: "{{headers.device}}", coalesceWindowSeconds: 10 },
+              },
+            }),
+          );
+          const token = task.webhook!.path.split("/").at(-1)!;
+          const stored: Array<ReadonlyArray<ChatFileAttachment>> = [];
+          for (const n of [1, 2, 3]) {
+            const form = new FormData();
+            form.append("n", String(n));
+            form.append("audio", new Blob([new Uint8Array(32).fill(n)]), `clip-${n}.wav`);
+            const request = new Request("http://hook.local", { method: "POST", body: form });
+            const body = new Uint8Array(yield* Effect.promise(() => request.arrayBuffer()));
+            const received = yield* service.receiveWebhookFiles({
+              hookId: task.id,
+              token,
+              headers: { "content-type": request.headers.get("content-type")! },
+              body: Stream.make(body),
+              maxBytes: 1024 * 1024,
+              maxTextBytes: 1024 * 1024,
+            });
+            assert.equal(received._tag, "received");
+            if (received._tag !== "received") return;
+            stored.push(received.files.files.map((file) => file.attachment));
+            yield* service.triggerWebhook(
+              requestFor(task, {
+                headers: { device: "pixel" },
+                body: new Uint8Array(0),
+                bodyText: JSON.stringify(received.files.fields),
+                files: received.files,
+              }),
+            );
+            yield* TestClock.adjust("2 seconds");
+          }
+          const fileSystem = yield* FileSystem.FileSystem;
+          const exists = (attachment: ChatFileAttachment) =>
+            fileSystem.exists(resolveAttachmentPath({ attachmentsDir, attachment })!);
+          assert.deepEqual(yield* Effect.forEach(stored.flat(), exists), [false, false, true]);
+
+          yield* TestClock.adjust("10 seconds");
+          yield* workers.get("webhook-coalescing")!;
+          const launched = yield* Queue.take(launches);
+          assert.include(launched.initialMessage!.text, ">3<");
+          assert.deepEqual(
+            launched.initialMessage!.attachments?.map((attachment) => attachment.name),
+            ["clip-3.wav"],
+          );
+        }).pipe(Effect.provide(NodeServices.layer)),
+      { workers },
+    );
+  },
 );
