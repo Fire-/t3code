@@ -47,7 +47,7 @@ import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
-import { useUsage } from "../../state/usage";
+import { refreshDictationUsage, useUsage } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   enumerateDays,
@@ -91,6 +91,7 @@ import {
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import { UsageAccessQuestion } from "./UsageAccessDialog";
+import { UsageDictationSection } from "./UsageDictationSection";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -352,6 +353,10 @@ export function UsagePage() {
     ) {
       setWindowSelection({ days: windowDays, window: nextWindow });
     }
+    refreshDictationUsage(
+      nextWindow,
+      selectedEnvironments.map((environment) => environment.environmentId),
+    );
     refreshingRef.current = true;
     setIsRefreshing(true);
     void refresh(nextWindow).finally(() => {
@@ -594,6 +599,13 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
               />
             )}
+            {!showingLimits && accessPrompts.length === 0 ? (
+              <UsageDictationSection
+                window={window}
+                environments={selectedEnvironments}
+                hour12={hour12}
+              />
+            ) : null}
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
