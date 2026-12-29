@@ -1,3 +1,4 @@
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import * as NodeURL from "node:url";
 
@@ -450,14 +451,7 @@ export const toOpenCodeFileParts = Effect.fn("OpenCodeRuntime.toOpenCodeFilePart
     const parts: Array<FilePartInput> = [];
 
     for (const attachment of input.attachments ?? []) {
-      if (
-        attachment.type === "file" &&
-        "source" in attachment &&
-        attachment.source?._tag === "pasted-text"
-      ) {
-        continue;
-      }
-      if (!isOpenCodeNativeFilePart(attachment)) {
+      if (isPathOnlyAttachment(attachment) || !isOpenCodeNativeFilePart(attachment)) {
         continue;
       }
       const attachmentPath = input.resolveAttachmentPath(attachment);
