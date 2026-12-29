@@ -542,6 +542,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
+    // Droid pings with a credential-less OPTIONS before each connect; the transport has no OPTIONS step.
+    if (request.method === "OPTIONS") {
+      return HttpServerResponse.empty({ status: 204, headers: { allow: "POST, DELETE" } });
+    }
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
