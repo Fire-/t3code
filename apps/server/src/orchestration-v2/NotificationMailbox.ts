@@ -70,17 +70,34 @@ export function isLaunchCompletion(
   );
 }
 
-export function isLaunchNoticeItem(item: OrchestrationV2TurnItem) {
+export function isUsageNotice(
+  message: Pick<OrchestrationV2ConversationMessage, "creationSource" | "notification">,
+) {
+  return (
+    message.creationSource === "server" &&
+    message.notification?.source.kind === "system" &&
+    message.notification.source.usageNotice === true
+  );
+}
+
+/** A notice the orchestrator takes back when the turn it was steered into never read it. */
+export function isReturnableNotice(
+  message: Pick<OrchestrationV2ConversationMessage, "creationSource" | "notification">,
+) {
+  return isLaunchCompletion(message) || isUsageNotice(message);
+}
+
+export function isReturnableNoticeItem(item: OrchestrationV2TurnItem) {
   return (
     item.type === "notification" &&
     item.source.kind === "system" &&
-    item.source.launchedThreadId !== undefined
+    (item.source.launchedThreadId !== undefined || item.source.usageNotice === true)
   );
 }
 
 export function isUnreadSteer(item: OrchestrationV2TurnItem) {
   if (item.type === "notification") {
-    return isLaunchNoticeItem(item) && item.status === "pending";
+    return isReturnableNoticeItem(item) && item.status === "pending";
   }
   return (
     item.type === "user_message" &&
