@@ -6,6 +6,7 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { SHARE_LINK_APP_URL } from "@t3tools/shared/connectAuth";
 import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -19,13 +20,12 @@ import {
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { configuredHostedAppUrl } from "~/hostedPairing";
 import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { getMessages, msg } from "gt-react";
 
-/** A shareable link to a prompt on the hosted app, or null when the prompt cannot fit in one. */
+/** A shareable link to a prompt, or null when the prompt cannot fit in one. */
 export function promptLinkFor(
   prompt: string,
   context?: {
@@ -37,7 +37,7 @@ export function promptLinkFor(
   const trimmed = isAttachmentOnlyBootstrapPrompt(prompt) ? "" : trimMessageText(prompt);
   if (trimmed.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return null;
   if (sanitizeLinkedPrompt(trimmed).text.length === 0) return null;
-  return buildNewThreadLink({ prompt: trimmed, ...context, origin: configuredHostedAppUrl() });
+  return buildNewThreadLink({ prompt: trimmed, ...context, origin: SHARE_LINK_APP_URL });
 }
 
 export function promptLinkRepositoryOf(

@@ -9,6 +9,12 @@ const CONNECT_AUTHORIZE_PATH = "/connect";
 
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 
+/**
+ * Where copied links open: fire's own build, served by his server. It is not the hosted app, so
+ * pairing and `isHostedStaticApp` must stay on the hosted app URL.
+ */
+export const SHARE_LINK_APP_URL = "https://go.fire.ad";
+
 export const CONNECT_OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
 
 export interface ConnectAuthorizeRequest {
