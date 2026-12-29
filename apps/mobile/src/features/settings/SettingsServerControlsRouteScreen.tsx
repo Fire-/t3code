@@ -103,6 +103,7 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "responseStreamingMode",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleAgentThreads",
     "sidebarAutoSettleAfterDays",
     "sidebarAutoSettleKeepPullRequests",
     "textGenerationModelSelection",
@@ -196,7 +197,6 @@ const STREAMING_CHOICES: ReadonlyArray<{
 
 /** Null reuses the method last picked on the device. */
 const DEFAULT_MERGE_METHODS = [null, "merge", "squash", "rebase"] as const;
-
 export function SettingsThreadsRouteScreen() {
   return <ServerSettingsDetail page="threads" />;
 }

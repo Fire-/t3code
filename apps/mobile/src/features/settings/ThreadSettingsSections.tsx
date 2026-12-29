@@ -170,6 +170,7 @@ export function AutoSettleSettingsRows(props: {
 
   const writeToAll = (
     patch: Partial<AutoSettleSettings> & {
+      sidebarAutoSettleAgentThreads?: boolean;
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
       sidebarAutoSettleKeepPullRequests?: boolean;
@@ -211,7 +212,8 @@ export function AutoSettleSettingsRows(props: {
       | "autoResumeLimitedThreads"
       | "snoozeLimitedThreads"
       | "sidebarAutoSettleOnMerge"
-      | "sidebarAutoSettleKeepPullRequests",
+      | "sidebarAutoSettleKeepPullRequests"
+      | "sidebarAutoSettleAgentThreads",
     icon: ComponentProps<typeof ScopedSwitchRow>["icon"],
     label: string,
     description: string,
@@ -227,6 +229,10 @@ export function AutoSettleSettingsRows(props: {
       saving={false}
       onChange={(value) => writeToAll({ [key]: value })}
     />
+  );
+  const supportsAgentThreadSettlement = displayTargets.every(
+    ({ environment }) =>
+      environment.serverConfig?.environment.capabilities.agentThreadAutoSettlement === true,
   );
 
   return (
@@ -258,6 +264,14 @@ export function AutoSettleSettingsRows(props: {
           gt`Merged threads`,
           gt`When the pull request merges`,
         )}
+        {supportsAgentThreadSettlement
+          ? switchRow(
+              "sidebarAutoSettleAgentThreads",
+              "checkmark.circle",
+              gt`Settle agent-launched threads when they finish`,
+              gt`Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.`,
+            )
+          : null}
         <ScopedSwitchRow
           icon="clock"
           label={gt`Inactive threads`}

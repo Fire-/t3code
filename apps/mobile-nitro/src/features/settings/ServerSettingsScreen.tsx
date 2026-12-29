@@ -112,6 +112,7 @@ const PAGE_PROJECT_KEYS: Record<ServerSettingsPage, readonly ProjectScopedServer
     "responseStreamingMode",
     "enableAgentBrowserAccess",
     "sidebarAutoSettleOnMerge",
+    "sidebarAutoSettleAgentThreads",
     "sidebarAutoSettleAfterDays",
     "sidebarAutoSettleKeepPullRequests",
     "textGenerationModelSelection",
@@ -636,6 +637,10 @@ export function ServerSettingsScreen() {
       ({ environment }) =>
         environment.serverConfig.environment.capabilities.threadAutoSettlementScope === true,
     );
+  const supportsAgentThreadSettlement = autoSettleTargets.every(
+    ({ environment }) =>
+      environment.serverConfig.environment.capabilities.agentThreadAutoSettlement === true,
+  );
 
   return (
     <View layout={{ flex: 1 }}>
@@ -794,6 +799,19 @@ export function ServerSettingsScreen() {
                   m(msg("When the pull request merges")),
                   autoSettleTargets,
                 )}
+                {supportsAgentThreadSettlement
+                  ? switchRow(
+                      "sidebarAutoSettleAgentThreads",
+                      "checkmark.circle",
+                      m(msg("Settle agent-launched threads when they finish")),
+                      m(
+                        msg(
+                          "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
+                        ),
+                      ),
+                      autoSettleTargets,
+                    )
+                  : null}
                 <ScopedToggleRow
                   icon="clock"
                   title={m(msg("Inactive threads"))}
