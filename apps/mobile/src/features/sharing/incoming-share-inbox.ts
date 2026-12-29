@@ -1,12 +1,9 @@
+import type { IncomingShareDestination } from "@t3tools/client-runtime/incoming-share";
 import type { SharePayload } from "expo-sharing";
 import { getMessages, msg } from "gt-react-native";
 
 import { SerializedAsyncQueue } from "../../lib/serialized-async-queue";
-import {
-  hasIncomingShareContent,
-  type IncomingShareDestination,
-  type IncomingShareDraft,
-} from "./incoming-share-model";
+import { hasIncomingShareContent, type IncomingShareDraft } from "./incoming-share-model";
 
 export interface IncomingShareInboxDependencies {
   readonly loadDrafts: () => Promise<ReadonlyArray<IncomingShareDraft>>;

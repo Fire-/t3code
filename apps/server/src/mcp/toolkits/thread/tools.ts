@@ -27,7 +27,13 @@ import {
   ProviderInteractionMode,
   ProviderUserInputAnswers,
 } from "@t3tools/contracts/providerPolicy";
+import {
+  ProjectIconColor,
+  ProjectLucideIconName,
+  ProjectMonogramText,
+} from "@t3tools/contracts/project";
 import { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import { ThreadSymbol } from "@t3tools/contracts/threadSymbol";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,
@@ -106,6 +112,30 @@ const ThreadGroupTool = Tool.make("t3_thread_group", {
   .annotate(Tool.Strict, true)
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileThreadGroupsOff);
+
+const ThreadSymbolTool = Tool.make("t3_thread_symbol", {
+  description:
+    "Set, read or clear the symbol on a thread's push notifications. `set` takes `color` and either `icon` (a lucide.dev name such as flame or rocket) or `letters` (one or two). Omit `threadId` for this thread; only it and threads you launched can be changed.",
+  parameters: Schema.Struct({
+    threadId: Schema.optional(ThreadId),
+    action: Schema.Literals(["set", "read", "clear"]),
+    icon: Schema.optional(ProjectLucideIconName),
+    letters: Schema.optional(ProjectMonogramText),
+    color: Schema.optional(ProjectIconColor),
+  }),
+  success: Schema.Struct({ threadId: ThreadId, symbol: Schema.NullOr(ThreadSymbol) }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    SecureRandom.SecureRandom,
+  ],
+})
+  .annotate(Tool.Title, "Set a thread's notification symbol")
+  .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const queueEntry = Schema.Struct({
   queuedRunId: RunId,
@@ -297,6 +327,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadTransferTool,
   ThreadOrganizeTool,
   ThreadGroupTool,
+  ThreadSymbolTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,

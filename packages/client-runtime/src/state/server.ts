@@ -1737,6 +1737,24 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 5 * 60_000,
     }),
+    webPushPublicKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:web-push-public-key",
+      tag: WS_METHODS.webPushPublicKey,
+    }),
+    webPushSyncClient: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:web-push-sync-client",
+      tag: WS_METHODS.webPushSyncClient,
+    }),
+    uploadThreadSymbolPicture: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upload-thread-symbol-picture",
+      tag: WS_METHODS.threadSymbolUploadPicture,
+    }),
+    /** What a web page says about itself, read by the environment. */
+    linkPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:link-preview",
+      tag: WS_METHODS.linkPreviewGet,
+      staleTimeMs: 10 * 60_000,
+    }),
     processDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-diagnostics",
       tag: WS_METHODS.serverGetProcessDiagnostics,

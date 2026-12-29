@@ -7,9 +7,11 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type {
+  OrchestrationV2AppThread,
   OrchestrationV2ThreadProjection,
   OrchestrationV2Command,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadSymbol } from "@t3tools/contracts/threadSymbol";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
@@ -169,6 +171,16 @@ const required = <A>(value: A | undefined, name: string) =>
 const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
+
+/** An agent changes its own thread's symbol and those of the threads it started. */
+const mayChangeThreadSymbol = (
+  callerId: ThreadId,
+  target: Pick<OrchestrationV2AppThread, "id" | "launchedFrom" | "lineage">,
+) =>
+  target.id === callerId ||
+  target.launchedFrom?.threadId === callerId ||
+  (target.lineage.relationshipToParent === "subagent" &&
+    target.lineage.parentThreadId === callerId);
 
 // The tool is hidden while the setting is off. A call that still arrives is refused here too.
 const threadGroupsOn = McpInvocationContext.McpInvocationContext.pipe(
@@ -559,6 +571,56 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
       return { sequence: result.sequence };
     }),
+  ),
+  t3_thread_symbol: McpToolAccess.either(
+    (input) => input.action === "read",
+    McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const {
+          projection: { thread },
+        } = yield* readThread(input.threadId);
+        return { threadId: thread.id, symbol: thread.symbol ?? null };
+      }),
+    ),
+    writesThread((input) =>
+      Effect.gen(function* () {
+        const {
+          threads,
+          projection: { thread },
+          caller,
+        } = yield* readThread(input.threadId);
+        if (caller === undefined || !mayChangeThreadSymbol(caller.id, thread)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message:
+              "An agent may change the symbol of its own thread and of threads it launched. The user can change any thread's from its menu.",
+          });
+        }
+        let symbol: ThreadSymbol | null = null;
+        if (input.action === "set") {
+          const color = yield* required(input.color, "color");
+          if ((input.icon === undefined) === (input.letters === undefined)) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "set needs either `icon` or `letters`.",
+            });
+          }
+          symbol =
+            input.icon !== undefined
+              ? { kind: "lucide", name: input.icon, color }
+              : { kind: "monogram", text: input.letters!.toUpperCase(), color };
+        }
+        yield* threads
+          .dispatch({
+            type: "thread.metadata.update",
+            commandId: yield* newCommandId(),
+            threadId: thread.id,
+            symbol,
+          })
+          .pipe(Effect.mapError(dispatchFailure));
+        return { threadId: thread.id, symbol };
+      }),
+    ),
   ),
   t3_thread_group: writesThread((input) =>
     Effect.gen(function* () {

@@ -2,7 +2,12 @@ import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced"
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
-import { NotificationSettings } from "./NotificationSettings";
+import {
+  NotificationScopeSetting,
+  NotificationSettings,
+  PushNotificationSetting,
+  MessagePreviewSetting,
+} from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -526,6 +531,13 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.notificationMode !== DEFAULT_UNIFIED_SETTINGS.notificationMode
       ? [gt`Thread notifications`]
       : []),
+    ...(settings.pushNotificationsEnabled ? [gt`Push notifications on this device`] : []),
+    ...(settings.notificationMessagePreview !== DEFAULT_UNIFIED_SETTINGS.notificationMessagePreview
+      ? [gt`Show message preview`]
+      : []),
+    ...(settings.notificationScope !== DEFAULT_UNIFIED_SETTINGS.notificationScope
+      ? [gt`Notify for`]
+      : []),
     ...(settings.notificationsOnlyWhenNeeded !==
     DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded
       ? [gt`Only when a thread needs you`]
@@ -735,6 +747,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
+      pushNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.pushNotificationsEnabled,
+      notificationMessagePreview: DEFAULT_UNIFIED_SETTINGS.notificationMessagePreview,
+      notificationScope: DEFAULT_UNIFIED_SETTINGS.notificationScope,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       notificationsOnlyWhenNeeded: DEFAULT_UNIFIED_SETTINGS.notificationsOnlyWhenNeeded,
@@ -893,13 +908,16 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
+        <PushNotificationSetting />
+        <MessagePreviewSetting />
+        <NotificationScopeSetting />
         <SettingsRow
           {...setting("notifications-only-when-needed")}
           description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}
           control={
             <Switch
               checked={settings.notificationsOnlyWhenNeeded}
-              disabled={settings.notificationMode === "off"}
+              disabled={settings.notificationMode === "off" && !settings.pushNotificationsEnabled}
               onCheckedChange={(checked) =>
                 updateSettings({ notificationsOnlyWhenNeeded: checked })
               }
