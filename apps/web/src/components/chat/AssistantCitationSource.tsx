@@ -90,7 +90,7 @@ export function observeAssistantCitationCommentSource({
 
   if (!validate(false)) return dispose;
   source.style.setProperty("anchor-name", anchorName);
-  if (range && view?.Highlight && registry) {
+  if (range && !anchor.textInFrame && view?.Highlight && registry) {
     const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
     highlight = existing ?? new view.Highlight();
     highlight.add(range);
@@ -370,6 +370,7 @@ function observeAssistantCitationSource(
 
 export function AssistantCitationSource({
   messageId,
+  author,
   threadRef,
   itemKey,
   request,
@@ -378,6 +379,7 @@ export function AssistantCitationSource({
   children,
 }: {
   messageId: MessageId;
+  author?: AssistantCitation["author"];
   threadRef?: ScopedThreadRef;
   itemKey: string;
   request: AssistantCitationTarget | null;
@@ -402,6 +404,7 @@ export function AssistantCitationSource({
       tabIndex={-1}
       className="outline-none"
       data-assistant-citation-source={messageId}
+      data-assistant-citation-author={author}
       data-assistant-citation-environment={threadRef?.environmentId}
       data-assistant-citation-thread={threadRef?.threadId}
     >

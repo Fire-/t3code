@@ -1,6 +1,13 @@
 import type { CodeViewItem, File as FileInstance, FileDiff, PostRenderPhase } from "@pierre/diffs";
 import type { FileOptions } from "@pierre/diffs/react";
-import { type ClipboardEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -8,6 +15,7 @@ import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
+import { fileLineRange } from "~/reviewCommentContext";
 
 import readOnlySourceCss from "./readOnlySourcePreview.css?inline";
 import { FILE_LINK_REVEAL_UNSAFE_CSS, isScopedSelectAllEvent } from "./fileSurfaceChrome";
@@ -43,12 +51,14 @@ export default function ReadOnlySourcePreview(props: {
   /** Files with more lines than this render without highlighting; omitted keeps Pierre's limit. */
   readonly tokenizeMaxLength?: number;
   readonly onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  /** Receives the line a tap landed on, or null for a tap on no line with text. */
+  readonly onTapLine?: ((line: ReadOnlySourceQuoteSelection | null) => void) | undefined;
 }) {
   const resolvedTheme = useRenderedAppearance();
   const diffThemeName = useDiffThemeName(resolvedTheme);
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
   const wordWrap = props.wordWrap ?? defaultWordWrap;
-  const { text, onPostRender, onQuoteSelection } = props;
+  const { text, onPostRender, onQuoteSelection, onTapLine } = props;
   const wrapper = useRef<HTMLDivElement>(null);
   const [scrollContainer, setScrollContainer] = useState<HTMLElement | null>(null);
   const [selection] = useState(() => new SourceSelection());
@@ -167,10 +177,27 @@ export default function ReadOnlySourcePreview(props: {
       placement ?? resolveMountedLineSelectionPlacement(shadowRoot, bounds, range);
     return resolvedPlacement ? { range, placement: resolvedPlacement } : null;
   };
+  const tapLine = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const root = event.currentTarget.querySelector("diffs-container")?.shadowRoot;
+    // A long press selects text, which the selection toolbar offers instead.
+    if (!onTapLine || !root || selection.selectedLineRange(root, rows)) return;
+    const row = event.nativeEvent
+      .composedPath()
+      .find(
+        (node) => isElementOfAnyWindow(node) && node.matches("[data-line], [data-column-number]"),
+      ) as HTMLElement | undefined;
+    const line = Number(row?.dataset.line ?? row?.dataset.columnNumber);
+    onTapLine(
+      line > 0 && fileLineRange(text, line, line)[0]?.trim()
+        ? { startLine: line, endLine: line, contents: text }
+        : null,
+    );
+  };
   return (
     <div
       ref={wrapper}
       className="contents"
+      onClick={onTapLine ? tapLine : undefined}
       aria-keyshortcuts="Space Shift+Space"
       onCopy={copySelection}
       onKeyDown={selectAllSource}

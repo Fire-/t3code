@@ -13,6 +13,7 @@ import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestratio
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
+import { serializeTaskCitation } from "@t3tools/shared/assistantCitations";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EXACT_PHRASE_GAP } from "@t3tools/shared/paletteSearch";
 import * as DateTime from "effect/DateTime";
@@ -1603,4 +1604,18 @@ it.each([
   ["a stray backtick in a heading", "# `a\nb\\_c`", "# `a\nb_c`"],
 ])("decodes escapes outside inline code only: %s", (_name, text, expected) => {
   assert.equal(plainSearchText(text), expected);
+});
+
+it("indexes task citations as opaque quoted text", () => {
+  const citation = {
+    version: 1,
+    stepId: "step-1",
+    index: 1,
+    total: 1,
+    text: String.raw`quoted \_text\_`,
+    status: "completed",
+  } as const;
+  const source = `See ${serializeTaskCitation(citation)} now`;
+  assert.equal(plainSearchText(source), String.raw`See quoted \_text\_ now`);
+  assert.equal(readableSearchText(source), String.raw`See quoted \_text\_ now`);
 });
