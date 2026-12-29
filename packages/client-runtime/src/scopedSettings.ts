@@ -15,6 +15,7 @@ const MODEL_SELECTION_KEYS: ReadonlySet<string> = new Set<ProjectScopedServerSet
   "defaultModelSelection",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
+  "agentMemoryModelSelection",
   "textGenerationModelSelection",
 ]);
 
