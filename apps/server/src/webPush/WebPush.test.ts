@@ -12,6 +12,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { Project, ProjectIconOverride } from "@t3tools/contracts/project";
 import type {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
@@ -26,6 +27,7 @@ import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -191,8 +193,18 @@ const setup = Effect.fnUntraced(function* () {
   const shells = new Map<ThreadId, OrchestrationV2ThreadShell>();
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const handled = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
+  const projectIcons = new Map<string, ProjectIconOverride>();
   const boot = WebPush.makeWithSource({
     allowedHosts: ["127.0.0.1"],
+    projects: {
+      getById: (projectId) =>
+        Effect.sync(() => {
+          const projectIcon = projectIcons.get(projectId);
+          return Option.fromUndefinedOr(
+            projectIcon === undefined ? undefined : ({ projectIcon } as Project),
+          );
+        }),
+    },
     threads: {
       getAgentAwarenessSnapshot: (threadId) =>
         Effect.sync(() => {
@@ -252,6 +264,7 @@ const setup = Effect.fnUntraced(function* () {
     session,
     update,
     client,
+    projectIcons,
     devices: () => pushes.splice(0).map((entry) => entry.device),
   };
 });
@@ -275,6 +288,7 @@ describe("WebPush", () => {
           body: "Fix the login form",
           tag: "/environment/thread-a",
           path: "/environment/thread-a",
+          art: { status: "approval" },
         });
         assert.strictEqual(headers["content-encoding"], "aes128gcm");
         assert.isUndefined(headers["traceparent"]);
@@ -282,6 +296,29 @@ describe("WebPush", () => {
         assert.isTrue(headers["authorization"]?.endsWith(`, k=${publicKey}`));
         const claims = headers["authorization"]!.split(".")[1]!;
         assert.strictEqual(JSON.parse(Buffer.from(claims, "base64url").toString()).aud, origin);
+      }),
+    ),
+  );
+
+  it.effect("draws a push from the thread's symbol, else its project's icon", () =>
+    run(
+      Effect.gen(function* () {
+        const { origin, push, pushes, update, client, session, projectIcons } = yield* setup();
+        const phone = makeBrowser(origin, "phone");
+        yield* push.syncClient(client("phone", { subscription: phone.subscription }), session);
+        const art = () => phone.decrypt(pushes.splice(0)[0]!.body).art;
+        projectIcons.set("project", { kind: "monogram", text: "PR", color: "blue" });
+
+        yield* update(waiting(THREAD_A, "request-1"));
+        assert.deepStrictEqual(art(), { status: "approval", color: "#3b82f6", letters: "PR" });
+
+        yield* update({
+          ...waiting(THREAD_A, "request-2"),
+          symbol: { kind: "lucide", name: "flame", color: "orange" },
+        });
+        const drawn = art()!;
+        assert.strictEqual(drawn.color, "#f97316");
+        assert.strictEqual(drawn.outline?.length, 1);
       }),
     ),
   );

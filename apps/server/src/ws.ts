@@ -272,6 +272,7 @@ import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as LinkPreviews from "./linkPreview/LinkPreviews.ts";
+import * as ThreadSymbolPictures from "./webPush/ThreadSymbolPictures.ts";
 import * as WebPush from "./webPush/WebPush.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -4391,6 +4392,7 @@ const layerWsRpc = (
           [WS_METHODS.linkPreviewGet]: (input) => linkPreviews.get(input),
           [WS_METHODS.webPushPublicKey]: () => webPush.publicKey,
           [WS_METHODS.webPushSyncClient]: (input) => webPush.syncClient(input, currentSessionId),
+          [WS_METHODS.threadSymbolUploadPicture]: (input) => ThreadSymbolPictures.save(input),
           [WS_METHODS.serverUpdateServerWithProgress]: (input) =>
             ServerSelfUpdate.updateProgressStream(serverSelfUpdate, input),
           [WS_METHODS.serverCommitDesktopUpdate]: (input) =>

@@ -478,6 +478,84 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
     }),
   );
 
+  it.effect("an agent sets a symbol only on itself and threads it launched", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const users = yield* usersOwnThread;
+      const self = ThreadId.make("thread:symbol-agent");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:symbol-agent"),
+        threadId: self,
+        projectId,
+        title: "Ship the importer",
+        modelSelection: { instanceId, model: "gpt-5" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      // An agent acts only from a thread with an active run.
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("start:symbol-agent"),
+        threadId: self,
+        messageId: MessageId.make("message:symbol-agent"),
+        text: "Split the work.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const agent: McpInvocationContext.McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:box"),
+        requestNamespace: "session:symbol-agent",
+        thread: { threadId: self, providerSessionId: "session", providerInstanceId: instanceId },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      };
+      const symbolOf = (threadId: ThreadId) =>
+        projections.getThreadShell(threadId).pipe(Effect.map((shell) => shell?.symbol ?? null));
+      const set = (args: Record<string, unknown>) =>
+        call(agent, "t3_thread_symbol", { action: "set", color: "orange", ...args });
+      const launched = yield* launch(agent, "Worker");
+
+      assert.isFalse((yield* set({ icon: "flame" })).isError);
+      assert.deepEqual(yield* symbolOf(self), { kind: "lucide", name: "flame", color: "orange" });
+      assert.isFalse((yield* set({ threadId: launched, letters: "ab" })).isError);
+      assert.deepEqual(yield* symbolOf(launched), {
+        kind: "monogram",
+        text: "AB",
+        color: "orange",
+      });
+
+      assert.equal(
+        failureCode(yield* set({ threadId: users, icon: "flame" })),
+        "capability_denied",
+      );
+      assert.equal(
+        failureCode(yield* call(agent, "t3_thread_symbol", { action: "clear", threadId: users })),
+        "capability_denied",
+      );
+      assert.equal(yield* symbolOf(users), null);
+      // Reading another thread is not a change.
+      assert.isFalse(
+        (yield* call(agent, "t3_thread_symbol", { action: "read", threadId: users })).isError,
+      );
+
+      assert.include(failureOf(yield* set({ icon: "no-such-icon" }))?.message, "no-such-icon");
+      assert.isTrue((yield* set({ letters: "abc" })).isError);
+      assert.isTrue((yield* set({})).isError);
+
+      assert.isFalse((yield* call(agent, "t3_thread_symbol", { action: "clear" })).isError);
+      assert.equal(yield* symbolOf(self), null);
+    }),
+  );
+
   it.effect("thread groups reach agents only while the Labs setting is on", () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;

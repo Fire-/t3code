@@ -48,12 +48,29 @@ export type WebPushSyncClientResult = typeof WebPushSyncClientResult.Type;
 export const WebPushPublicKey = Schema.Struct({ publicKey: Schema.String });
 export type WebPushPublicKey = typeof WebPushPublicKey.Type;
 
+/**
+ * What the service worker draws the badge and icon from. `outline` and `dots` are SVG paths in
+ * a 24px box, so the worker needs no icon library.
+ */
+export const WebPushArt = Schema.Struct({
+  status: Schema.Literals(["completed", "failed", "approval", "input"]),
+  color: Schema.optionalKey(Schema.String),
+  outline: Schema.optionalKey(Schema.Array(Schema.String)),
+  dots: Schema.optionalKey(Schema.Array(Schema.String)),
+  letters: Schema.optionalKey(Schema.String),
+  emoji: Schema.optionalKey(Schema.String),
+  /** A server path to a picture for the large icon. */
+  picture: Schema.optionalKey(Schema.String),
+});
+export type WebPushArt = typeof WebPushArt.Type;
+
 /** What the service worker shows. Never carries message text. */
 export const WebPushPayload = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   tag: Schema.String,
   path: Schema.String,
+  art: Schema.optionalKey(WebPushArt),
 });
 export type WebPushPayload = typeof WebPushPayload.Type;
 

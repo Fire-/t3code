@@ -58,6 +58,9 @@ function startWorker(windows: ReadonlyArray<FakeClient>, userAgent = DESKTOP) {
     clients: { matchAll: async () => windows, openWindow },
     registration: { showNotification },
     navigator: { userAgent },
+    // The drawing has its own test; here it only has to hand something back.
+    importScripts: () => {},
+    t3NotificationArt: { render: async () => ({ badge: "data:badge", icon: "data:icon" }) },
   };
   new Function("self", "indexedDB", source)(scope, fakeIndexedDb());
   const dispatch = async (type: string, event: object) => {
