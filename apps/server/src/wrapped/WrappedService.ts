@@ -191,17 +191,25 @@ const make = Effect.gen(function* () {
     aliases: ReadonlyMap<string, string>,
   ) {
     const resolver = makeModelResolver(aliases, yield* providers.getProviders);
-    const [promptRows, settledRows, turnRows, taskRows, rateTable, children, recovered, deleted] =
-      yield* Effect.all([
-        readPrompts.pipe(readOnly, Effect.mapError(readFailed)),
-        readSettledThreads.pipe(readOnly, Effect.mapError(readFailed)),
-        readTurnsAndSpend.pipe(readOnly, Effect.mapError(readFailed)),
-        readTasks.pipe(readOnly, Effect.mapError(readFailed)),
-        usage.readRates.pipe(Effect.catchCause(() => Effect.succeed<RateTable | null>(null))),
-        childWork.children(),
-        childWork.turnUsage(),
-        readDeletedThreads.pipe(readOnly, Effect.mapError(readFailed)),
-      ]);
+    const [
+      promptRows,
+      settledRows,
+      turnRows,
+      taskRows,
+      rateTable,
+      childWorkRead,
+      recovered,
+      deleted,
+    ] = yield* Effect.all([
+      readPrompts.pipe(readOnly, Effect.mapError(readFailed)),
+      readSettledThreads.pipe(readOnly, Effect.mapError(readFailed)),
+      readTurnsAndSpend.pipe(readOnly, Effect.mapError(readFailed)),
+      readTasks.pipe(readOnly, Effect.mapError(readFailed)),
+      usage.readRates.pipe(Effect.catchCause(() => Effect.succeed<RateTable | null>(null))),
+      childWork.children(),
+      childWork.turnUsage(),
+      readDeletedThreads.pipe(readOnly, Effect.mapError(readFailed)),
+    ]);
 
     const threads = new Map<string, number>();
     const thread = (id: string) => {
@@ -296,7 +304,7 @@ const make = Effect.gen(function* () {
         turns.push([thread(row.threadId), Date.parse(row.startedAt), endedAt]);
       }
       if (row.localCommand === 1 || row.model === null) continue;
-      const unrecorded = row.inputTokens === null ? recovered.get(row.turnId) : undefined;
+      const unrecorded = row.inputTokens === null ? recovered.usage.get(row.turnId) : undefined;
       if (unrecorded) {
         // As a turn that recorded its usage, only a finished one counts.
         if (row.status === "completed") {
@@ -313,7 +321,7 @@ const make = Effect.gen(function* () {
       });
     }
     const deletedThreads = new Set(deleted.map((row) => row.threadId));
-    for (const child of children) {
+    for (const child of childWorkRead.children) {
       if (child.model === null || child.usage === null) continue;
       if (deletedThreads.has(child.threadId)) continue;
       addSpend(child.threadId, child.endedAt, child.model, child.driver, child.usage);
@@ -373,7 +381,7 @@ const make = Effect.gen(function* () {
             ...(to === undefined ? {} : { to }),
           };
         }),
-        ...children.map((child) => {
+        ...childWorkRead.children.map((child) => {
           const from = model(child.driver, child.parentModel);
           const to = model(child.driver, child.model);
           return {
@@ -391,7 +399,8 @@ const make = Effect.gen(function* () {
       namesRetired: 1,
       countsPaths: 1,
       namesByProvider: 1,
-      programs: 1,
+      // Left off a partial read, so neither this cache nor a client's keeps it as the year.
+      ...(childWorkRead.complete && recovered.complete ? { programs: 1 as const } : {}),
     } satisfies WrappedHistory;
   });
 
@@ -421,7 +430,7 @@ const make = Effect.gen(function* () {
         yield* compute(aliases).pipe(
           Effect.tap((value) =>
             Effect.gen(function* () {
-              if (value.spend === undefined) return;
+              if (value.spend === undefined || value.programs === undefined) return;
               cached = { key, computedAtMs: yield* Clock.currentTimeMillis, value };
             }),
           ),

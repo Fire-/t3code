@@ -10,6 +10,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import { WRAPPED_FROM, WRAPPED_UNTIL } from "@t3tools/shared/wrappedEveryone";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
@@ -51,10 +53,29 @@ const ChildRun = Schema.Struct({
 });
 export type ChildRun = typeof ChildRun.Type;
 
-/* Kept so a child stays counted after its session files are gone. */
-const Ledger = Schema.fromJsonString(Schema.Record(Schema.String, ChildRun));
+/*
+ * Kept so a child stays counted after its session files are gone. Entries are decoded one at a
+ * time, so one a newer version wrote is carried through rather than lost.
+ */
+const Ledger = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown));
 const decodeLedger = Schema.decodeUnknownOption(Ledger);
 const encodeLedger = Schema.encodeEffect(Ledger);
+const decodeChildRun = Schema.decodeUnknownOption(ChildRun);
+
+/** Whether everything one read asked for could be read. A file that is not there is no failure. */
+interface Pass {
+  complete: boolean;
+}
+
+const fail = (pass: Pass, cause: unknown) =>
+  Effect.suspend(() => {
+    pass.complete = false;
+    return Effect.logWarning("reading child work failed", { cause });
+  });
+
+/** Runs one part of a read. What it cannot read is left out, and the pass says so. */
+const attempt = <A, E, R, B>(pass: Pass, fallback: B, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.catchCause((cause) => fail(pass, cause).pipe(Effect.as<A | B>(fallback))));
 
 const count = Schema.optionalKey(Schema.Number);
 
@@ -135,6 +156,31 @@ interface PrimeSession {
   readonly replies: ReadonlyArray<PrimeReply>;
 }
 
+interface SubagentRow {
+  readonly threadId: string;
+  readonly driver: ChildDriver;
+  readonly nativeId: string | null;
+  readonly endedAt: string | null;
+  readonly parentModel: string | null;
+  readonly model: string | null;
+}
+
+type SubagentEvent = Extract<OrchestrationV2DomainEvent, { type: "subagent.updated" }>;
+
+/** A recorded Prime child's id is `rlm:<provider thread>:<child>`. */
+const primeRef = (nativeId: string) => {
+  const split = nativeId.lastIndexOf(":");
+  return split < 0
+    ? null
+    : { providerThreadId: nativeId.slice(4, split), childId: nativeId.slice(split + 1) };
+};
+
+/*
+ * A child's id is random, while the session it sits under changes when its thread moves to another,
+ * so only the child's id may key it.
+ */
+const primeKey = (childId: string) => `prime:${childId}`;
+
 const addUsage = (left: TokenCounts, right: TokenCounts): TokenCounts => ({
   input: left.input + right.input,
   cachedInput: left.cachedInput + right.cachedInput,
@@ -187,9 +233,16 @@ export class ChildWork extends Context.Service<
   ChildWork,
   {
     /** Every child Droid and Prime started for T3's threads this year. */
-    readonly children: () => Effect.Effect<ReadonlyArray<ChildRun>>;
+    readonly children: () => Effect.Effect<{
+      readonly children: ReadonlyArray<ChildRun>;
+      /** False when some of it could not be read or kept, so a later read may say more. */
+      readonly complete: boolean;
+    }>;
     /** Usage by provider turn id, for Prime turns that stored no token counts. */
-    readonly turnUsage: () => Effect.Effect<ReadonlyMap<string, TokenCounts>>;
+    readonly turnUsage: () => Effect.Effect<{
+      readonly usage: ReadonlyMap<string, TokenCounts>;
+      readonly complete: boolean;
+    }>;
     /** Records each Droid or Prime child as it finishes, while its files are certainly there. */
     readonly start: () => Effect.Effect<void, never, Orchestrator.OrchestratorV2 | Scope.Scope>;
   }
@@ -203,18 +256,30 @@ const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const ledgerPath = path.join(stateDir, "wrapped-child-work.json");
 
-  const readDirectory = (directory: string) =>
-    fs.readDirectory(directory).pipe(Effect.orElseSucceed((): string[] => []));
-  const readText = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+  const orMissing =
+    <B>(pass: Pass, fallback: B, missing: ReadonlyArray<string> = ["NotFound"]) =>
+    <A, R>(effect: Effect.Effect<A, PlatformError.PlatformError, R>) =>
+      effect.pipe(
+        Effect.catch((error) =>
+          (missing.includes(error.reason._tag) ? Effect.void : fail(pass, error)).pipe(
+            Effect.as<A | B>(fallback),
+          ),
+        ),
+      );
+  // `BadResource` is a file asked for its entries.
+  const readDirectory = (pass: Pass, directory: string) =>
+    fs.readDirectory(directory).pipe(orMissing(pass, [], ["NotFound", "BadResource"]));
+  const readText = (pass: Pass, file: string) => fs.readFileString(file).pipe(orMissing(pass, ""));
 
   /** Where each configured account of `driver` keeps its sessions. */
-  const homes = Effect.fn("ChildWork.homes")(function* () {
+  const homes = Effect.fn("ChildWork.homes")(function* (pass: Pass) {
     const environment = yield* HostProcess.Environment;
     const home = yield* HostProcess.HomeDirectory;
     const instances: ReadonlyArray<ProviderInstanceConfig> = Object.values(
-      yield* settings.getSettings.pipe(
-        Effect.map((value) => value.providerInstances),
-        Effect.orElseSucceed((): Settings["providerInstances"] => ({})),
+      yield* attempt(
+        pass,
+        {} as Settings["providerInstances"],
+        settings.getSettings.pipe(Effect.map((value) => value.providerInstances)),
       ),
     );
     // A secret reference is not a path.
@@ -242,14 +307,18 @@ const make = Effect.gen(function* () {
   /* Prime's sessions run to hundreds of megabytes, so a file is parsed again only once it grows. */
   const sessions = new Map<string, { readonly size: bigint; readonly session: PrimeSession }>();
 
-  const readPrimeSession = Effect.fn("ChildWork.readPrimeSession")(function* (file: string) {
-    const info = yield* fs.stat(file).pipe(Effect.option);
+  /** `null` when there is no file, or not all of it could be read: a part would undercount. */
+  const readPrimeSession = Effect.fn("ChildWork.readPrimeSession")(function* (
+    pass: Pass,
+    file: string,
+  ) {
+    const info = yield* fs.stat(file).pipe(Effect.asSome, orMissing(pass, Option.none()));
     if (Option.isNone(info)) return null;
     const known = sessions.get(file);
     if (known?.size === info.value.size) return known.session;
     let startedAt: number | null = null;
     const replies: PrimeReply[] = [];
-    yield* fs.stream(file).pipe(
+    const read = yield* fs.stream(file).pipe(
       Stream.decodeText,
       Stream.splitLines,
       Stream.runForEach((line) =>
@@ -274,12 +343,27 @@ const make = Effect.gen(function* () {
           });
         }),
       ),
-      Effect.ignore,
+      Effect.as(true),
+      orMissing(pass, false),
     );
+    if (!read) return null;
     const session = { startedAt, replies };
     sessions.set(file, { size: info.value.size, session });
     return session;
   });
+
+  /** When a session began, from its first line alone. */
+  const readPrimeStart = (pass: Pass, file: string) =>
+    fs.stream(file).pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.runHead,
+      Effect.map((line) => {
+        const entry = Option.getOrUndefined(Option.flatMap(line, decodePrimeEntry));
+        return entry?.type === "session" ? millis(entry.timestamp) : null;
+      }),
+      orMissing(pass, null),
+    );
 
   /* A thread can move between sessions, and a session's file is named for it. */
   const readPrimeThreads = sql<{
@@ -295,14 +379,7 @@ const make = Effect.gen(function* () {
     WHERE COALESCE(driver, provider) = 'prime-agent' AND thread_id IS NOT NULL
   `.pipe(readOnly);
 
-  const readSubagents = sql<{
-    readonly threadId: string;
-    readonly driver: ChildDriver;
-    readonly nativeId: string | null;
-    readonly endedAt: string | null;
-    readonly parentModel: string | null;
-    readonly model: string | null;
-  }>`
+  const readSubagents = sql<SubagentRow>`
     SELECT
       task.thread_id AS "threadId",
       task.driver AS "driver",
@@ -315,64 +392,128 @@ const make = Effect.gen(function* () {
     WHERE task.origin = 'provider_native' AND task.driver IN ('droid', 'prime-agent')
   `.pipe(readOnly);
 
+  const droidRoots = (droidHomes: ReadonlyArray<string>) =>
+    droidHomes.flatMap((home) =>
+      ["sessions", "sessions-archive"].map((folder) => path.join(home, ".factory", folder)),
+    );
+
+  /** Every Droid session's settings file by session id, for a read of the whole year. */
+  const listDroidSettings = Effect.fn("ChildWork.listDroidSettings")(function* (
+    pass: Pass,
+    droidHomes: ReadonlyArray<string>,
+  ) {
+    const files = new Map<string, string>();
+    for (const root of droidRoots(droidHomes)) {
+      for (const entry of yield* readDirectory(pass, root)) {
+        // Sessions sit in a folder per working directory, and some at the top.
+        const nested = entry.endsWith(".settings.json")
+          ? [entry]
+          : (yield* readDirectory(pass, path.join(root, entry))).map((name) =>
+              path.join(entry, name),
+            );
+        for (const name of nested) {
+          if (!name.endsWith(".settings.json")) continue;
+          files.set(path.basename(name, ".settings.json"), path.join(root, name));
+        }
+      }
+    }
+    return files;
+  });
+
+  /** One session's settings file, without listing what else each folder holds. */
+  const findDroidSettings = Effect.fn("ChildWork.findDroidSettings")(function* (
+    pass: Pass,
+    droidHomes: ReadonlyArray<string>,
+    sessionId: string,
+  ) {
+    const fileName = `${sessionId}.settings.json`;
+    for (const root of droidRoots(droidHomes)) {
+      for (const folder of ["", ...(yield* readDirectory(pass, root))]) {
+        const file = path.join(root, folder, fileName);
+        if (yield* fs.exists(file).pipe(orMissing(pass, false, ["NotFound", "BadResource"]))) {
+          return file;
+        }
+      }
+    }
+    return undefined;
+  });
+
+  const readDroidChild = Effect.fn("ChildWork.readDroidChild")(function* (
+    pass: Pass,
+    row: SubagentRow,
+    file: string | undefined,
+  ) {
+    const found = new Map<string, ChildRun>();
+    const endedAt = millis(row.endedAt);
+    if (row.nativeId === null || endedAt === null) return found;
+    const child = file
+      ? Option.getOrUndefined(decodeDroidSettings(yield* readText(pass, file)))
+      : undefined;
+    const tokens = child?.inclusiveTokenUsage;
+    const cachedInput = tokens?.cacheReadTokens ?? 0;
+    const cacheCreation = tokens?.cacheCreationTokens ?? 0;
+    let model = realModel(child?.model ?? row.model);
+    if (model === null && file) {
+      const transcript = file.replace(/\.settings\.json$/u, ".jsonl");
+      model = transcriptModel(yield* readText(pass, transcript));
+    }
+    return found.set(`droid:${row.nativeId}`, {
+      threadId: row.threadId,
+      driver: "droid",
+      endedAt,
+      parentModel: realModel(row.parentModel),
+      model,
+      usage: tokens
+        ? {
+            input: (tokens.inputTokens ?? 0) + cachedInput + cacheCreation,
+            cachedInput,
+            cacheCreation,
+            output: tokens.outputTokens ?? 0,
+          }
+        : null,
+    });
+  });
+
   const readDroidChildren = Effect.fn("ChildWork.readDroidChildren")(function* (
-    rows: Effect.Success<typeof readSubagents>,
+    pass: Pass,
+    rows: ReadonlyArray<SubagentRow>,
     droidHomes: ReadonlyArray<string>,
   ) {
     const found = new Map<string, ChildRun>();
     if (rows.length === 0) return found;
-    const files = new Map<string, string>();
-    for (const home of droidHomes) {
-      for (const folder of ["sessions", "sessions-archive"]) {
-        const root = path.join(home, ".factory", folder);
-        for (const entry of yield* readDirectory(root)) {
-          // Sessions sit in a folder per working directory, and some at the top.
-          const nested = entry.endsWith(".settings.json")
-            ? [entry]
-            : (yield* readDirectory(path.join(root, entry))).map((name) => path.join(entry, name));
-          for (const name of nested) {
-            if (!name.endsWith(".settings.json")) continue;
-            files.set(path.basename(name, ".settings.json"), path.join(root, name));
-          }
-        }
-      }
-    }
+    const files = yield* listDroidSettings(pass, droidHomes);
     for (const row of rows) {
-      const endedAt = millis(row.endedAt);
-      if (row.nativeId === null || endedAt === null) continue;
-      const file = files.get(row.nativeId);
-      const child = file
-        ? Option.getOrUndefined(decodeDroidSettings(yield* readText(file)))
-        : undefined;
-      const tokens = child?.inclusiveTokenUsage;
-      const cachedInput = tokens?.cacheReadTokens ?? 0;
-      const cacheCreation = tokens?.cacheCreationTokens ?? 0;
-      let model = realModel(child?.model ?? row.model);
-      if (model === null && file) {
-        const transcript = file.replace(/\.settings\.json$/u, ".jsonl");
-        model = transcriptModel(yield* readText(transcript));
-      }
-      found.set(`droid:${row.nativeId}`, {
-        threadId: row.threadId,
-        driver: "droid",
-        endedAt,
-        parentModel: realModel(row.parentModel),
-        model,
-        usage: tokens
-          ? {
-              input: (tokens.inputTokens ?? 0) + cachedInput + cacheCreation,
-              cachedInput,
-              cacheCreation,
-              output: tokens.outputTokens ?? 0,
-            }
-          : null,
-      });
+      const file = row.nativeId === null ? undefined : files.get(row.nativeId);
+      for (const [key, child] of yield* readDroidChild(pass, row, file)) found.set(key, child);
     }
     return found;
   });
 
+  /** What one Prime child's folder says of it, or `null` when it holds no session. */
+  const readPrimeChildFolder = Effect.fn("ChildWork.readPrimeChildFolder")(function* (
+    pass: Pass,
+    directory: string,
+  ) {
+    const file = (yield* readDirectory(pass, directory)).find((name) => name.endsWith(".jsonl"));
+    if (file === undefined) return null;
+    const session = yield* readPrimeSession(pass, path.join(directory, file));
+    const last = session?.replies.at(-1);
+    const endedAt = last?.at ?? session?.startedAt ?? null;
+    if (session === null || endedAt === null) return null;
+    const meta = Option.getOrUndefined(
+      decodeRlmSubagent(yield* readText(pass, path.join(directory, "rlm-subagent.json"))),
+    )?.model;
+    return {
+      startedAt: session.startedAt,
+      endedAt,
+      model: meta ? `${meta.provider}/${meta.modelId}` : (last?.model ?? null),
+      usage: totalUsage(session.replies),
+    };
+  });
+
   const readPrimeChildren = Effect.fn("ChildWork.readPrimeChildren")(function* (
-    rows: Effect.Success<typeof readSubagents>,
+    pass: Pass,
+    rows: ReadonlyArray<SubagentRow>,
     agentDirs: ReadonlyArray<string>,
   ) {
     const threads = yield* readPrimeThreads;
@@ -382,13 +523,10 @@ const make = Effect.gen(function* () {
         thread.session ? [[path.basename(thread.session, ".jsonl"), thread] as const] : [],
       ),
     );
-    // A recorded child's id is `rlm:<provider thread>:<child>`.
     const recorded = new Map(
       rows.flatMap((row) => {
-        const split = row.nativeId?.lastIndexOf(":") ?? -1;
-        return split < 0
-          ? []
-          : [[`${row.nativeId!.slice(4, split)}\n${row.nativeId!.slice(split + 1)}`, row] as const];
+        const ref = row.nativeId === null ? null : primeRef(row.nativeId);
+        return ref === null ? [] : [[ref.childId, row] as const];
       }),
     );
     const createdAt = yield* sql<{ readonly threadId: string; readonly createdAt: string }>`
@@ -405,15 +543,13 @@ const make = Effect.gen(function* () {
       ...threads.flatMap(({ session }) => (session ? [path.dirname(path.dirname(session))] : [])),
     ]);
     for (const root of roots) {
-      for (const parentId of yield* readDirectory(path.join(root, "session-artifacts"))) {
-        const known = parents.get(parentId);
+      for (const parentId of yield* readDirectory(pass, path.join(root, "session-artifacts"))) {
         const parentFile = path.join(root, "sessions", `${parentId}.jsonl`);
         let parent: PrimeSession | null = null;
-        let threadId = known?.threadId;
+        let threadId = parents.get(parentId)?.threadId;
         if (threadId === undefined) {
-          parent = yield* readPrimeSession(parentFile);
-          const startedAt = parent?.startedAt;
-          if (startedAt === null || startedAt === undefined) continue;
+          const startedAt = yield* readPrimeStart(pass, parentFile);
+          if (startedAt === null) continue;
           const matches = createdAt.filter(
             (thread) => Math.abs((millis(thread.createdAt) ?? 0) - startedAt) < SAME_START_MS,
           );
@@ -421,145 +557,254 @@ const make = Effect.gen(function* () {
           threadId = matches[0]!.threadId;
         }
         const artifacts = path.join(root, "session-artifacts", parentId);
-        for (const childId of yield* readDirectory(artifacts)) {
-          const directory = path.join(artifacts, childId);
-          const file = (yield* readDirectory(directory)).find((name) => name.endsWith(".jsonl"));
-          if (file === undefined) continue;
-          const session = yield* readPrimeSession(path.join(directory, file));
-          const last = session?.replies.at(-1);
-          const endedAt = last?.at ?? session?.startedAt ?? null;
-          if (session === null || endedAt === null) continue;
-          const row = known ? recorded.get(`${known.providerThreadId}\n${childId}`) : undefined;
+        for (const childId of yield* readDirectory(pass, artifacts)) {
+          const child = yield* readPrimeChildFolder(pass, path.join(artifacts, childId));
+          if (child === null) continue;
+          const key = primeKey(childId);
+          // A moved thread can leave a copy of a child behind; the one that ran longer is whole.
+          if ((found.get(key)?.endedAt ?? 0) > child.endedAt) continue;
+          const row = recorded.get(childId);
           let parentModel = row?.parentModel ?? null;
           if (parentModel === null) {
-            parent ??= yield* readPrimeSession(parentFile);
-            const spawnedAt = session.startedAt ?? endedAt;
+            parent ??= yield* readPrimeSession(pass, parentFile);
+            const spawnedAt = child.startedAt ?? child.endedAt;
             parentModel = parent?.replies.findLast((reply) => reply.at <= spawnedAt)?.model ?? null;
           }
-          const meta = Option.getOrUndefined(
-            decodeRlmSubagent(yield* readText(path.join(directory, "rlm-subagent.json"))),
-          )?.model;
-          found.set(`prime:${known?.providerThreadId ?? parentId}:${childId}`, {
+          found.set(key, {
             threadId,
             driver: "prime-agent",
-            endedAt,
+            endedAt: child.endedAt,
             parentModel,
-            model: meta ? `${meta.provider}/${meta.modelId}` : (last?.model ?? row?.model ?? null),
-            usage: totalUsage(session.replies),
+            model: child.model ?? row?.model ?? null,
+            usage: child.usage,
           });
         }
       }
     }
     // Recorded children whose files are gone still have the model T3 saw.
-    for (const [key, row] of recorded) {
-      const id = `prime:${key.replace("\n", ":")}`;
+    for (const [childId, row] of recorded) {
       const endedAt = millis(row.endedAt);
-      if (found.has(id) || endedAt === null) continue;
+      if (found.has(primeKey(childId)) || endedAt === null) continue;
       const { threadId, parentModel, model } = row;
-      found.set(id, { threadId, driver: "prime-agent", endedAt, parentModel, model, usage: null });
+      found.set(primeKey(childId), {
+        threadId,
+        driver: "prime-agent",
+        endedAt,
+        parentModel,
+        model,
+        usage: null,
+      });
     }
     return found;
+  });
+
+  /** Writes what was found into the ledger, and returns everything now known. */
+  const keep = Effect.fn("ChildWork.keep")(function* (
+    pass: Pass,
+    found: ReadonlyMap<string, ChildRun>,
+  ) {
+    const text = yield* fs.readFileString(ledgerPath).pipe(
+      Effect.asSome,
+      Effect.catch((error) =>
+        error.reason._tag === "NotFound"
+          ? Effect.succeedSome("")
+          : fail(pass, error).pipe(Effect.as(Option.none<string>())),
+      ),
+    );
+    let writable = Option.isSome(text);
+    let entries: Readonly<Record<string, unknown>> = {};
+    if (Option.isSome(text) && text.value !== "") {
+      const decoded = decodeLedger(text.value);
+      if (Option.isSome(decoded)) {
+        entries = decoded.value;
+      } else {
+        // Set aside, never overwritten: it may hold children whose files are gone.
+        const aside = `${ledgerPath}.unreadable-${yield* Clock.currentTimeMillis}`;
+        writable = yield* attempt(pass, false, fs.rename(ledgerPath, aside).pipe(Effect.as(true)));
+        yield* fail(pass, `${ledgerPath} is not a ledger`);
+      }
+    }
+    const next = new Map(Object.entries(entries));
+    const known = new Map<string, ChildRun>();
+    for (const [key, entry] of next) {
+      const child = decodeChildRun(entry);
+      if (Option.isSome(child)) known.set(key, child.value);
+    }
+    for (const [key, child] of found) {
+      const before = known.get(key);
+      // What the files no longer say is kept from when they did.
+      const merged = {
+        ...child,
+        parentModel: child.parentModel ?? before?.parentModel ?? null,
+        model: child.model ?? before?.model ?? null,
+        usage: child.usage ?? before?.usage ?? null,
+      };
+      known.set(key, merged);
+      // An entry this version cannot read stays as it is.
+      if (before === undefined && next.has(key)) continue;
+      next.set(key, Object.assign({}, next.get(key), merged));
+    }
+    if (writable && next.size > 0) {
+      yield* attempt(
+        pass,
+        undefined,
+        Effect.gen(function* () {
+          const contents = yield* encodeLedger(Object.fromEntries(next));
+          if (contents === Option.getOrUndefined(text)) return;
+          yield* writeFileStringAtomically({ filePath: ledgerPath, contents }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          );
+        }),
+      );
+    }
+    return known;
   });
 
   // One writer at a time: the reactor and a Wrapped read can overlap.
   const lock = yield* Semaphore.make(1);
 
-  const children = Effect.fn("ChildWork.children")(
-    function* () {
-      const { droid, prime } = yield* homes();
-      const rows = yield* readSubagents;
-      const found = new Map([
-        ...(yield* readDroidChildren(
-          rows.filter((row) => row.driver === "droid"),
-          droid,
-        )),
-        ...(yield* readPrimeChildren(
-          rows.filter((row) => row.driver === "prime-agent"),
-          prime,
-        )),
-      ]);
-      const text = yield* readText(ledgerPath);
-      const ledger = new Map(
-        Object.entries(Option.getOrElse(decodeLedger(text), () => ({}))),
-      ) as Map<string, ChildRun>;
-      for (const [key, child] of found) {
-        const known = ledger.get(key);
-        // What the files no longer say is kept from when they did.
-        ledger.set(key, {
-          ...child,
-          parentModel: child.parentModel ?? known?.parentModel ?? null,
-          model: child.model ?? known?.model ?? null,
-          usage: child.usage ?? known?.usage ?? null,
-        });
-      }
-      const next = yield* encodeLedger(Object.fromEntries(ledger));
-      if (ledger.size > 0 && next !== text) {
-        yield* writeFileStringAtomically({ filePath: ledgerPath, contents: next }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, path),
-        );
-      }
-      const from = millis(WRAPPED_FROM)!;
-      const until = millis(WRAPPED_UNTIL)!;
-      return [...ledger.values()].filter((child) => child.endedAt >= from && child.endedAt < until);
-    },
-    lock.withPermit,
-    Effect.catchCause((cause) =>
-      Effect.logWarning("reading child work failed", { cause }).pipe(Effect.as([])),
-    ),
-  );
-
-  const turnUsage = Effect.fn("ChildWork.turnUsage")(
-    function* () {
-      const rows = yield* sql<{
-        readonly id: string;
-        readonly providerThreadId: string;
-        readonly startedAt: string | null;
-        readonly endedAt: string | null;
-        readonly missing: number;
-      }>`
-        SELECT
-          provider_turn_id AS "id",
-          provider_thread_id AS "providerThreadId",
-          started_at AS "startedAt",
-          completed_at AS "endedAt",
-          json_extract(payload_json, '$.turnTokenUsage.inputTokens') IS NULL
-            AND completed_at >= ${WRAPPED_FROM}
-            AND completed_at < ${WRAPPED_UNTIL} AS "missing"
-        FROM orchestration_v2_projection_provider_turns
-        WHERE provider_thread_id IN (
-          SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
-          WHERE COALESCE(driver, provider) = 'prime-agent'
-        )
-      `.pipe(readOnly);
-      const found = new Map<string, TokenCounts>();
-      const wanted = new Set(rows.flatMap((row) => (row.missing ? [row.id] : [])));
-      if (wanted.size === 0) return found;
-      const turns = Map.groupBy(rows, (row) => row.providerThreadId);
-      for (const thread of yield* readPrimeThreads) {
-        const own = turns.get(thread.providerThreadId);
-        if (!thread.session || !own?.some((turn) => wanted.has(turn.id))) continue;
-        const session = yield* readPrimeSession(thread.session);
-        if (session === null) continue;
-        const times = own.flatMap((turn): Turn[] => {
-          const from = millis(turn.startedAt);
-          const to = millis(turn.endedAt);
-          return from === null || to === null ? [] : [{ id: turn.id, from, to }];
-        });
-        for (const [id, usage] of usageOfTurns(session.replies, times, wanted)) {
-          found.set(id, usage);
-        }
-      }
-      return found;
-    },
-    Effect.catchCause((cause) =>
-      Effect.logWarning("reading Prime turn usage failed", { cause }).pipe(
-        Effect.as(new Map<string, TokenCounts>()),
+  const children = Effect.fn("ChildWork.children")(function* () {
+    const pass: Pass = { complete: true };
+    const { droid, prime } = yield* homes(pass);
+    const rows = yield* attempt(pass, [], readSubagents);
+    const none = new Map<string, ChildRun>();
+    const droidRows = rows.filter((row) => row.driver === "droid");
+    const primeRows = rows.filter((row) => row.driver === "prime-agent");
+    const found = new Map([
+      ...(yield* attempt(pass, none, readDroidChildren(pass, droidRows, droid))),
+      ...(yield* attempt(pass, none, readPrimeChildren(pass, primeRows, prime))),
+    ]);
+    const known = yield* keep(pass, found);
+    const from = millis(WRAPPED_FROM)!;
+    const until = millis(WRAPPED_UNTIL)!;
+    return {
+      children: [...known.values()].filter(
+        (child) => child.endedAt >= from && child.endedAt < until,
       ),
-    ),
-  );
+      complete: pass.complete,
+    };
+  }, lock.withPermit);
 
-  const finishedChild = (event: OrchestrationV2DomainEvent) =>
+  const turnUsage = Effect.fn("ChildWork.turnUsage")(function* () {
+    const pass: Pass = { complete: true };
+    const found = new Map<string, TokenCounts>();
+    yield* attempt(
+      pass,
+      undefined,
+      Effect.gen(function* () {
+        const rows = yield* sql<{
+          readonly id: string;
+          readonly providerThreadId: string;
+          readonly startedAt: string | null;
+          readonly endedAt: string | null;
+          readonly missing: number;
+        }>`
+          SELECT
+            provider_turn_id AS "id",
+            provider_thread_id AS "providerThreadId",
+            started_at AS "startedAt",
+            completed_at AS "endedAt",
+            json_extract(payload_json, '$.turnTokenUsage.inputTokens') IS NULL
+              AND completed_at >= ${WRAPPED_FROM}
+              AND completed_at < ${WRAPPED_UNTIL} AS "missing"
+          FROM orchestration_v2_projection_provider_turns
+          WHERE provider_thread_id IN (
+            SELECT provider_thread_id FROM orchestration_v2_projection_provider_threads
+            WHERE COALESCE(driver, provider) = 'prime-agent'
+          )
+        `.pipe(readOnly);
+        const wanted = new Set(rows.flatMap((row) => (row.missing ? [row.id] : [])));
+        if (wanted.size === 0) return;
+        const turns = Map.groupBy(rows, (row) => row.providerThreadId);
+        for (const thread of yield* readPrimeThreads) {
+          const own = turns.get(thread.providerThreadId);
+          if (!thread.session || !own?.some((turn) => wanted.has(turn.id))) continue;
+          const session = yield* readPrimeSession(pass, thread.session);
+          if (session === null) continue;
+          const times = own.flatMap((turn): Turn[] => {
+            const from = millis(turn.startedAt);
+            const to = millis(turn.endedAt);
+            return from === null || to === null ? [] : [{ id: turn.id, from, to }];
+          });
+          for (const [id, usage] of usageOfTurns(session.replies, times, wanted)) {
+            found.set(id, usage);
+          }
+        }
+      }),
+    );
+    return { usage: found, complete: pass.complete };
+  });
+
+  /** Reads and keeps the one child that finished. A whole-year read covers what this misses. */
+  const recordFinished = Effect.fn("ChildWork.recordFinished")(function* ({
+    payload: task,
+  }: SubagentEvent) {
+    const nativeId = task.nativeTaskRef?.nativeId ?? null;
+    if (nativeId === null || task.completedAt === null) return;
+    const pass: Pass = { complete: true };
+    const { droid } = yield* homes(pass);
+    const runs =
+      task.runId === null
+        ? []
+        : yield* sql<{ readonly model: string | null }>`
+            SELECT json_extract(payload_json, '$.modelSelection.model') AS "model"
+            FROM orchestration_v2_projection_runs
+            WHERE run_id = ${task.runId}
+          `.pipe(readOnly);
+    const parentModel = runs[0]?.model ?? null;
+    const endedAt = DateTime.formatIso(task.completedAt);
+
+    if (task.driver === "droid") {
+      const row: SubagentRow = {
+        threadId: task.threadId,
+        driver: "droid",
+        nativeId,
+        endedAt,
+        parentModel,
+        model: task.model,
+      };
+      const file = yield* findDroidSettings(pass, droid, nativeId);
+      yield* keep(pass, yield* readDroidChild(pass, row, file));
+      return;
+    }
+
+    const ref = primeRef(nativeId);
+    if (ref === null) return;
+    const threads = yield* sql<{ readonly session: string | null }>`
+      SELECT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS "session"
+      FROM orchestration_v2_projection_provider_threads
+      WHERE provider_thread_id = ${ref.providerThreadId}
+    `.pipe(readOnly);
+    const session = threads[0]?.session;
+    if (!session) return;
+    const root = path.dirname(path.dirname(session));
+    const parentId = path.basename(session, ".jsonl");
+    const child = yield* readPrimeChildFolder(
+      pass,
+      path.join(root, "session-artifacts", parentId, ref.childId),
+    );
+    if (child === null) return;
+    yield* keep(
+      pass,
+      new Map([
+        [
+          primeKey(ref.childId),
+          {
+            threadId: task.threadId,
+            driver: "prime-agent",
+            endedAt: child.endedAt,
+            // Left to a whole-year read when no run says: the parent's session is too big for now.
+            parentModel,
+            model: child.model ?? task.model,
+            usage: child.usage,
+          },
+        ],
+      ]),
+    );
+  }, lock.withPermit);
+
+  const finishedChild = (event: OrchestrationV2DomainEvent): event is SubagentEvent =>
     event.type === "subagent.updated" &&
     event.payload.origin === "provider_native" &&
     (event.payload.driver === "droid" || event.payload.driver === "prime-agent") &&
@@ -568,9 +813,15 @@ const make = Effect.gen(function* () {
   const start: ChildWork["Service"]["start"] = Effect.fn("ChildWork.start")(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* forkParked(
-      orchestrator.streamDomainEvents.pipe(
+      orchestrator.streamReactorEvents("lifecycle").pipe(
         Stream.filter(finishedChild),
-        Stream.runForEach(() => children()),
+        Stream.runForEach((event) =>
+          recordFinished(event).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("recording child work failed", { cause }),
+            ),
+          ),
+        ),
         Effect.catchCause((cause) => Effect.logWarning("child work stream failed", { cause })),
       ),
     );

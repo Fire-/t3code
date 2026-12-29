@@ -112,7 +112,7 @@ export const WrappedHistory = Schema.Struct({
   namesByProvider: Schema.optionalKey(Schema.Literal(1)),
   /**
    * Set since prompts say which driver ran them and models only their maker. A saved year without
-   * it is read again.
+   * it is read again, so a server also leaves it off a year it could only partly read.
    */
   programs: Schema.optionalKey(Schema.Literal(1)),
 });

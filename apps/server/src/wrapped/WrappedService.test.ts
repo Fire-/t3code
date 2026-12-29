@@ -1,15 +1,20 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { buildWrappedReport } from "@t3tools/shared/wrappedReport";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -53,7 +58,7 @@ const layerHome = Layer.unwrap(
 const layer = WrappedService.layer.pipe(
   Layer.provideMerge(ChildWork.layer),
   Layer.provideMerge(layerHome),
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wrapped-" })),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "wrapped-" })),
   Layer.provideMerge(Sqlite.layerMemory),
   Layer.provide(
     ServerSettings.layerTest({
@@ -225,6 +230,192 @@ const addPrimeChild = Effect.fn("addPrimeChild")(function* (
   });
 });
 
+const addDroidChild = Effect.fn("addDroidChild")(function* (child: string) {
+  yield* writeSessionFile([".factory", "sessions", "-repo", `${child}.settings.json`], {
+    model: "claude-opus-5-5",
+    inclusiveTokenUsage: { inputTokens: 100, outputTokens: 1 },
+  });
+});
+
+/** Points thread 2 at one Prime session, as a rollback or a new folder moves it. */
+const usePrimeSession = Effect.fn("usePrimeSession")(function* (id: string, startedAt: string) {
+  const sql = yield* SqlClient.SqlClient;
+  const file = yield* writeSessionFile(
+    [".prime", "agent", "sessions", `${id}.jsonl`],
+    primeHeader(startedAt),
+    primeReply(startedAt, 1),
+  );
+  yield* sql`DELETE FROM orchestration_v2_projection_provider_threads`;
+  yield* sql`
+    INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
+      provider_thread_id: "provider-thread-2",
+      thread_id: "thread-2",
+      provider: "prime-agent",
+      driver: "prime-agent",
+      status: "idle",
+      updated_at: startedAt,
+      payload_json: JSON.stringify({ nativeThreadRef: { nativeId: file } }),
+    })}
+  `;
+});
+
+const finished = (driver: string, nativeId: string, threadId: string) =>
+  ({
+    type: "subagent.updated",
+    payload: {
+      origin: "provider_native",
+      driver,
+      threadId,
+      runId: null,
+      nativeTaskRef: { nativeId },
+      model: null,
+      completedAt: DateTime.makeUnsafe("2026-06-02T12:04:00.000Z"),
+    },
+  }) as unknown as OrchestrationV2DomainEvent;
+
+const ledgerFile = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  const { stateDir } = yield* ServerConfig.ServerConfig;
+  return path.join(stateDir, "wrapped-child-work.json");
+});
+
+const ledgerKeys = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return Object.keys(JSON.parse(yield* fs.readFileString(yield* ledgerFile))).sort();
+});
+
+it.effect("keeps each child as it finishes, and no other", () =>
+  Effect.gen(function* () {
+    yield* usePrimeSession("parent-b", "2026-06-02T12:00:00.000Z");
+    yield* addDroidChild("child-a");
+    yield* addDroidChild("child-b");
+    for (const child of ["sub-1", "sub-9"]) {
+      yield* addPrimeChild(
+        "parent-b",
+        child,
+        "2026-06-02T12:02:00.000Z",
+        "2026-06-02T12:03:00.000Z",
+      );
+    }
+    const done = yield* Deferred.make<void>();
+    const reactors: string[] = [];
+    const orchestrator = {
+      streamReactorEvents: (reactor: string) => {
+        reactors.push(reactor);
+        return Stream.make(
+          finished("droid", "child-a", "thread-1"),
+          finished("prime-agent", "rlm:provider-thread-2:sub-1", "thread-2"),
+        ).pipe(Stream.ensuring(Deferred.succeed(done, undefined)));
+      },
+    } as unknown as Orchestrator.OrchestratorV2["Service"];
+
+    const childWork = yield* ChildWork.ChildWork;
+    yield* childWork.start().pipe(Effect.provideService(Orchestrator.OrchestratorV2, orchestrator));
+    yield* Deferred.await(done);
+
+    expect(reactors).toEqual(["lifecycle"]);
+    expect(yield* ledgerKeys).toEqual(["droid:child-a", "prime:sub-1"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("counts a Prime child once after its thread moves to another session", () =>
+  Effect.gen(function* () {
+    yield* addThread(2, "prime-agent", "mistral/zai-glm-5-3");
+    // Within a second of the thread, so it still matches the thread by its start time.
+    yield* usePrimeSession("parent-old", "2026-06-02T12:00:00.400Z");
+    yield* addPrimeChild(
+      "parent-old",
+      "sub-1",
+      "2026-06-02T12:02:00.000Z",
+      "2026-06-02T12:03:00.000Z",
+    );
+    const childWork = yield* ChildWork.ChildWork;
+    expect((yield* childWork.children()).children).toHaveLength(1);
+
+    yield* usePrimeSession("parent-new", "2026-06-02T13:00:00.000Z");
+    // Its own session is gone too, which is nothing left to read rather than a failed read.
+    yield* addPrimeChild(
+      "parent-missing",
+      "sub-2",
+      "2026-06-02T12:02:00.000Z",
+      "2026-06-02T12:03:00.000Z",
+    );
+
+    const after = yield* childWork.children();
+    expect([after.children.length, after.complete]).toEqual([1, true]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("answers with what it could read, and reads again until that is all of it", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const fs = yield* FileSystem.FileSystem;
+    yield* addThread(1, "droid", "glm-5.3");
+    yield* addDroidChild("child-a");
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+        subagent_id: "child-a",
+        thread_id: "thread-1",
+        run_id: "run-1",
+        parent_node_id: "node-1",
+        provider: "droid",
+        driver: "droid",
+        origin: "provider_native",
+        status: "completed",
+        completed_at: "2026-06-01T12:06:00.000Z",
+        updated_at: "2026-06-01T12:06:00.000Z",
+        payload_json: JSON.stringify({ nativeTaskRef: { nativeId: "child-a" }, model: null }),
+      })}
+    `;
+    // A directory where the ledger goes can be neither read nor written.
+    const ledger = yield* ledgerFile;
+    yield* fs.makeDirectory(ledger, { recursive: true });
+    const wrapped = yield* WrappedService.WrappedService;
+
+    const partial = yield* wrapped.read();
+    expect(partial.tasks).toHaveLength(1);
+    expect(partial.programs).toBeUndefined();
+
+    yield* fs.remove(ledger, { recursive: true });
+    const whole = yield* wrapped.read();
+    expect(whole.programs).toBe(1);
+    expect(yield* ledgerKeys).toEqual(["droid:child-a"]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("never overwrites what it cannot read in the ledger", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const ledger = yield* ledgerFile;
+    const childWork = yield* ChildWork.ChildWork;
+    const newer = { driver: "a-later-driver", endedAt: 1 };
+    yield* fs.makeDirectory(path.dirname(ledger), { recursive: true });
+    yield* fs.writeFileString(ledger, JSON.stringify({ "later:1": newer }));
+    yield* usePrimeSession("parent-b", "2026-06-02T12:00:00.000Z");
+    yield* addPrimeChild(
+      "parent-b",
+      "sub-1",
+      "2026-06-02T12:02:00.000Z",
+      "2026-06-02T12:03:00.000Z",
+    );
+
+    expect((yield* childWork.children()).complete).toBe(true);
+    expect(JSON.parse(yield* fs.readFileString(ledger))).toMatchObject({ "later:1": newer });
+    expect(yield* ledgerKeys).toEqual(["later:1", "prime:sub-1"]);
+
+    yield* fs.writeFileString(ledger, "{ half a ledger");
+    expect((yield* childWork.children()).complete).toBe(false);
+    const aside = (yield* fs.readDirectory(path.dirname(ledger))).find((name) =>
+      name.startsWith("wrapped-child-work.json.unreadable-"),
+    );
+    expect(yield* fs.readFileString(path.join(path.dirname(ledger), aside!))).toBe(
+      "{ half a ledger",
+    );
+    expect(yield* ledgerKeys).toEqual(["prime:sub-1"]);
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("reads what Droid's and Prime's own children ran from their session files", () =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -348,7 +539,7 @@ it.effect("reads what Droid's and Prime's own children ran from their session fi
     yield* fs.remove(path.join(home, ".factory"), { recursive: true });
     yield* fs.remove(path.join(home, ".prime"), { recursive: true });
     const childWork = yield* ChildWork.ChildWork;
-    expect((yield* childWork.children()).map(({ model }) => model).sort()).toEqual([
+    expect((yield* childWork.children()).children.map(({ model }) => model).sort()).toEqual([
       "claude-opus-5-5",
       "claude-opus-5-5",
       "crofai/kimi-k3",

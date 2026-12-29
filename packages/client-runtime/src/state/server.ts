@@ -1063,6 +1063,15 @@ export async function writeAgentMcpServerOff<A>(
   }
 }
 
+/** Whether a saved year says all this app shows. An older or partly read one is asked for again. */
+export const isCompleteWrappedHistory = (history: WrappedHistory) =>
+  history.fromThreads !== 1 &&
+  history.namesRetired === 1 &&
+  history.countsPaths === 1 &&
+  history.programs === 1 &&
+  history.spend?.byDay !== undefined &&
+  history.spend.items.every(({ d }) => d !== undefined);
+
 /**
  * The config subscription's options come from `EnvironmentServers.layer`, which takes the
  * session's own options so only one config subscription opens per environment.
@@ -1895,13 +1904,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetWrappedHistory,
       persistence: persistQuery(WrappedHistory),
       execute: (input, _emit, saved) =>
-        Option.isSome(saved) &&
-        saved.value.fromThreads !== 1 &&
-        saved.value.namesRetired === 1 &&
-        saved.value.countsPaths === 1 &&
-        saved.value.programs === 1 &&
-        saved.value.spend?.byDay !== undefined &&
-        saved.value.spend.items.every(({ d }) => d !== undefined)
+        Option.isSome(saved) && isCompleteWrappedHistory(saved.value)
           ? Effect.succeed(saved.value)
           : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
               Effect.catchCauseIf(

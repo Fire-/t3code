@@ -44,7 +44,9 @@ export const WRAPPED_VENDOR_NAMES: Readonly<Record<string, string>> = {
 export const retiredVendorName = (driver: string | null) =>
   driver === "grok" ? WRAPPED_VENDOR_NAMES[driver] : undefined;
 
-const familyNamedBy = (model: string): WrappedFamily | undefined => {
+const familyNamedBy = (id: string): WrappedFamily | undefined => {
+  // Only the model's own name: a provider path such as `ollama/` says nothing of its maker.
+  const model = id.slice(id.lastIndexOf("/") + 1);
   if (/claude/i.test(model)) return "claude";
   if (/gemini/i.test(model)) return "gemini";
   if (/gpt|codex/i.test(model)) return "codex";
