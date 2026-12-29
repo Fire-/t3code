@@ -2445,6 +2445,12 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               const toolCallId = recordString(block, "id");
               const toolName = recordString(block, "name");
               if (!toolCallId || !toolName || toolName === "subagent") return;
+              // The tool row is published at once, so text still held for its flush would land below it.
+              for (let index = 0; index < contentIndex; index++) {
+                const item = turn.streamItems.get(streamItemId(turn, index));
+                if (item === undefined || item.completed || item.published) continue;
+                if (item.text.trim().length > 0) yield* emitStreamItem(turn, item, true);
+              }
               turn.streamToolBlocks.set(contentIndex, { toolCallId, toolName, partialJson: "" });
               turn.streamedToolCalls.set(toolCallId, toolName);
               yield* emitToolItem(turn, { toolCallId, toolName, args: {} }, "stream");

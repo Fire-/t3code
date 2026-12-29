@@ -3308,6 +3308,47 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("keeps a short sentence above the command it introduces", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread);
+      yield* fake.takeRequest("prompt");
+      yield* fake.emit({ type: "agent_start" });
+      yield* fake.emit({ type: "message_start", message: { role: "assistant", content: [] } });
+      const items: Array<string> = [];
+      yield* fake.emit({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_start", contentIndex: 0 },
+      });
+      yield* fake.emit({
+        type: "message_update",
+        assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "Let me check." },
+      });
+      yield* fake.emit({
+        type: "message_update",
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "Let me check." },
+            { type: "toolCall", id: "call_cell", name: "ipython", arguments: {} },
+          ],
+        },
+        assistantMessageEvent: { type: "toolcall_start", contentIndex: 1 },
+      });
+      yield* takeEvent((event) => {
+        if (event.type === "turn_item.updated") items.push(event.turnItem.type);
+        return event.type === "turn_item.updated" && event.turnItem.type === "command_execution";
+      });
+      assert.deepEqual(items, ["assistant_message", "command_execution"]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([
     { stopReason: "error", status: "failed" },
     { stopReason: "aborted", status: "interrupted" },
