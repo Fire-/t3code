@@ -441,6 +441,10 @@ const launchesThread = McpToolAccess.startsThreads(
         const requestedSelection = input.modelSelection;
         const { instanceId, model } = requestedSelection;
         const registry = yield* ProviderRegistry.ProviderRegistry;
+        const { providerModelPreferences } = yield* ServerSettings.ServerSettingsService.pipe(
+          Effect.flatMap((settings) => settings.getSettings),
+          Effect.mapError(unavailable),
+        );
         const validateSelection = Effect.fn("mcp.validateLaunchModelSelection")(function* (
           providers: ReadonlyArray<ServerProvider>,
         ): Effect.fn.Return<ModelSelection, OrchestratorMcpFailure> {
@@ -466,6 +470,15 @@ const launchesThread = McpToolAccess.startsThreads(
           if (optionCatalogModel === undefined) {
             yield* OrchestrationMcp.requireAdvertisedModel(provider, model);
           }
+          yield* OrchestrationMcp.refuseHiddenModel({
+            provider,
+            model,
+            preferences: providerModelPreferences?.[instanceId],
+            held:
+              caller?.modelSelection.instanceId === instanceId
+                ? caller.modelSelection.model
+                : undefined,
+          });
           const savedOptions =
             requestedSelection.options === undefined && projectSettings !== undefined
               ? OrchestrationMcp.savedModelOptions(projectSettings, provider, model)
