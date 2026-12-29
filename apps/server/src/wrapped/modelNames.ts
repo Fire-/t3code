@@ -5,6 +5,7 @@ import {
   retiredVendorName,
   WRAPPED_VENDOR_NAMES,
   wrappedFamilyOf,
+  wrappedMakerOf,
   wrappedModelName,
 } from "@t3tools/shared/wrappedReport";
 
@@ -112,6 +113,9 @@ export function makeModelResolver(
 ): {
   readonly name: (id: string, ranBy?: string | null) => NamedModel | null;
   readonly family: (ranBy: string | null, model: string) => WrappedFamily;
+  readonly maker: (ranBy: string | null, model: string) => WrappedFamily;
+  /** The driver behind a provider instance, which runs store. */
+  readonly driver: (ranBy: string | null) => string;
 } {
   const listed = byId(
     providers.filter(listsVendorModels).flatMap(({ driver, models }) => {
@@ -176,5 +180,8 @@ export function makeModelResolver(
       const driver = ranBy === null ? null : drivers.get(ranBy);
       return wrappedFamilyOf(driver && NAMES_EVERY_MODEL.has(driver) ? driver : ranBy, model);
     },
+    maker: (ranBy, model) =>
+      wrappedMakerOf(ranBy === null ? null : (drivers.get(ranBy) ?? ranBy), model),
+    driver: (ranBy) => (ranBy === null ? "other" : (drivers.get(ranBy) ?? ranBy)),
   };
 }

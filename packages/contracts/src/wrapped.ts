@@ -2,7 +2,10 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-/** Who made a model, or for other labs' models the provider that ran it. */
+/**
+ * Who made a model. `other` is a lab with no mark of its own. Older servers also send the provider
+ * that ran another lab's model, which readers treat as `other`.
+ */
 export const WrappedFamily = Schema.Literals([
   "claude",
   "codex",
@@ -39,7 +42,10 @@ export const WrappedHistory = Schema.Struct({
     Schema.Struct({
       t: WrappedIndex,
       at: WrappedMillis,
+      /** The maker, or the provider for another lab's model: what clients without `p` colour by. */
       f: WrappedFamily,
+      /** The driver that ran the prompt. Older servers omit it. */
+      p: Schema.optionalKey(TrimmedNonEmptyString),
       m: Schema.optionalKey(WrappedIndex),
       phone: Schema.optionalKey(Schema.Literal(1)),
       /** Set for answers to agents and slash commands, which only count in comparisons. */
@@ -50,13 +56,17 @@ export const WrappedHistory = Schema.Struct({
   settled: Schema.Array(Schema.Tuple([WrappedIndex, WrappedMillis])),
   /** Thread, start and end of every provider turn that finished in the compared days. */
   turns: Schema.Array(Schema.Tuple([WrappedIndex, WrappedMillis, WrappedMillis])),
-  /** Tasks agents handed to other agents. */
+  /**
+   * Tasks agents handed to other agents. `native` ones went to a child the agent's own program
+   * started; they are left out of comparisons, whose other numbers never had them.
+   */
   tasks: Schema.Array(
     Schema.Struct({
       t: WrappedIndex,
       at: WrappedMillis,
       from: Schema.optionalKey(WrappedIndex),
       to: Schema.optionalKey(WrappedIndex),
+      native: Schema.optionalKey(Schema.Literal(1)),
     }),
   ),
   /**
@@ -98,8 +108,13 @@ export const WrappedHistory = Schema.Struct({
   namesRetired: Schema.optionalKey(Schema.Literal(1)),
   /** Set since prompts that open with a file path count. A saved year without it is read again. */
   countsPaths: Schema.optionalKey(Schema.Literal(1)),
-  /** Set since Droid's and Prime's models have names. A saved year without it is read again. */
+  /** Set since Droid's and Prime's models have names. */
   namesByProvider: Schema.optionalKey(Schema.Literal(1)),
+  /**
+   * Set since prompts say which driver ran them and models only their maker. A saved year without
+   * it is read again, so a server also leaves it off a year it could only partly read.
+   */
+  programs: Schema.optionalKey(Schema.Literal(1)),
 });
 export type WrappedHistory = typeof WrappedHistory.Type;
 

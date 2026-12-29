@@ -135,4 +135,17 @@ describe("makeModelResolver for Droid and Prime", () => {
     // An instance the user added still has no family of its own.
     expect(resolver.family("opencode-work", "crofai/kimi-k3")).toBe("other");
   });
+
+  it("reads a model's maker from its name, not from its provider's path", () => {
+    const resolver = makeModelResolver(new Map(), []);
+
+    expect(
+      [
+        "ollama/qwen3-coder",
+        "ollama/llama3:8b",
+        "anthropic/some-router",
+        "openrouter/anthropic/claude-opus-5-5",
+      ].map((id) => resolver.maker("opencode", id)),
+    ).toEqual(["other", "muse", "other", "claude"]);
+  });
 });
