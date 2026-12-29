@@ -160,13 +160,25 @@ export function buildShareCard(
     let lx = hero.x + pad;
     for (const family of shownFamilies(families)) {
       const mark = familyLogo(family);
-      if (!mark) continue;
       const label = familyName(family);
-      const width = 35 + measure(label, 25, 600, -0.02);
+      // "Others" has no name here.
+      if (!label) continue;
+      const gap = mark ? 35 : 0;
+      const width = gap + measure(label, 25, 600, -0.02);
       if (lx + width > hero.x + pad + heroW) break;
-      drawLogo(mark, lx, chartTop - 1, 26, familyColor(family, true));
+      if (mark) drawLogo(mark, lx, chartTop - 1, 26, familyColor(family, true));
       o.push(
-        text(lx + 35, chartTop + 21, label, 25, 600, "rgba(244,239,230,.86)", { track: -0.02 }),
+        text(
+          lx + gap,
+          chartTop + 21,
+          label,
+          25,
+          600,
+          mark ? "rgba(244,239,230,.86)" : familyColor(family, true),
+          {
+            track: -0.02,
+          },
+        ),
       );
       lx += width + 30;
     }

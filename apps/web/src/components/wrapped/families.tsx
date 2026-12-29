@@ -14,16 +14,15 @@ interface Family {
   readonly light: string;
 }
 
-function provider(driver: string, dark: string, light: string): Family {
-  const { label, icon } = getProviderClient(driver)!;
-  const [x, y, w, h] = icon!.viewBox.split(" ").map(Number);
-  return {
-    name: label,
-    // Parts with a fill of their own are details that only a logo in full colour needs.
-    logo: { x: x!, y: y!, w: w!, h: h!, paths: icon!.paths.filter(({ fill }) => !fill) },
-    dark,
-    light,
-  };
+/** A build without the driver knows only the plain name. */
+function provider(driver: string, dark: string, light: string, plainName = driver): Family {
+  const client = getProviderClient(driver);
+  const name = client?.label ?? plainName;
+  if (!client?.icon) return { name, logo: null, dark, light };
+  const [x, y, w, h] = client.icon.viewBox.split(" ").map(Number);
+  // Parts with a fill of their own are details that only a logo in full colour needs.
+  const paths = client.icon.paths.filter(({ fill }) => !fill);
+  return { name, logo: { x: x!, y: y!, w: w!, h: h!, paths }, dark, light };
 }
 
 const FAMILY: Record<WrappedFamily, Family> = {
@@ -67,6 +66,8 @@ const FAMILY: Record<WrappedFamily, Family> = {
   muse: provider("muse", "#FF8DB8", "#BE185D"),
   pi: provider("pi", "#A5D86E", "#4D7C0F"),
   fx: provider("fx", "#7DD3FC", "#0369A1"),
+  droid: provider("droid", "#F0525A", "#A8120F", "Droid"),
+  prime: provider("prime-agent", "#F062F0", "#9D0F9D", "Prime"),
   other: { name: "", logo: null, dark: "#8A90A0", light: "#8A90A0" },
 };
 
