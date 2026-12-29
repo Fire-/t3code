@@ -171,6 +171,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { headingStatusRank, supervisedAttention } from "./SidebarThreadGroup";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -231,7 +232,7 @@ export function JumpHintBadge(props: { label: string }) {
 export const JUMP_HINT_SLOT_CLASS_NAME =
   "grid justify-items-end [&>*]:col-start-1 [&>*]:row-start-1 [&>:not([data-jump-hint])]:invisible";
 
-function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
+export function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
   const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
   if (Number.isNaN(startedMs)) return null;
   return <WorkingDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
@@ -847,6 +848,33 @@ export function resolveSidebarThreadStatus(
   return { status, topStatus, isWoke, isUnread };
 }
 
+/** The row's status, or that of a thread under it when that one is more urgent. */
+function useSupervisorRowStatus(
+  own: ReturnType<typeof resolveSidebarThreadStatus>,
+  thread: SidebarThreadSummary,
+  supervisedThreads: readonly SidebarThreadSummary[] | undefined,
+  gt: ReturnType<typeof useGT>,
+): ReturnType<typeof resolveSidebarThreadStatus> {
+  const localLastVisitedAtById = useUiStateStore((state) =>
+    supervisedThreads === undefined ? null : state.threadLastVisitedAtById,
+  );
+  if (supervisedThreads === undefined || localLastVisitedAtById === null) return own;
+  const attention = supervisedAttention(thread, supervisedThreads, localLastVisitedAtById);
+  if (
+    attention === null ||
+    attention.rank >= headingStatusRank(own.status, own.isUnread) ||
+    (own.isWoke && attention.unread)
+  ) {
+    return own;
+  }
+  return {
+    status: attention.status,
+    topStatus: resolveThreadStatusPresentation(gt, { ...attention, goal: false, woke: false }),
+    isWoke: false,
+    isUnread: attention.unread,
+  };
+}
+
 export function ThreadTopStatusLabel(props: {
   topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
   status: ThreadListStatus;
@@ -877,6 +905,8 @@ export function ThreadTopStatusLabel(props: {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
+  /** The threads this one supervises that show under its row. */
+  supervisedThreads?: readonly SidebarThreadSummary[] | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1121,10 +1151,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+  const { isUnread, status, isWoke, topStatus } = useSupervisorRowStatus(
+    resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt),
     thread,
-    lastVisitedAt,
-    props.wokeAt,
+    props.supervisedThreads,
     gt,
   );
   const shouldRecede = shouldRecedeThreadListRow({
