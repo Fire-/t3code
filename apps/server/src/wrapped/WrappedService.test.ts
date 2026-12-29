@@ -1,16 +1,21 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import type { WrappedHistory } from "@t3tools/contracts/wrapped";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { buildWrappedReport } from "@t3tools/shared/wrappedReport";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 import { expect } from "vite-plus/test";
 
+import * as ServerConfig from "../config.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { createOverrideRateTable } from "../usage/usagePricing.ts";
+import * as ChildWork from "./ChildWork.ts";
 import * as WrappedService from "./WrappedService.ts";
 
 const price = { inputCostPerMillionTokens: 10, outputCostPerMillionTokens: 10 };
@@ -19,6 +24,7 @@ const rates = createOverrideRateTable({
   "glm-5.3": price,
   "mistral/zai-glm-5-3": price,
   "claude-opus-5-5": price,
+  "crofai/kimi-k3": price,
 });
 /**
  * Wrapped only reads rates. The real usage layer also needs every provider's transcript reader,
@@ -32,7 +38,22 @@ const layerRates = Layer.succeed(
   ratesOnly as UsageService.UsageService["Service"],
 );
 
+/* A home of the test's own, so no Droid or Prime session of this machine is read. */
+const layerHome = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "wrapped-home-" });
+    return Layer.merge(
+      Layer.succeed(HostProcess.HomeDirectory, home),
+      Layer.succeed(HostProcess.Environment, {}),
+    );
+  }),
+);
+
 const layer = WrappedService.layer.pipe(
+  Layer.provideMerge(ChildWork.layer),
+  Layer.provideMerge(layerHome),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "wrapped-" })),
   Layer.provideMerge(Sqlite.layerMemory),
   Layer.provide(
     ServerSettings.layerTest({
@@ -41,6 +62,7 @@ const layer = WrappedService.layer.pipe(
   ),
   Layer.provide(ProviderRegistry.layerEmpty),
   Layer.provide(layerRates),
+  Layer.provideMerge(NodeServices.layer),
 );
 
 /** A thread with four prompts and one priced turn on one day of June. */
@@ -105,10 +127,7 @@ const addThread = Effect.fn("addThread")(function* (day: number, driver: string,
   `;
 });
 
-const familiesOfPrompts = (history: WrappedHistory) =>
-  history.prompts.filter((_, index) => index % 4 === 0).map((prompt) => prompt.f);
-
-it.effect("merges one model across Droid and Prime, coloured by the provider that ran it", () =>
+it.effect("keeps one model per name, and says which program ran each prompt", () =>
   Effect.gen(function* () {
     // Droid ran the model first, Prime ran it more.
     yield* addThread(1, "droid", "glm-5.3");
@@ -116,45 +135,225 @@ it.effect("merges one model across Droid and Prime, coloured by the provider tha
     yield* addThread(3, "prime-agent", "mistral/zai-glm-5-3");
     yield* addThread(4, "prime-agent", "mistral/zai-glm-5-3");
     yield* addThread(5, "droid", "custom:claude-opus-5-5-hub");
-    yield* addThread(6, "droid", "claude-opus-5-5");
+    yield* addThread(6, "claudeAgent", "claude-opus-5-5");
+    // What an agent sends a thread is not a prompt the user typed.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_messages ${sql.insert({
+        message_id: "message-from-agent",
+        thread_id: "thread-6",
+        run_id: "run-6",
+        role: "user",
+        streaming: 0,
+        created_at: "2026-06-06T12:05:00.000Z",
+        updated_at: "2026-06-06T12:05:00.000Z",
+        payload_json: JSON.stringify({ createdBy: "agent", text: "Go" }),
+      })}
+    `;
 
     const wrapped = yield* WrappedService.WrappedService;
     const history = yield* wrapped.read();
 
-    expect(history.namesByProvider).toBe(1);
-    expect(history.models).toEqual(
-      expect.arrayContaining([
-        { name: "GLM 5.3", family: "droid" },
-        { name: "GLM 5.3", family: "prime" },
-        { name: "Opus 5.5", family: "claude" },
-      ]),
-    );
-    expect(history.models).toHaveLength(3);
-    expect(familiesOfPrompts(history)).toEqual([
+    expect(history.programs).toBe(1);
+    expect(history.models).toEqual([
+      { name: "GLM 5.3", family: "other" },
+      { name: "Opus 5.5", family: "claude" },
+    ]);
+    expect(history.prompts).toHaveLength(24);
+    expect(history.prompts.filter((_, index) => index % 4 === 0).map(({ p }) => p)).toEqual([
       "droid",
-      "prime",
-      "prime",
-      "prime",
-      "claude",
-      "claude",
+      "prime-agent",
+      "prime-agent",
+      "prime-agent",
+      "droid",
+      "claudeAgent",
     ]);
 
     const report = buildWrappedReport([history], "UTC");
     expect(report.mainModel?.ranking).toEqual([
-      { model: { name: "GLM 5.3", family: "prime" }, days: 4 },
+      { model: { name: "GLM 5.3", family: "other" }, days: 4 },
       { model: { name: "Opus 5.5", family: "claude" }, days: 2 },
     ]);
     expect(report.families?.map(({ shares }) => shares)).toEqual([
       { droid: 1 },
-      { prime: 1 },
-      { prime: 1 },
-      { prime: 1 },
-      { claude: 1 },
-      { claude: 1 },
+      { "prime-agent": 1 },
+      { "prime-agent": 1 },
+      { "prime-agent": 1 },
+      { droid: 1 },
+      { claudeAgent: 1 },
     ]);
     expect(report.spend?.models).toEqual([
-      { model: { name: "GLM 5.3", family: "prime" }, usd: 40 },
+      { model: { name: "GLM 5.3", family: "other" }, usd: 40 },
       { model: { name: "Opus 5.5", family: "claude" }, usd: 20 },
+    ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+const writeSessionFile = Effect.fn("writeSessionFile")(function* (
+  parts: ReadonlyArray<string>,
+  ...lines: ReadonlyArray<object>
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const file = path.join(yield* HostProcess.HomeDirectory, ...parts);
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+  yield* fs.writeFileString(file, lines.map((line) => JSON.stringify(line)).join("\n"));
+  return file;
+});
+
+const primeHeader = (timestamp: string) => ({ type: "session", id: "header", timestamp });
+const primeReply = (timestamp: string, input: number, model = "zai-glm-5-3") => ({
+  type: "message",
+  timestamp,
+  message: { role: "assistant", model, usage: { input, output: 0, cacheRead: 0, cacheWrite: 0 } },
+});
+
+const addPrimeChild = Effect.fn("addPrimeChild")(function* (
+  parent: string,
+  child: string,
+  startedAt: string,
+  repliedAt: string,
+) {
+  const folder = [".prime", "agent", "session-artifacts", parent, child];
+  yield* writeSessionFile(
+    [...folder, "session.jsonl"],
+    primeHeader(startedAt),
+    primeReply(repliedAt, 500_000, "kimi-k3"),
+  );
+  yield* writeSessionFile([...folder, "rlm-subagent.json"], {
+    model: { provider: "crofai", modelId: "kimi-k3" },
+  });
+});
+
+it.effect("reads what Droid's and Prime's own children ran from their session files", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* addThread(1, "droid", "glm-5.3");
+    yield* addThread(2, "prime-agent", "mistral/zai-glm-5-3");
+    // Brought over from T3's first version, so it names no Prime session.
+    yield* addThread(3, "prime-agent", "mistral/zai-glm-5-3");
+    // Enough prompts for a report, on a model nothing prices.
+    yield* addThread(4, "codex", "gpt-unpriced");
+    yield* addThread(5, "codex", "gpt-unpriced");
+
+    for (const child of ["child-a", "child-gone", "child-auto"]) {
+      yield* sql`
+        INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+          subagent_id: child,
+          thread_id: "thread-1",
+          run_id: "run-1",
+          parent_node_id: "node-1",
+          provider: "droid",
+          driver: "droid",
+          origin: "provider_native",
+          status: "completed",
+          completed_at: "2026-06-01T12:06:00.000Z",
+          updated_at: "2026-06-01T12:06:00.000Z",
+          payload_json: JSON.stringify({ nativeTaskRef: { nativeId: child }, model: null }),
+        })}
+      `;
+    }
+    yield* writeSessionFile([".factory", "sessions", "-repo", "child-a.settings.json"], {
+      model: "claude-opus-5-5",
+      inclusiveTokenUsage: { inputTokens: 100_000, cacheReadTokens: 900_000, outputTokens: 0 },
+    });
+
+    // Droid's router left only its own name in the settings.
+    yield* writeSessionFile([".factory", "sessions-archive", "-repo", "child-auto.settings.json"], {
+      model: "auto",
+    });
+    yield* writeSessionFile([".factory", "sessions-archive", "-repo", "child-auto.jsonl"], {
+      type: "message",
+      message: { role: "assistant", modelId: "claude-opus-5-5" },
+    });
+
+    const parent = yield* writeSessionFile(
+      [".prime", "agent", "sessions", "parent-b.jsonl"],
+      primeHeader("2026-06-02T12:00:00.000Z"),
+      primeReply("2026-06-02T12:01:00.000Z", 7_000_000),
+      // Answers the turn below, which stored no token counts.
+      primeReply("2026-06-02T12:11:00.000Z", 1_000_000),
+    );
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_provider_threads ${sql.insert({
+        provider_thread_id: "provider-thread-2",
+        thread_id: "thread-2",
+        provider: "prime-agent",
+        driver: "prime-agent",
+        status: "idle",
+        updated_at: "2026-06-02T12:00:00.000Z",
+        payload_json: JSON.stringify({ nativeThreadRef: { nativeId: parent } }),
+      })}
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_provider_turns ${sql.insert({
+        provider_turn_id: "turn-2b",
+        thread_id: "thread-2",
+        provider_thread_id: "provider-thread-2",
+        node_id: "node-2b",
+        ordinal: 2,
+        status: "completed",
+        started_at: "2026-06-02T12:10:00.000Z",
+        completed_at: "2026-06-02T12:12:00.000Z",
+        payload_json: JSON.stringify({ model: "mistral/zai-glm-5-3" }),
+      })}
+    `;
+    yield* addPrimeChild(
+      "parent-b",
+      "sub-1",
+      "2026-06-02T12:02:00.000Z",
+      "2026-06-02T12:03:00.000Z",
+    );
+    yield* writeSessionFile(
+      [".prime", "agent", "sessions", "parent-c.jsonl"],
+      primeHeader("2026-06-03T12:00:00.400Z"),
+      primeReply("2026-06-03T12:01:00.000Z", 1),
+    );
+    yield* addPrimeChild(
+      "parent-c",
+      "sub-2",
+      "2026-06-03T12:02:00.000Z",
+      "2026-06-03T12:03:00.000Z",
+    );
+
+    const wrapped = yield* WrappedService.WrappedService;
+    const history = yield* wrapped.read();
+
+    const name = (index: number | undefined) =>
+      index === undefined ? null : history.models[index]!.name;
+    expect(history.tasks.map(({ from, to, native }) => [name(from), name(to), native])).toEqual(
+      expect.arrayContaining([
+        ["GLM 5.3", "Opus 5.5", 1],
+        ["GLM 5.3", "Opus 5.5", 1],
+        ["GLM 5.3", null, 1],
+        ["GLM 5.3", "Kimi K3", 1],
+        ["GLM 5.3", "Kimi K3", 1],
+      ]),
+    );
+    expect(history.tasks).toHaveLength(5);
+
+    const report = buildWrappedReport([history], "UTC");
+    expect(report.childrenWithoutModel).toBe(1);
+    expect(report.spend?.models.map(({ model, usd }) => [model.name, usd])).toEqual([
+      // Three recorded turns and the recovered one.
+      ["GLM 5.3", 40],
+      ["Opus 5.5", 10],
+      ["Kimi K3", 10],
+    ]);
+
+    // Once read, a child stays counted without its files.
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const home = yield* HostProcess.HomeDirectory;
+    yield* fs.remove(path.join(home, ".factory"), { recursive: true });
+    yield* fs.remove(path.join(home, ".prime"), { recursive: true });
+    const childWork = yield* ChildWork.ChildWork;
+    expect((yield* childWork.children()).map(({ model }) => model).sort()).toEqual([
+      "claude-opus-5-5",
+      "claude-opus-5-5",
+      "crofai/kimi-k3",
+      "crofai/kimi-k3",
+      null,
     ]);
   }).pipe(Effect.provide(layer)),
 );
