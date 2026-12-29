@@ -115,6 +115,7 @@ export interface ThreadLaunchInitialMessage {
     | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
+  readonly timeZone?: string;
 }
 
 export interface ThreadLaunchInput {
