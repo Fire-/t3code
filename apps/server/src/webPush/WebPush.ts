@@ -1,6 +1,8 @@
-import { AuthSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { notificationScopeIncludes } from "@t3tools/contracts/settings";
+import type { ThreadSymbol } from "@t3tools/contracts/threadSymbol";
 import {
+  type WebPushArt,
   type WebPushLabels,
   WebPushPayload,
   type WebPushPublicKey,
@@ -11,6 +13,7 @@ import {
   type WebPushSyncClientResult,
 } from "@t3tools/contracts/webPush";
 import { projectThreadAwarenessV2, subagentUserWait } from "@t3tools/shared/agentAwareness";
+import { notificationArt } from "@t3tools/shared/notificationArt";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -33,6 +36,7 @@ import * as McpWebhookTransport from "../mcp/McpWebhookTransport.ts";
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import {
   type AgentAwarenessSource,
   findTopLevelThread,
@@ -79,6 +83,9 @@ interface ThreadAlert {
   readonly kind: keyof WebPushLabels;
   readonly threadId: ThreadId;
   readonly title: string;
+  /** What the notification's badge and icon are drawn from, with the project's icon behind it. */
+  readonly symbol: ThreadSymbol | null;
+  readonly projectId: ProjectId;
   /** Following any of these threads delivers the alert. */
   readonly followIds: ReadonlyArray<ThreadId>;
   /** When a finished or failed run ended; null for something that waits on the user now. */
@@ -124,9 +131,10 @@ export class WebPush extends Context.Service<
  */
 export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (input: {
   readonly threads: AgentAwarenessSource["threads"];
+  readonly projects: Pick<ProjectService.ProjectService["Service"], "getById">;
   readonly allowedHosts: ReadonlyArray<string>;
 }) {
-  const { threads } = input;
+  const { threads, projects } = input;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const sessions = yield* SessionStore.SessionStore;
   const random = yield* SecureRandom.SecureRandom;
@@ -297,6 +305,7 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
     client: StoredClient,
     subscription: WebPushSubscription,
     alert: ThreadAlert,
+    art: WebPushArt,
   ) {
     // A signed-out or removed device must not keep receiving thread titles.
     const active = yield* sessions.verifyActive(client.sessionId).pipe(
@@ -311,6 +320,7 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
       body: alert.title.slice(0, 200),
       tag: path,
       path,
+      art,
     }).pipe(
       Effect.retry({
         while: (error) => error._tag === "WebPushUnavailable",
@@ -355,6 +365,8 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
         kind: wait.waitsForInput ? "input" : "approval",
         threadId: parent.id,
         title: parent.title,
+        symbol: parent.symbol ?? null,
+        projectId: parent.projectId,
         followIds: [parent.id],
         endedAt: null,
       };
@@ -366,6 +378,8 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
     const target = {
       threadId: thread.id,
       title: thread.title,
+      symbol: thread.symbol ?? null,
+      projectId: thread.projectId,
       followIds:
         sideChat === true && parentThreadId !== null ? [thread.id, parentThreadId] : [thread.id],
     };
@@ -390,6 +404,18 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
       default:
         return null;
     }
+  });
+
+  const artFor = Effect.fnUntraced(function* (alert: ThreadAlert) {
+    // A project that cannot be read costs the notification its icon, never the notification.
+    const project = yield* projects
+      .getById(alert.projectId)
+      .pipe(Effect.orElseSucceed(() => Option.none()));
+    return notificationArt({
+      status: alert.kind,
+      symbol: alert.symbol,
+      projectIcon: Option.getOrNull(project)?.projectIcon,
+    });
   });
 
   const announced = new Map<ThreadId, string>();
@@ -430,11 +456,12 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
       }
       confirming.delete(threadId);
       announced.set(threadId, alert.key);
+      const art = yield* artFor(alert);
       for (const client of clients.values()) {
         if (client.subscription === null || !wants(client, alert)) continue;
         yield* FiberSet.run(
           deliveries,
-          deliver(client, client.subscription, alert).pipe(
+          deliver(client, client.subscription, alert, art).pipe(
             Effect.catchCause(() => Effect.logWarning("a push notification could not be sent")),
           ),
         );
@@ -474,7 +501,8 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
 
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
-  return yield* makeWithSource({ threads, allowedHosts: [] });
+  const projects = yield* ProjectService.ProjectService;
+  return yield* makeWithSource({ threads, projects, allowedHosts: [] });
 });
 
 export const layer = Layer.effect(WebPush, make);

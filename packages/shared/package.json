@@ -223,7 +223,8 @@
     "./threadFindBlockTags": "./src/threadFindBlockTags.ts",
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
-    "./turnFoldReplies": "./src/turnFoldReplies.ts"
+    "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./notificationArt": "./src/notificationArt.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",
@@ -236,6 +237,7 @@
     "hast-util-sanitize": "^5.0.2",
     "jsonc-parser": "catalog:",
     "jszip": "catalog:",
+    "lucide": "0.564.0",
     "mdast-util-directive": "catalog:",
     "mdast-util-to-hast": "^13.2.1",
     "micromark": "catalog:",

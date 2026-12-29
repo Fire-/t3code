@@ -25,6 +25,7 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "notification-icon"
   | "mark-unread"
   | "follow"
   | "unfollow"
@@ -115,6 +116,8 @@ export interface ThreadActionMenuState {
   readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
+  /** The thread's machine stores a notification symbol per thread. */
+  readonly canSetSymbol?: boolean;
   readonly grouped?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
@@ -502,6 +505,9 @@ export function buildSidebarThreadMenuItems(
             },
           ]
         : []),
+      ...(state.canSetSymbol
+        ? [{ id: "notification-icon" as const, label: resolve(msg("Notification icon…")) }]
+        : []),
       ...submenuOrSingle(
         {
           id: "organize",
@@ -640,6 +646,15 @@ export function buildThreadActionMenuItems(
               : resolve(msg("Regenerate title")),
             icon: "refresh-cw",
             disabled: state.isRegeneratingTitle,
+          },
+        ]
+      : []),
+    ...(state.canSetSymbol
+      ? [
+          {
+            id: "notification-icon" as const,
+            label: resolve(msg("Notification icon…")),
+            icon: "image",
           },
         ]
       : []),

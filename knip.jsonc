@@ -116,6 +116,8 @@
       "entry": [
         "public/sw.js",
         "public/sw-remove.js",
+        // Loaded by URL, from sw.js and a script tag.
+        "public/notification-art.js",
         "src/epubPreviewMain.tsx!",
         "src/components/wrapped/mobileWrappedEntry.tsx!",
         "src/components/wrapped/mobileWrappedUtilsShim.ts!",

@@ -27,6 +27,7 @@ import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings
 import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
+import { readProject } from "../state/entities";
 import { showSystemNotification, type SystemNotification } from "../systemNotification";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -390,6 +391,18 @@ export function startThreadNotifications(
     const notification = showSystemNotification({
       title,
       body: thread.title,
+      art: {
+        status:
+          kind === "completion"
+            ? "completed"
+            : status === "approval"
+              ? "approval"
+              : status === "failed" || status === "limited"
+                ? "failed"
+                : "input",
+        symbol: thread.symbol,
+        projectIcon: readProject({ environmentId, projectId: thread.projectId })?.projectIcon,
+      },
       // Closing the previous banner must not withdraw its replacement with the same native ID.
       tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
       path: () => router.buildLocation(threadLocation()).href,

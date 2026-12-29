@@ -1,6 +1,8 @@
 // Receives Android shares and pushes, and handles notification taps. It never caches the app and
 // never answers a GET. To remove a bad copy remotely, see docs/operations/06_service-worker.md.
 // The database is read by src/sharing/shareInbox.ts; keep the names and shape in step.
+self.importScripts("/notification-art.js");
+
 const DB_NAME = "t3code-share-inbox";
 const STORE = "shares";
 const MAX_SHARES = 10;
@@ -127,21 +129,27 @@ async function recordAppWindow(windowId, state) {
   });
 }
 
-// The server sends only a thread title and its status. The page alerts by itself while it is visible.
+// The server sends a thread title, its status and what to draw for it. The page alerts by itself
+// while it is visible.
 self.addEventListener("push", (event) => {
   const payload = event.data?.json();
   if (payload) event.waitUntil(showPush(payload));
 });
 
-async function showPush({ title, body, tag, path }) {
+async function showPush({ title, body, tag, path, art }) {
   const pages = await appPages();
   if (pages.some((client) => client.visibilityState === "visible")) return;
+  // A drawing that fails must not cost the notification.
+  const images = await self.t3NotificationArt.render(art ?? {}).catch((error) => {
+    console.error("Could not draw the notification art", error);
+    return { icon: "/icon-192x192.png" };
+  });
   await self.registration.showNotification(title, {
     body,
     tag,
     // A thread's next alert replaces its last one, and should sound again.
     renotify: true,
-    icon: "/icon-192x192.png",
+    ...images,
     data: { path, push: true },
   });
 }

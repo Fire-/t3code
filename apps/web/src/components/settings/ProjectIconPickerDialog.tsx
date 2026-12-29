@@ -33,6 +33,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
 const DEFAULT_ICON = "folder-code";
+const ALL_ICON_KINDS: ReadonlyArray<ProjectIconOverride["kind"]> = ["lucide", "emoji", "monogram"];
 const OPTION_CLASS_NAME =
   "flex size-9 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring forced-colors:aria-pressed:outline-2 forced-colors:aria-pressed:outline-solid forced-colors:aria-pressed:-outline-offset-2 forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2 forced-colors:aria-pressed:focus-visible:outline-4 forced-colors:aria-pressed:focus-visible:outline-double forced-colors:aria-pressed:focus-visible:-outline-offset-4";
 const SELECTED_OPTION_CLASS_NAME = "bg-accent ring-1 ring-inset ring-border";
@@ -305,12 +306,15 @@ export function ProjectIconPicker({
   onDraftChange,
   preview,
   onEnter,
+  kinds = ALL_ICON_KINDS,
 }: {
   readonly draft: ProjectIconDraft;
   readonly savedIcon: string | null;
   readonly onDraftChange: (draft: ProjectIconDraft) => void;
   readonly preview: ReactNode;
   readonly onEnter?: () => void;
+  /** The kinds offered, for callers that cannot use them all. */
+  readonly kinds?: ReadonlyArray<ProjectIconOverride["kind"]>;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -352,9 +356,11 @@ export function ProjectIconPicker({
         <Toggle value="lucide">
           <T>Icons</T>
         </Toggle>
-        <Toggle value="emoji">
-          <T>Emoji</T>
-        </Toggle>
+        {kinds.includes("emoji") ? (
+          <Toggle value="emoji">
+            <T>Emoji</T>
+          </Toggle>
+        ) : null}
         <Toggle value="monogram">
           <T>Monogram</T>
         </Toggle>

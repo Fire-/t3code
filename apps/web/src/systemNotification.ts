@@ -1,4 +1,9 @@
 import { randomUUID } from "./lib/utils";
+import {
+  drawNotificationImages,
+  resolveNotificationArt,
+  type NotificationArtSource,
+} from "./notificationArt";
 
 export interface SystemNotification {
   readonly close: () => void;
@@ -16,6 +21,8 @@ interface SystemNotificationInput {
   /** Where a tap goes when the page that showed the notification is gone. */
   readonly path: () => string;
   readonly requireInteraction?: boolean;
+  /** A thread's art. Without it a worker notification shows T3. */
+  readonly art?: NotificationArtSource;
   /** A tap on a worker notification says how to navigate. */
   readonly onClick: (options?: TapOptions) => void;
   /** Only the page's own notifications report this; a service worker's do not. */
@@ -23,6 +30,8 @@ interface SystemNotificationInput {
 }
 
 let workerRegistration: ServiceWorkerRegistration | null = null;
+// Drawing takes a moment, and a tag's later notification must not be replaced by its earlier one.
+const lastShown = new Map<string, Promise<void>>();
 // Taps on worker notifications arrive as messages, so the page keeps what each one opens.
 const tapHandlers = new Map<string, SystemNotificationInput["onClick"]>();
 
@@ -56,15 +65,19 @@ function showWithWorker(
 ): SystemNotification {
   const id = randomUUID();
   tapHandlers.set(id, input.onClick);
-  const shown = registration
-    .showNotification(input.title, {
-      ...options,
-      icon: "/icon-192x192.png",
-      data: { id, path: input.path() },
+  const data = { id, path: input.path() };
+  const shown = (lastShown.get(input.tag) ?? Promise.resolve())
+    .then(async () => {
+      const images = await drawImages(input.art);
+      await registration.showNotification(input.title, { ...options, ...images, data });
     })
     .catch(() => {
       tapHandlers.delete(id);
     });
+  lastShown.set(input.tag, shown);
+  void shown.then(() => {
+    if (lastShown.get(input.tag) === shown) lastShown.delete(input.tag);
+  });
   const close = async () => {
     await shown;
     tapHandlers.delete(id);
@@ -74,6 +87,15 @@ function showWithWorker(
     }
   };
   return { close: () => void close().catch(() => undefined) };
+}
+
+/** Android shows a generic bell without a badge, so every worker notification gets one. */
+async function drawImages(source: NotificationArtSource | undefined) {
+  try {
+    return await drawNotificationImages(source ? await resolveNotificationArt(source) : {});
+  } catch {
+    return { icon: "/icon-192x192.png" };
+  }
 }
 
 /** Handles the worker's message for a tapped notification. */

@@ -120,6 +120,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { threadSymbolProblem } from "@t3tools/shared/notificationArt";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -1258,6 +1259,17 @@ export function foldDuplicatesInto(
       link === existing ? [survivor] : duplicates.includes(link) ? [] : [link],
     ),
   };
+}
+
+/** A metadata update whose only change is the notification symbol. */
+function changesOnlySymbol({
+  type: _type,
+  commandId: _commandId,
+  threadId: _threadId,
+  symbol,
+  ...rest
+}: Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }>): boolean {
+  return symbol !== undefined && Object.values(rest).every((value) => value === undefined);
 }
 
 function legacyPullRequestLink(
@@ -5922,6 +5934,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
       });
     }
+    if (command.type === "thread.metadata.update" && command.symbol != null) {
+      const problem = threadSymbolProblem(command.symbol, graphemeSegmenter());
+      if (problem !== null) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: problem,
+        });
+      }
+    }
     if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
       const runCount = yield* projectionStore
         .getRunCount(command.threadId)
@@ -6781,7 +6803,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            ...(command.symbol === undefined ? {} : { symbol: command.symbol }),
+            // Picking a symbol is not activity, so it does not move the thread in any list.
+            updatedAt: changesOnlySymbol(command) ? thread.updatedAt : now,
           };
         }
         case "thread.pull-request.link":

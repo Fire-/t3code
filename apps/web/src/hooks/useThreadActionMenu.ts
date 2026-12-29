@@ -8,6 +8,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { openThreadSymbolDialog } from "../components/threadSymbolDialogState";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -49,6 +50,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadSymbols,
   readProjects,
   readThreadShell,
 } from "../state/entities";
@@ -159,6 +161,7 @@ export function useThreadActionMenu(input: {
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
+        canSetSymbol: readEnvironmentSupportsThreadSymbols(threadRef.environmentId),
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
         ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
@@ -332,6 +335,9 @@ export function useThreadActionMenu(input: {
           if (toast) toastManager.add(toast);
           return;
         }
+        case "notification-icon":
+          openThreadSymbolDialog(threadRef);
+          return;
         case "mark-unread":
           markThreadUnread(threadRef);
           return;

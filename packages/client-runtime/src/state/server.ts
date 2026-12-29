@@ -1732,6 +1732,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:web-push-sync-client",
       tag: WS_METHODS.webPushSyncClient,
     }),
+    uploadThreadSymbolPicture: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:upload-thread-symbol-picture",
+      tag: WS_METHODS.threadSymbolUploadPicture,
+    }),
     /** What a web page says about itself, read by the environment. */
     linkPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:link-preview",

@@ -257,6 +257,11 @@ import {
   WebPushSyncClientResult,
 } from "./webPush.ts";
 import {
+  ThreadSymbolPictureError,
+  ThreadSymbolPictureUploadInput,
+  ThreadSymbolPictureUploadResult,
+} from "./threadSymbol.ts";
+import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
@@ -663,6 +668,7 @@ export const WS_METHODS = {
   linkPreviewGet: "linkPreview.get",
   webPushPublicKey: "webPush.publicKey",
   webPushSyncClient: "webPush.syncClient",
+  threadSymbolUploadPicture: "threadSymbol.uploadPicture",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
@@ -1041,6 +1047,12 @@ const WsWebPushSyncClientRpc = Rpc.make(WS_METHODS.webPushSyncClient, {
   payload: WebPushSyncClientInput,
   success: WebPushSyncClientResult,
   error: Schema.Union([WebPushStateError, WebPushSubscriptionError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadSymbolUploadPictureRpc = Rpc.make(WS_METHODS.threadSymbolUploadPicture, {
+  payload: ThreadSymbolPictureUploadInput,
+  success: ThreadSymbolPictureUploadResult,
+  error: Schema.Union([ThreadSymbolPictureError, EnvironmentAuthorizationError]),
 });
 
 const WsServerUpdateServerRpc = Rpc.make(WS_METHODS.serverUpdateServer, {
@@ -2884,6 +2896,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsLinkPreviewGetRpc,
   WsWebPushPublicKeyRpc,
   WsWebPushSyncClientRpc,
+  WsThreadSymbolUploadPictureRpc,
   WsServerUpdateServerWithProgressRpc,
   WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,

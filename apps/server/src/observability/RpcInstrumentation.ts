@@ -44,6 +44,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.linkPreviewGet]: "server",
   [WS_METHODS.webPushPublicKey]: "server",
   [WS_METHODS.webPushSyncClient]: "server",
+  [WS_METHODS.threadSymbolUploadPicture]: "server",
   [WS_METHODS.serverRefreshProviders]: "server",
   [WS_METHODS.toolsList]: "server",
   [WS_METHODS.toolsAgentMcpServers]: "server",
