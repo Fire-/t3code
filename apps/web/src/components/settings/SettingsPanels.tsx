@@ -6,6 +6,7 @@ import {
   NotificationScopeSetting,
   NotificationSettings,
   PushNotificationSetting,
+  MessagePreviewSetting,
 } from "./NotificationSettings";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
@@ -531,6 +532,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt`Thread notifications`]
       : []),
     ...(settings.pushNotificationsEnabled ? [gt`Push notifications on this device`] : []),
+    ...(settings.notificationMessagePreview !== DEFAULT_UNIFIED_SETTINGS.notificationMessagePreview
+      ? [gt`Show message preview`]
+      : []),
     ...(settings.notificationScope !== DEFAULT_UNIFIED_SETTINGS.notificationScope
       ? [gt`Notify for`]
       : []),
@@ -744,6 +748,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       timestampFormat: DEFAULT_UNIFIED_SETTINGS.timestampFormat,
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       pushNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.pushNotificationsEnabled,
+      notificationMessagePreview: DEFAULT_UNIFIED_SETTINGS.notificationMessagePreview,
       notificationScope: DEFAULT_UNIFIED_SETTINGS.notificationScope,
       hostRequestNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.hostRequestNotificationsEnabled,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
@@ -904,6 +909,7 @@ export function GeneralSettingsPanel() {
       <SettingsSection {...subsection("notifications")}>
         <NotificationSettings />
         <PushNotificationSetting />
+        <MessagePreviewSetting />
         <NotificationScopeSetting />
         <SettingsRow
           {...setting("notifications-only-when-needed")}

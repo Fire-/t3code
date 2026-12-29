@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { RuntimeRequestId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "./chatAttachment.ts";
 import { NotificationScope } from "./settings.ts";
 
 const Base64Url = Schema.String.check(
@@ -27,6 +28,24 @@ export const WebPushLabels = Schema.Struct({
 });
 export type WebPushLabels = typeof WebPushLabels.Type;
 
+/**
+ * Button titles and what the notification says after a press. `{text}` in `sent` and `notSent`
+ * stands for the start of the typed reply.
+ */
+export const WebPushActionLabels = Schema.Struct({
+  reply: WebPushLabel,
+  replyPlaceholder: WebPushLabel,
+  approve: WebPushLabel,
+  deny: WebPushLabel,
+  sent: WebPushLabel,
+  notSent: WebPushLabel,
+  approved: WebPushLabel,
+  denied: WebPushLabel,
+});
+export type WebPushActionLabels = typeof WebPushActionLabels.Type;
+
+const FollowUpBehavior = Schema.Literals(["queue", "steer"]);
+
 /** One client's whole notification state. Each sync replaces what the server holds for it. */
 export const WebPushSyncClientInput = Schema.Struct({
   clientId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
@@ -34,6 +53,10 @@ export const WebPushSyncClientInput = Schema.Struct({
   onlyWhenNeeded: Schema.Boolean,
   followedThreadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(5_000)),
   labels: WebPushLabels,
+  /** Sent only to the server the app is served from: its worker cannot call any other. */
+  actionLabels: Schema.optionalKey(WebPushActionLabels),
+  followUpBehavior: Schema.optionalKey(FollowUpBehavior),
+  messagePreview: Schema.optionalKey(Schema.Boolean),
   /** Null removes the client's subscription and keeps its follows. */
   subscription: Schema.NullOr(WebPushSubscription),
 });
@@ -64,15 +87,65 @@ export const WebPushArt = Schema.Struct({
 });
 export type WebPushArt = typeof WebPushArt.Type;
 
-/** What the service worker shows. Never carries message text. */
+export const WebPushAction = Schema.Struct({
+  action: Schema.Literals(["reply", "approve", "deny"]),
+  title: Schema.String,
+  /** Chrome shows a text box for this action and hands the worker what was typed. */
+  type: Schema.optionalKey(Schema.Literal("text")),
+  placeholder: Schema.optionalKey(Schema.String),
+  /** Replaces the notification once the server takes the action. */
+  done: Schema.String,
+});
+export type WebPushAction = typeof WebPushAction.Type;
+
+export const WebPushQuickActions = Schema.Struct({
+  /** The thread that takes the action. A child's request belongs to the child thread. */
+  threadId: ThreadId,
+  /** The approval or question this notification is about; absent when a reply is a new message. */
+  requestId: Schema.optionalKey(RuntimeRequestId),
+  followUpBehavior: Schema.optionalKey(FollowUpBehavior),
+  notSent: Schema.optionalKey(Schema.String),
+  actions: Schema.Array(WebPushAction),
+});
+export type WebPushQuickActions = typeof WebPushQuickActions.Type;
+
+/**
+ * What the service worker shows. With message previews on, `body` carries an excerpt of the
+ * thread's latest message, error, question or approval request. The payload is encrypted to
+ * the device, so the push service cannot read it.
+ */
 export const WebPushPayload = Schema.Struct({
   title: Schema.String,
   body: Schema.String,
   tag: Schema.String,
   path: Schema.String,
   art: Schema.optionalKey(WebPushArt),
+  quick: Schema.optionalKey(WebPushQuickActions),
 });
 export type WebPushPayload = typeof WebPushPayload.Type;
+
+/** Where the service worker posts a pressed action, and the header only it sends. */
+export const WEB_PUSH_ACTION_PATH = "/api/notification-actions";
+export const WEB_PUSH_ACTION_HEADER = "x-t3-notification-action";
+
+const ActionThreadId = ThreadId.check(Schema.isMaxLength(256));
+const ActionRequestId = RuntimeRequestId.check(Schema.isMaxLength(512));
+
+export const WebPushActionRequest = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("reply"),
+    threadId: ActionThreadId,
+    requestId: Schema.optionalKey(ActionRequestId),
+    text: TrimmedNonEmptyString.check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_INPUT_CHARS)),
+    followUpBehavior: Schema.optionalKey(FollowUpBehavior),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["approve", "deny"]),
+    threadId: ActionThreadId,
+    requestId: ActionRequestId,
+  }),
+]);
+export type WebPushActionRequest = typeof WebPushActionRequest.Type;
 
 export class WebPushStateError extends Schema.TaggedError<WebPushStateError>()(
   "WebPushStateError",

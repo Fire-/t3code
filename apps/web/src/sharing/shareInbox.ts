@@ -78,3 +78,17 @@ export async function removeShare(id: string): Promise<void> {
   await withInbox((store) => store.delete(id));
   appAtomRegistry.refresh(receivedSharesAtom);
 }
+
+/** Takes what a notification press left for the composer of the thread at `path`. */
+export async function takeComposerRequest(
+  path: string,
+): Promise<{ readonly text: string | null } | null> {
+  const record = await withInbox<{ readonly text: string | null } | undefined>((store) => {
+    const request = store.get(`composer:${path}`);
+    request.addEventListener("success", () => {
+      if (request.result !== undefined) store.delete(`composer:${path}`);
+    });
+    return request;
+  });
+  return record ?? null;
+}

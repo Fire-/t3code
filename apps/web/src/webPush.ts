@@ -107,6 +107,23 @@ const webPush = createWebPushSync({
       input: m(msg("Input needed")),
     };
   },
+  actionLabels: async (environmentId) => {
+    // The worker sends presses with this origin's cookie, so only its server can take them.
+    if (environmentId !== appAtomRegistry.get(primaryEnvironmentIdAtom)) return undefined;
+    const m = await getMessages();
+    // The worker puts the start of the reply here.
+    const text = "{text}";
+    return {
+      reply: m(msg({ context: "verb, button on a notification" })`Reply`),
+      replyPlaceholder: m(msg("Type a reply")),
+      approve: m(msg({ context: "verb, response to an approval request" })`Approve`),
+      deny: m(msg({ context: "verb, response to an approval request" })`Deny`),
+      sent: m(msg`Sent: ${{ text }}`),
+      notSent: m(msg`Not sent: ${{ text }}`),
+      approved: m(msg({ context: "notification after approving a request" })`Approved`),
+      denied: m(msg({ context: "notification after denying a request" })`Denied`),
+    };
+  },
   publicKey: async (environmentId) => {
     const { publicKey } = await run(
       runAtomCommand(

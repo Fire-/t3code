@@ -129,14 +129,14 @@ async function recordAppWindow(windowId, state) {
   });
 }
 
-// The server sends a thread title, its status and what to draw for it. The page alerts by itself
-// while it is visible.
+// The server sends what to show: a title, a body, what to draw and which buttons. The page
+// alerts by itself while it is visible.
 self.addEventListener("push", (event) => {
   const payload = event.data?.json();
   if (payload) event.waitUntil(showPush(payload));
 });
 
-async function showPush({ title, body, tag, path, art }) {
+async function showPush({ title, body, tag, path, art, quick }) {
   const pages = await appPages();
   if (pages.some((client) => client.visibilityState === "visible")) return;
   // A drawing that fails must not cost the notification.
@@ -150,10 +150,11 @@ async function showPush({ title, body, tag, path, art }) {
     // A thread's next alert replaces its last one, and should sound again.
     renotify: true,
     ...images,
-    data: { path, push: true },
+    // Browsers without action buttons, or without text boxes in them, ignore what they lack.
+    ...(quick ? { actions: quick.actions.map(({ done: _done, ...action }) => action) } : {}),
+    data: { path, push: true, ...(quick ? { quick } : {}) },
   });
 }
-
 async function appPages() {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   // Popped-out threads are about:blank windows with no router of their own.
@@ -161,13 +162,112 @@ async function appPages() {
 }
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-  const { id, path } = event.notification.data ?? {};
+  const { id, path, quick } = event.notification.data ?? {};
   const url = new URL(path ?? "/", self.location.origin);
+  const action = quick?.actions.find((candidate) => candidate.action === event.action);
+  // A press on a button replaces the notification below, which also ends its spinner.
+  if (action === undefined || url.origin !== self.location.origin) event.notification.close();
   if (url.origin !== self.location.origin) return;
-  event.waitUntil(openPath(url, id));
+  event.waitUntil(
+    action === undefined
+      ? openPath(url, id)
+      : runAction(event.notification, quick, action, event.reply, url),
+  );
 });
 
+// The server's route and header, from packages/contracts/src/webPush.ts.
+const ACTION_PATH = "/api/notification-actions";
+const ACTION_HEADER = "x-t3-notification-action";
+const ACTION_TIMEOUT_MS = 8_000;
+
+async function runAction(notification, quick, { action, done }, reply, url) {
+  const text = action === "reply" ? (reply ?? "").trim() : "";
+  // No text box on this platform, or an empty one: write the reply in the app.
+  if (action === "reply" && text === "") {
+    notification.close();
+    await openThread(url, null);
+    return;
+  }
+  const sent = await postAction({
+    action,
+    threadId: quick.threadId,
+    ...(quick.requestId ? { requestId: quick.requestId } : {}),
+    ...(action === "reply"
+      ? {
+          text,
+          ...(quick.followUpBehavior ? { followUpBehavior: quick.followUpBehavior } : {}),
+        }
+      : {}),
+  });
+  const excerpt = Array.from(text.replace(/\s+/g, " ")).slice(0, 100).join("");
+  const say = (label) => label.replace("{text}", () => excerpt);
+  if (sent) {
+    await replaceNotification(notification, say(done));
+    return;
+  }
+  // Keeps the typed words in sight while the app opens, or when it cannot.
+  await replaceNotification(
+    notification,
+    action === "reply" && quick.notSent ? say(quick.notSent) : notification.body,
+  );
+  await openThread(url, action === "reply" ? text : undefined);
+}
+
+async function postAction(body) {
+  try {
+    const response = await fetch(ACTION_PATH, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json", [ACTION_HEADER]: "1" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(ACTION_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch (error) {
+    console.error("Could not send the notification action", error);
+    return false;
+  }
+}
+
+/** Same thread and place, without sound or buttons. */
+function replaceNotification(notification, body) {
+  return self.registration.showNotification(notification.title, {
+    body,
+    tag: notification.tag,
+    silent: true,
+    ...(notification.icon ? { icon: notification.icon } : {}),
+    ...(notification.badge ? { badge: notification.badge } : {}),
+    data: { path: notification.data.path, push: true },
+  });
+}
+
+/**
+ * Opens the thread with the composer focused. A `text` of a string is put in the composer,
+ * null only focuses it, and undefined leaves it alone.
+ */
+async function openThread(url, text) {
+  if (text !== undefined) {
+    // The page reads this once it shows the thread, however long that takes.
+    await saveComposerRequest(url.pathname, text).catch((error) => {
+      console.error("Could not keep the reply for the composer", error);
+    });
+  }
+  // A browser may refuse a window this long after the press. The notification stays.
+  await openPath(url).catch((error) => {
+    console.error("Could not open the thread", error);
+  });
+}
+
+function saveComposerRequest(path, text) {
+  const id = `composer:${path}`;
+  return withStore((store) => {
+    store.get(id).onsuccess = (event) => {
+      const waiting = event.target.result?.text;
+      // A second failed reply adds to the first rather than replacing it.
+      store.put({ id, text: [waiting, text].filter(Boolean).join("\n") || null });
+    };
+  });
+}
 async function openPath(url, notificationId) {
   const [pages, app] = await Promise.all([
     appPages(),

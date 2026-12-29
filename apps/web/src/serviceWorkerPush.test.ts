@@ -1,7 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- loads the worker file the browser is served.
 import * as NodeFS from "node:fs";
 
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const source = NodeFS.readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 
@@ -39,6 +39,7 @@ function fakeIndexedDb() {
     },
   };
   return {
+    records,
     open: () => {
       const request = { result: database, onsuccess: () => {} };
       later(() => request.onsuccess());
@@ -62,13 +63,14 @@ function startWorker(windows: ReadonlyArray<FakeClient>, userAgent = DESKTOP) {
     importScripts: () => {},
     t3NotificationArt: { render: async () => ({ badge: "data:badge", icon: "data:icon" }) },
   };
-  new Function("self", "indexedDB", source)(scope, fakeIndexedDb());
+  const database = fakeIndexedDb();
+  new Function("self", "indexedDB", source)(scope, database);
   const dispatch = async (type: string, event: object) => {
     let work: Promise<unknown> = Promise.resolve();
     listeners.get(type)!({ ...event, waitUntil: (promise: Promise<unknown>) => (work = promise) });
     await work;
   };
-  return { dispatch, showNotification, openWindow };
+  return { dispatch, showNotification, openWindow, records: database.records };
 }
 
 const payload = {
@@ -141,5 +143,101 @@ describe("sw.js", () => {
       tab: tab.postMessage.mock.calls.length,
       launch: worker.openWindow.mock.calls.length,
     }).toEqual({ app: 0, tab: 0, launch: 0, [opens]: 1 });
+  });
+});
+
+const quickPayload = {
+  ...payload,
+  title: "Input needed · Fix the login form",
+  body: "Which database?",
+  quick: {
+    threadId: "thread-child",
+    requestId: "request-1",
+    notSent: "Not sent: {text}",
+    actions: [
+      {
+        action: "reply",
+        title: "Reply",
+        type: "text",
+        placeholder: "Type a reply",
+        done: "Sent: {text}",
+      },
+    ],
+  },
+};
+
+/** Shows the push, then presses the reply button with what was typed. */
+async function pressReply(reply: string | undefined, status = 200) {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status }));
+  vi.stubGlobal("fetch", fetch);
+  const worker = startWorker([]);
+  await worker.dispatch("push", { data: { json: () => quickPayload } });
+  const [title, options] = worker.showNotification.mock.calls[0]!;
+  const notification = {
+    title,
+    body: options.body,
+    tag: options.tag,
+    data: options.data,
+    close: vi.fn(),
+  };
+  await worker.dispatch("notificationclick", { notification, action: "reply", reply });
+  return { ...worker, fetch, notification, shown: worker.showNotification.mock.calls };
+}
+
+describe("sw.js notification reply", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the typed text in the background and says so", async () => {
+    const { fetch, shown, openWindow } = await pressReply("Use SQLite");
+    expect(shown[0]![1]).toMatchObject({
+      actions: [{ action: "reply", title: "Reply", type: "text", placeholder: "Type a reply" }],
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect([url, init.method, init.credentials]).toEqual([
+      "/api/notification-actions",
+      "POST",
+      "same-origin",
+    ]);
+    expect(init.headers).toMatchObject({ "x-t3-notification-action": "1" });
+    expect(JSON.parse(init.body as string)).toEqual({
+      action: "reply",
+      threadId: "thread-child",
+      requestId: "request-1",
+      text: "Use SQLite",
+    });
+    expect(shown[1]).toEqual([
+      quickPayload.title,
+      {
+        body: "Sent: Use SQLite",
+        tag: payload.tag,
+        silent: true,
+        data: { path: payload.path, push: true },
+      },
+    ]);
+    expect(openWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens the thread with the draft when the send fails", async () => {
+    const { shown, openWindow, records } = await pressReply("Use SQLite", 409);
+    expect(shown[1]![1].body).toBe("Not sent: Use SQLite");
+    expect(openWindow).toHaveBeenCalledWith("https://t3.example/environment/thread-a");
+    expect(records.get(`composer:${payload.path}`)).toEqual({
+      id: `composer:${payload.path}`,
+      text: "Use SQLite",
+    });
+  });
+
+  it("opens the thread to write in when the browser gave no text", async () => {
+    const { fetch, shown, openWindow, records, notification } = await pressReply(undefined);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(notification.close).toHaveBeenCalled();
+    expect(shown).toHaveLength(1);
+    expect(openWindow).toHaveBeenCalledWith("https://t3.example/environment/thread-a");
+    expect(records.get(`composer:${payload.path}`)).toEqual({
+      id: `composer:${payload.path}`,
+      text: null,
+    });
   });
 });

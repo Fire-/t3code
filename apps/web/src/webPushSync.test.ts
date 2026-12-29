@@ -27,6 +27,7 @@ function setup(initial: Partial<ClientSettings> = {}) {
     canSubscribe: () => true,
     clientId: () => "client",
     labels: async () => ({ completed: "c", failed: "f", approval: "a", input: "i" }),
+    actionLabels: async () => undefined,
     publicKey: async (environmentId) => (environmentId === ONE ? "AQID" : "BAUG"),
     pushManager: async (environmentId) => ({
       getSubscription: async () => subscriptions.get(environmentId) ?? null,

@@ -1,6 +1,6 @@
 # Service worker recovery
 
-The web app installs one small service worker, [`sw.js`](../../apps/web/public/sw.js). It receives Android shares, push notifications and notification taps. It caches nothing and answers only `POST /share`, so a page load never depends on it. Browsers check for a new `sw.js` on each page load, and a new one takes over at once.
+The web app installs one small service worker, [`sw.js`](../../apps/web/public/sw.js). It receives Android shares, push notifications and notification taps and buttons. It caches nothing and answers only `POST /share`, so a page load never depends on it. Browsers check for a new `sw.js` on each page load, and a new one takes over at once.
 
 With push on, a browser connected to several environments registers the same `sw.js` once more for each environment that does not serve the page, under `/push/<environment id>/`. A registration holds one push subscription, and each server signs with its own key. Every step below covers these registrations too.
 

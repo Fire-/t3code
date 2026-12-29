@@ -3,6 +3,7 @@ import { webPushClientState } from "@t3tools/client-runtime/state/thread-follows
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import type {
+  WebPushActionLabels,
   WebPushLabels,
   WebPushSubscription,
   WebPushSyncClientInput,
@@ -22,6 +23,8 @@ interface WebPushHost {
   readonly canSubscribe: () => boolean;
   readonly clientId: () => string;
   readonly labels: () => Promise<WebPushLabels>;
+  /** Undefined for a server whose pushes the worker could not answer. */
+  readonly actionLabels: (environmentId: EnvironmentId) => Promise<WebPushActionLabels | undefined>;
   readonly publicKey: (environmentId: EnvironmentId) => Promise<string>;
   /** Each environment needs its own: a registration holds one subscription, tied to one key. */
   readonly pushManager: (
@@ -94,10 +97,14 @@ export function createWebPushSync(host: WebPushHost) {
     ) {
       return;
     }
+    const actionLabels = await host.actionLabels(environmentId);
     const input = {
       ...state,
       clientId: host.clientId(),
       labels: await host.labels(),
+      ...(actionLabels === undefined ? {} : { actionLabels }),
+      followUpBehavior: settings.followUpBehavior,
+      messagePreview: settings.notificationMessagePreview,
       subscription: subscription === null ? null : toWire(subscription),
     };
     const fingerprint = JSON.stringify([generation, input]);
