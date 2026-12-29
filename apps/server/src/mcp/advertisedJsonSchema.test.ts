@@ -128,6 +128,13 @@ it("advertises instanceId as a required string wherever an agent picks a model",
   }
 });
 
+it("advertises the t3_wake_on_startup actions", () => {
+  expect(advertisedOptions(OrchestratorToolkit.tools.t3_wake_on_startup, ["action"])).toEqual({
+    type: "string",
+    enum: ["arm", "status", "cancel"],
+  });
+});
+
 it("advertises null for t3_queue beforeRunId, which moves a queued message to the end", () => {
   const schema = advertisedJsonSchema(ThreadToolkit.tools.t3_queue) as {
     properties: Record<string, unknown>;
