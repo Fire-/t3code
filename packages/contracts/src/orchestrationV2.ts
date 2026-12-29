@@ -642,6 +642,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   /** The thread whose agent launched this one as a thread of its own. Not on shells. */
   launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+  /** The thread woken when this one, not delegated, waits on an approval or question. */
+  supervisorThreadId: Schema.optional(Schema.NullOr(ThreadId)),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   movedFrom: Schema.optional(OrchestrationV2MovedFrom),
   /** Local branches from a previous move. The original child threads stay on the source. */
@@ -1664,6 +1666,16 @@ export function isQueuedProviderThreadPlaceholder(
   );
 }
 
+/** A delegating thread's advice on its child's approval; only the user can act on it. */
+export const OrchestrationV2ApprovalEscalation = Schema.Struct({
+  byThreadId: ThreadId,
+  /** The delegating thread's title when it escalated, so clients can name it. */
+  byTitle: Schema.optional(Schema.String),
+  recommendation: Schema.Literals(["approve", "deny"]),
+  why: Schema.String,
+});
+export type OrchestrationV2ApprovalEscalation = typeof OrchestrationV2ApprovalEscalation.Type;
+
 export const OrchestrationV2RuntimeRequest = Schema.Struct({
   id: RuntimeRequestId,
   nodeId: NodeId,
@@ -1688,6 +1700,7 @@ export const OrchestrationV2RuntimeRequest = Schema.Struct({
   decision: Schema.optional(ProviderApprovalDecision),
   feedback: Schema.optional(Schema.String),
   answers: Schema.optional(ProviderUserInputAnswers),
+  escalation: Schema.optional(OrchestrationV2ApprovalEscalation),
 });
 export type OrchestrationV2RuntimeRequest = typeof OrchestrationV2RuntimeRequest.Type;
 
@@ -2869,6 +2882,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   historyOrigin: Schema.optional(OrchestrationV2ThreadHistoryOrigin),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  supervisorThreadId: OrchestrationV2AppThread.fields.supervisorThreadId,
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   movedFrom: Schema.optional(OrchestrationV2MovedFrom),
@@ -2983,6 +2997,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   historyOrigin: OrchestrationV2ThreadShell.fields.historyOrigin,
   linkOrigin: OrchestrationV2ThreadShell.fields.linkOrigin,
   delegatedFrom: OrchestrationV2ThreadShell.fields.delegatedFrom,
+  supervisorThreadId: OrchestrationV2ThreadShell.fields.supervisorThreadId,
   workflowRun: OrchestrationV2ThreadShell.fields.workflowRun,
   handoff: OrchestrationV2ThreadShell.fields.handoff,
   movedFrom: OrchestrationV2ThreadShell.fields.movedFrom,
@@ -3741,6 +3756,8 @@ export const OrchestrationV2Command = Schema.Union([
     launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
+    /** Only the server sets this, for a thread its launching agent supervises. */
+    supervisorThreadId: Schema.optional(ThreadId),
     importedNativeThread: Schema.optional(
       Schema.Struct({
         ref: Schema.Struct({
@@ -4191,6 +4208,13 @@ export const OrchestrationV2Command = Schema.Union([
     answeredBy: Schema.optional(OrchestrationV2ThreadReference),
   }),
   Schema.Struct({
+    type: Schema.Literal("runtime-request.escalate"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    requestId: RuntimeRequestId,
+    escalation: OrchestrationV2ApprovalEscalation,
+  }),
+  Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4282,6 +4306,13 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
+  // The server issues this after checking the caller may write to both threads.
+  Schema.Struct({
+    type: Schema.Literal("thread.supervisor.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    supervisorThreadId: Schema.NullOr(ThreadId),
+  }),
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),

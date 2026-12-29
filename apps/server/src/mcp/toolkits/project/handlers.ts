@@ -639,6 +639,9 @@ const launchesThread = McpToolAccess.startsThreads(
         ...(linkOrigin === undefined || input.workflowRun === undefined
           ? {}
           : { workflowRun: input.workflowRun }),
+        ...(caller === undefined || input.supervise === false
+          ? {}
+          : { supervisorThreadId: caller.id }),
       });
       const result = yield* (
         caller === undefined

@@ -112,6 +112,19 @@ describe("declining approvals before sending", () => {
     );
     expect(respond.mock.calls).toEqual([[approval.requestId, "decline", "Safer please."]]);
   });
+
+  it("carries the delegating thread's recommendation to the approval", () => {
+    const escalation = {
+      byThreadId: ThreadId.make("parent"),
+      recommendation: "deny" as const,
+      why: "The lint script already covers this.",
+    };
+    const pending = derivePendingThreadRequests({
+      runtimeRequests: [{ ...projection.runtimeRequests[0]!, kind: "command", escalation }],
+      turnItems: [],
+    });
+    expect(pending.approvals[0]?.escalation).toEqual(escalation);
+  });
 });
 
 describe("pruning resolved user input drafts", () => {

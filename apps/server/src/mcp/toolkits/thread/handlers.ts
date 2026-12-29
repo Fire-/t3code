@@ -6,10 +6,11 @@ import {
   type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2ThreadProjection,
-  OrchestrationV2Command,
+import {
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2Command,
 } from "@t3tools/contracts/orchestrationV2";
+import { isApprovalRequestKind } from "@t3tools/contracts/providerPolicy";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
@@ -32,6 +33,8 @@ import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedT
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ChildApprovals from "../../../orchestration-v2/ChildApprovals.ts";
+import * as ThreadAssociations from "../../../orchestration-v2/ThreadAssociations.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -166,6 +169,70 @@ const required = <A>(value: A | undefined, name: string) =>
         }),
       )
     : Effect.succeed(value);
+const readApproval = Effect.fn("mcp.readApproval")(function* (input: {
+  threadId?: ThreadId | undefined;
+  requestId: RuntimeRequestId;
+}) {
+  const { projection } = yield* readThread(input.threadId, ["runtimeRequests", "turnItems"], {
+    turnItemTypes: ["approval_request"],
+  });
+  const request = projection.runtimeRequests.find((request) => request.id === input.requestId);
+  if (request === undefined || !isApprovalRequestKind(request.kind)) return undefined;
+  if (request.status !== "pending")
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `The approval request is no longer pending (${request.status}).`,
+    });
+  const item = projection.turnItems.find(
+    (item) => item.type === "approval_request" && item.requestId === input.requestId,
+  );
+  const detail = item?.type === "approval_request" ? (item.prompt ?? item.title) : undefined;
+  const reason = item?.type === "approval_request" ? item.reason : undefined;
+  return {
+    requestId: request.id,
+    kind: request.kind,
+    ...(detail == null ? {} : { detail }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(request.escalation === undefined ? {} : { escalation: request.escalation }),
+  };
+});
+
+const threadConfiguration = (
+  thread: Pick<
+    OrchestrationV2ThreadProjection["thread"],
+    "id" | "modelSelection" | "runtimeMode" | "interactionMode" | "supervisorThreadId"
+  >,
+) => ({
+  threadId: thread.id,
+  modelSelection: thread.modelSelection,
+  runtimeMode: thread.runtimeMode,
+  interactionMode: thread.interactionMode,
+  ...(thread.supervisorThreadId == null ? {} : { supervisorThreadId: thread.supervisorThreadId }),
+});
+
+const checkSupervisor = Effect.fn("mcp.checkSupervisor")(function* (
+  thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "lineage">,
+  supervisorThreadId: ThreadId,
+) {
+  if (ThreadAssociations.delegatingParentOf(thread) !== null) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message:
+        "This thread was delegated, so its approvals and questions already wake the thread that delegated it.",
+    });
+  }
+  const {
+    projection: { thread: supervisor },
+  } = yield* readThread(supervisorThreadId);
+  if (supervisor.id === thread.id) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "A thread cannot supervise itself.",
+    });
+  }
+  return supervisor.id;
+});
+
 const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
@@ -299,49 +366,73 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) => input.modelSelection === undefined && input.supervisorThreadId === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
           projection: { thread },
         } = yield* readThread(input.threadId);
-        return {
-          threadId: thread.id,
-          modelSelection: thread.modelSelection,
-          runtimeMode: thread.runtimeMode,
-          interactionMode: thread.interactionMode,
-        };
+        return threadConfiguration(thread);
       }),
     ),
-    writesThread((input) =>
-      Effect.gen(function* () {
-        const modelSelection = yield* required(input.modelSelection, "modelSelection");
-        const {
-          threads,
-          projection: { thread },
-        } = yield* readThread(input.threadId);
-        const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
-        yield* refuseAgentModePick({
-          callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
-          picked: modelSelection.options,
-          descriptors: providerOptionDescriptors(
-            providers.find((provider) => provider.instanceId === modelSelection.instanceId),
-          ),
-          held:
-            thread.modelSelection.instanceId === modelSelection.instanceId
-              ? thread.modelSelection.options
-              : undefined,
-        });
-        const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
-        const result = yield* threads
-          .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
-          .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
-      }),
+    // The supervisor gets wakes in its own thread, so it must be one this caller may write to.
+    McpToolAccess.writesThreads(
+      (input) => [input.threadId, input.supervisorThreadId ?? undefined],
+      (input) =>
+        Effect.gen(function* () {
+          const {
+            threads,
+            projection: { thread },
+          } = yield* readThread(input.threadId);
+          const supervisorThreadId =
+            input.supervisorThreadId == null
+              ? input.supervisorThreadId
+              : yield* checkSupervisor(thread, input.supervisorThreadId);
+          const modelSelection = input.modelSelection;
+          let sequence: number | undefined;
+          if (modelSelection !== undefined) {
+            const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+            yield* refuseAgentModePick({
+              callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
+              picked: modelSelection.options,
+              descriptors: providerOptionDescriptors(
+                providers.find((provider) => provider.instanceId === modelSelection.instanceId),
+              ),
+              held:
+                thread.modelSelection.instanceId === modelSelection.instanceId
+                  ? thread.modelSelection.options
+                  : undefined,
+            });
+            const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
+            const result = yield* threads
+              .dispatch({
+                type,
+                threadId: thread.id,
+                commandId: yield* newCommandId(),
+                modelSelection,
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+            sequence = result.sequence;
+          }
+          if (supervisorThreadId !== undefined) {
+            const result = yield* threads
+              .dispatch({
+                type: "thread.supervisor.set",
+                threadId: thread.id,
+                commandId: yield* newCommandId(),
+                supervisorThreadId,
+              })
+              .pipe(Effect.mapError(dispatchFailure));
+            if (sequence === undefined)
+              return threadConfiguration({ ...thread, supervisorThreadId });
+            sequence = result.sequence;
+          }
+          return sequence === undefined ? threadConfiguration(thread) : { sequence };
+        }),
     ),
   ),
   t3_pending_request: McpToolAccess.either(
-    (input) => input.action !== "respond",
+    (input) => input.action === "list" || input.action === "read",
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         if (input.action === "list") {
@@ -350,17 +441,47 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           });
           return {
             requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+              .filter(
+                (request) =>
+                  (request.kind === "user_input" || isApprovalRequestKind(request.kind)) &&
+                  request.status === "pending",
+              )
               .map((request) => request.id),
           };
         }
         const requestId = yield* required(input.requestId, "requestId");
+        const approval = yield* readApproval({ threadId: input.threadId, requestId });
+        if (approval !== undefined) return approval;
         const { item } = yield* readQuestion({ threadId: input.threadId, requestId });
         return { requestId, questions: item.questions };
       }),
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        if (input.action === "deny" || input.action === "escalate") {
+          const requestId = yield* required(input.requestId, "requestId");
+          const { threads, scope, projection } = yield* readThread(input.threadId);
+          return yield* ChildApprovals.answerChildApproval(threads, {
+            commandId: yield* newCommandId(),
+            callerThreadId: scope.thread?.threadId,
+            supervisorThreadId: projection.thread.supervisorThreadId ?? undefined,
+            childThreadId: projection.thread.id,
+            requestId,
+            action:
+              input.action === "deny"
+                ? { type: "deny", note: yield* required(input.note, "note") }
+                : {
+                    type: "escalate",
+                    recommendation: yield* required(input.recommendation, "recommendation"),
+                    why: yield* required(input.why, "why"),
+                  },
+          }).pipe(
+            Effect.mapError(
+              (error) =>
+                new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+            ),
+          );
+        }
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
         const answeredBy = McpInvocationContext.callerThread(
