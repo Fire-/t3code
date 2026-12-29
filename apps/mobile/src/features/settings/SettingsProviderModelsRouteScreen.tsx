@@ -5,6 +5,13 @@ import {
   withCustomModels,
 } from "@t3tools/client-runtime/custom-model-editor";
 import {
+  type PrivateModels,
+  readPrivateModels,
+  unsavedPrivateChoices,
+  withoutPrivateChoice,
+  withPrivateModels,
+} from "@t3tools/client-runtime/model-privacy";
+import {
   classifyProviderEnvironmentAccess,
   providerEnvironmentUnavailableText,
   resolveRemoteOperateAccess,
@@ -139,6 +146,11 @@ function ProviderModels(props: {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<CustomModelMode | null>(null);
   const [held, setHeld] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  // The switch keeps a choice from the tap until the saved config shows it.
+  const savedPrivate = readPrivateModels(provider?.description.instance.config);
+  const [storedPending, setPending] = useState<PrivateModels>({});
+  const pendingPrivate = unsavedPrivateChoices(storedPending, savedPrivate);
+  if (pendingPrivate !== storedPending) setPending(pendingPrivate);
   if (provider === null) {
     return (
       <ModelsNotice
@@ -154,6 +166,16 @@ function ProviderModels(props: {
     saveInstance(withCustomModels(description.instance, next));
   const hide = (slugs: ReadonlyArray<string>, hidden: boolean) =>
     void write(hideModelsPatch(instanceId, slugs, hidden));
+  const privateModels = { ...savedPrivate, ...pendingPrivate };
+  const setPrivate = async (slug: string, value: boolean) => {
+    setPending((choices) => ({ ...choices, [slug]: value }));
+    const { saved, error } = await saveInstance(
+      withPrivateModels(description.instance, { ...privateModels, [slug]: value }),
+    );
+    if (saved) return;
+    setPending((choices) => withoutPrivateChoice(choices, slug));
+    if (error !== null) Dialog.alert(gt`Could not save provider settings`, error);
+  };
 
   return (
     <>
@@ -169,6 +191,9 @@ function ProviderModels(props: {
           canHide={locks.lists === null}
           canStar={locks.favorites === null}
           customModels={supportsCustomModels(driver) ? locks.customModels === null : null}
+          privateModels={privateModels}
+          canSetPrivate={locks.privateModels === null}
+          onSetPrivate={(slug, value) => void setPrivate(slug, value)}
           onAdd={() => setEditing({ kind: "add" })}
           onEdit={(slug) => {
             const entry = lists.customModels.find((model) => model.slug === slug);

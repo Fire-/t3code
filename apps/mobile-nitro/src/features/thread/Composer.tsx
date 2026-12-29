@@ -99,7 +99,11 @@ import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
 import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
-import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
+import {
+  buildModelOptions,
+  findModelOption,
+  isModelSelectionUnavailable,
+} from "../modelPicker/modelOptions.ts";
 import { ProviderInstanceIcon } from "../modelPicker/ProviderIcon.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
@@ -539,9 +543,13 @@ function ModelChip(props: {
       accessibilityTitle={
         !props.compact
           ? undefined
-          : summary.badge?.showBadge
-            ? `${title}, ${summary.badge.displayName}`
-            : title
+          : [
+              title,
+              summary.badge?.showBadge ? summary.badge.displayName : null,
+              summary.privateLabel,
+            ]
+              .filter(Boolean)
+              .join(", ")
       }
       layout={{
         flexDirection: "row",
@@ -567,6 +575,9 @@ function ModelChip(props: {
           size={16}
         />
       )}
+      {summary.privateLabel === null ? null : (
+        <Icon name="lock.fill" size={10} color={theme.secondary} />
+      )}
       {props.compact ? null : (
         <Text
           fontSize={13}
@@ -577,6 +588,11 @@ function ModelChip(props: {
           layout={{ flexShrink: 1 }}
         >
           {title}
+        </Text>
+      )}
+      {props.compact || summary.privateLabel === null ? null : (
+        <Text fontSize={11} color={theme.secondary} numberOfLines={1}>
+          {summary.privateLabel}
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />
@@ -1046,9 +1062,21 @@ export const Composer = memo(function Composer(props: {
 
   const keptAttachments = queuedEdit === null ? [] : keptQueuedEditAttachments(queuedEdit, draft);
   const maxAudioBytes = picks.config?.environment.capabilities.fileAttachments?.maxUploadBytes;
-  const summary = useModelSummary(picks.current, picks.selection);
+  const chipSelection = queuedEdit?.followsThreadSelection
+    ? (picks.stored ?? queuedEdit.modelSelection)
+    : (queuedEdit?.modelSelection ?? picks.selection);
+  const chipModel =
+    chipSelection === picks.selection
+      ? picks.current
+      : findModelOption(
+          picks.config,
+          buildModelOptions(picks.config, chipSelection, picks.projectId),
+          chipSelection,
+        );
+  const summary = useModelSummary(chipModel, chipSelection, picks);
+  const audioModel = queuedEdit?.followsThreadSelection ? picks.current : chipModel;
   const acceptsAudio =
-    dictationEnabled && maxAudioBytes !== undefined && picks.current?.supportsAudioInput === true;
+    dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
   const dictation = useDictation({
     disabled: !canEdit,
@@ -1060,7 +1088,7 @@ export const Composer = memo(function Composer(props: {
               key: composerDraftKey(props.threadRef),
               environmentId,
               path,
-              driver: picks.current?.driver,
+              driver: audioModel?.driver,
               durationMillis,
               capabilities: picks.config?.environment.capabilities,
               selectableModels: picks.options,

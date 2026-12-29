@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -426,4 +427,107 @@ it.effect("a provider update does not hold a branch name past its timeout", () =
     yield* Fiber.interrupt(update);
     expect((yield* generate).branch).toContain("named");
   }),
+);
+
+it.effect.each(["generator down", "provider out of usage", "provider disabled"] as const)(
+  "a memory summary stays on the picked model: %s",
+  (primaryState) =>
+    Effect.gen(function* () {
+      const generator = ProviderInstanceId.make("local-model");
+      const claude = ProviderInstanceId.make("claudeAgent");
+      const codex = ProviderInstanceId.make("codex");
+      const calls: ModelSelection[] = [];
+      let requests = 0;
+      const instances = [claude, codex].map((instanceId): ProviderInstance => {
+        const driver = ProviderDriverKind.make(instanceId);
+        return {
+          instanceId,
+          driverKind: driver,
+          continuationIdentity: { driverKind: driver, continuationKey: instanceId },
+          displayName: undefined,
+          enabled: true,
+          snapshot: makeStaticSnapshot({
+            instanceId,
+            driver,
+            enabled: !(primaryState === "provider disabled" && instanceId === claude),
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            version: null,
+            checkedAt: "1970-01-01T00:00:00Z",
+            models: [],
+            slashCommands: [],
+            skills: [],
+            ...(primaryState === "provider out of usage" && instanceId === claude
+              ? {
+                  usageLimits: {
+                    checkedAt: "1970-01-01T00:00:00Z",
+                    windows: [
+                      { id: "session", kind: "session", label: "Session", usedPercent: 100 },
+                    ],
+                  },
+                }
+              : {}),
+          }),
+          orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
+          textGeneration: makeRecordingTextGeneration(calls, JSON.stringify({ summary: "Done." })),
+        };
+      });
+      const service = yield* TextGeneration.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            layerProviderInstanceRegistry(instances),
+            TextGenerators.layer.pipe(
+              Layer.provide(
+                Layer.succeed(
+                  HttpClient.HttpClient,
+                  HttpClient.make((request) =>
+                    Effect.sync(() => {
+                      requests++;
+                      return HttpClientResponse.fromWeb(request, new Response("", { status: 503 }));
+                    }),
+                  ),
+                ),
+              ),
+              Layer.provide(NodeServices.layer),
+              Layer.provide(NodeCrypto.layer),
+            ),
+            layerEmptySourceControlRegistry,
+            ProviderInstallationGate.layer,
+          ).pipe(
+            Layer.provideMerge(
+              ServerSettings.layerTest({
+                textGenerators: {
+                  [generator]: {
+                    kind: "openaiCompatible",
+                    baseUrl: "http://local-model.test/v1",
+                    apiKey: "",
+                    enabled: true,
+                  },
+                },
+                // Forks add a second model to try after a failure; a build without it ignores this.
+                ...({
+                  textGenerationFallbackModelSelection: { instanceId: codex, model: "remote" },
+                } as object),
+              }),
+            ),
+          ),
+        ),
+      );
+      const modelSelection = {
+        instanceId: primaryState === "generator down" ? generator : claude,
+        model: "picked",
+      };
+      yield* service
+        .generateMemorySummary({
+          cwd: "/tmp",
+          kind: "thread",
+          content: "user: hello",
+          modelSelection,
+          projectId: ProjectId.make("project-a"),
+        })
+        .pipe(Effect.exit);
+      expect(requests).toBe(primaryState === "generator down" ? 1 : 0);
+      expect(calls).toEqual(primaryState === "provider out of usage" ? [modelSelection] : []);
+    }),
 );
