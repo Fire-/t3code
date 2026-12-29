@@ -488,6 +488,8 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   /** The server pushes to this browser while no T3 Code window is visible. */
   pushNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Pushes show an excerpt of the thread's latest message, not only its title. */
+  notificationMessagePreview: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Thread keys (client-runtime `threadKey`) followed on this client only. */
   followedThreadKeys: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),

@@ -346,7 +346,7 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   }
 };
 
-const requiredScopesForRpcCall = (
+export const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {

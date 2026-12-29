@@ -157,6 +157,7 @@ import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ThreadSymbolPictures from "./webPush/ThreadSymbolPictures.ts";
 import * as WebPush from "./webPush/WebPush.ts";
+import * as NotificationActions from "./webPush/notificationActions.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
@@ -1067,6 +1068,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     ThreadSymbolPictures.routeLayer,
+    NotificationActions.routeLayer,
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,

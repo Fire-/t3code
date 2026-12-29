@@ -916,6 +916,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("web push background closed phone alert permission notification")],
   },
   {
+    id: "notification-message-preview",
+    title: msg("Show message preview"),
+    to: "/settings/general",
+    searchTerms: [msg("notification push body text excerpt privacy lock screen")],
+  },
+  {
     id: "notification-scope",
     title: msg("Notify for"),
     to: "/settings/general",

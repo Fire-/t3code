@@ -114,8 +114,7 @@ export function PushNotificationSetting() {
       {...searchableSetting("push-notifications")}
       description={
         supported
-          ? (problem ??
-            gt`Alerts this device while T3 Code is closed or in the background. Sends only the thread title and its status.`)
+          ? (problem ?? gt`Alerts this device while T3 Code is closed or in the background.`)
           : unsupported
       }
       control={
@@ -138,6 +137,28 @@ export function PushNotificationSetting() {
             }
           }}
           aria-label={gt`Push notifications on this device`}
+        />
+      }
+    />
+  );
+}
+
+export function MessagePreviewSetting() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const enabled = useScopedSettings((settings) => settings.notificationMessagePreview);
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      {...searchableSetting("notification-message-preview")}
+      description={gt`Push notifications include the start of the latest message, error, question or approval request. Off sends only the thread title and its status.`}
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) =>
+            updateSettings({ notificationMessagePreview: Boolean(checked) })
+          }
+          aria-label={gt`Show message preview`}
         />
       }
     />

@@ -1,11 +1,16 @@
-import { AuthSessionId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthSessionId,
+  type ProjectId,
+  type RuntimeRequestId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { notificationScopeIncludes } from "@t3tools/contracts/settings";
 import type { ThreadSymbol } from "@t3tools/contracts/threadSymbol";
 import {
   type WebPushArt,
-  type WebPushLabels,
   WebPushPayload,
   type WebPushPublicKey,
+  type WebPushQuickActions,
   WebPushStateError,
   type WebPushSubscription,
   WebPushSubscriptionError,
@@ -30,6 +35,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpWebhookTransport from "../mcp/McpWebhookTransport.ts";
@@ -46,6 +52,13 @@ import {
 } from "../relay/AgentAwarenessRelay.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
+  type AlertContent,
+  type AlertContentSource,
+  type AlertKind,
+  readAlertContent,
+} from "./notificationContent.ts";
+import { cutPreview, notificationPreview, PREVIEW_CHARS } from "./notificationPreview.ts";
+import {
   encryptWebPush,
   generateP256PrivateKey,
   isP256PublicKey,
@@ -61,6 +74,11 @@ const VAPID_SUBJECT = "https://t3.codes";
 const MESSAGE_TTL_SECONDS = 12 * 60 * 60;
 // A run can end moments before its continuation or automatic retry starts.
 const RESULT_CONFIRMATION_MS = 5_000;
+// Long enough for a window showing the thread to say so, and to answer at the desk.
+const WAIT_CONFIRMATION_MS = 3_000;
+// The push services take about 4 KB after encryption.
+const MAX_PAYLOAD_BYTES = 3_000;
+const TITLE_CHARS = 80;
 
 const StoredClient = Schema.Struct({
   ...WebPushSyncClientInput.fields,
@@ -80,8 +98,12 @@ const encodePayload = Schema.encodeEffect(Schema.fromJsonString(WebPushPayload))
 interface ThreadAlert {
   /** Names one wait or one run's result, so each alerts once. */
   readonly key: string;
-  readonly kind: keyof WebPushLabels;
+  readonly kind: AlertKind;
+  /** The thread the notification opens. */
   readonly threadId: ThreadId;
+  /** The thread that takes a reply or an answer: a child's request belongs to the child. */
+  readonly ownerThreadId: ThreadId;
+  readonly requestId: RuntimeRequestId | null;
   readonly title: string;
   /** What the notification's badge and icon are drawn from, with the project's icon behind it. */
   readonly symbol: ThreadSymbol | null;
@@ -130,8 +152,9 @@ export class WebPush extends Context.Service<
  * @public
  */
 export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (input: {
-  readonly threads: AgentAwarenessSource["threads"];
+  readonly threads: AgentAwarenessSource["threads"] & AlertContentSource;
   readonly projects: Pick<ProjectService.ProjectService["Service"], "getById">;
+  readonly isThreadWatched: BackgroundPolicy.BackgroundPolicy["Service"]["isThreadWatched"];
   readonly allowedHosts: ReadonlyArray<string>;
 }) {
   const { threads, projects } = input;
@@ -301,11 +324,86 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
   );
 
+  const quickActions = (
+    client: StoredClient,
+    alert: ThreadAlert,
+    content: AlertContent,
+  ): WebPushQuickActions | undefined => {
+    const labels = client.actionLabels;
+    if (labels === undefined || content.buttons.length === 0) return undefined;
+    const replies = content.buttons.includes("reply");
+    return {
+      threadId: alert.ownerThreadId,
+      ...(alert.requestId === null ? {} : { requestId: alert.requestId }),
+      ...(replies ? { notSent: labels.notSent } : {}),
+      ...(replies && client.followUpBehavior !== undefined
+        ? { followUpBehavior: client.followUpBehavior }
+        : {}),
+      actions: content.buttons.map((action) =>
+        action === "reply"
+          ? {
+              action,
+              title: labels.reply,
+              type: "text",
+              placeholder: labels.replyPlaceholder,
+              done: labels.sent,
+            }
+          : {
+              action,
+              title: labels[action],
+              done: action === "approve" ? labels.approved : labels.denied,
+            },
+      ),
+    };
+  };
+
+  const payloadBytes = (payload: WebPushPayload) =>
+    encodePayload(payload).pipe(Effect.map((json) => new TextEncoder().encode(json).byteLength));
+
+  /** Shortens the preview, then drops the icon outline, until the payload fits a push. */
+  const payloadFor = Effect.fnUntraced(function* (
+    client: StoredClient,
+    alert: ThreadAlert,
+    art: WebPushArt,
+    content: AlertContent,
+  ) {
+    const environmentId = yield* serverEnvironment.getEnvironmentId;
+    const path = `/${encodeURIComponent(environmentId)}/${encodeURIComponent(alert.threadId)}`;
+    const quick = quickActions(client, alert, content);
+    const label = client.labels[alert.kind];
+    const plainBody = alert.title.slice(0, 200);
+    const build = (limit: number, drawn: WebPushArt): WebPushPayload => {
+      const preview =
+        client.messagePreview === true && content.text !== null
+          ? notificationPreview(alert.kind, content.text, limit)
+          : "";
+      return {
+        // The thread's name moves to the title line when the body is taken.
+        title: preview === "" ? label : `${label} · ${cutPreview(alert.title, TITLE_CHARS)}`,
+        body: preview === "" ? plainBody : preview,
+        tag: path,
+        path,
+        art: drawn,
+        ...(quick === undefined ? {} : { quick }),
+      };
+    };
+    let limit = PREVIEW_CHARS;
+    let payload = build(limit, art);
+    while (limit > 40 && (yield* payloadBytes(payload)) > MAX_PAYLOAD_BYTES) {
+      limit = Math.floor(limit * 0.8);
+      payload = build(limit, art);
+    }
+    if ((yield* payloadBytes(payload)) <= MAX_PAYLOAD_BYTES) return payload;
+    const { outline: _outline, dots: _dots, ...undrawn } = art;
+    return build(limit, undrawn);
+  });
+
   const deliver = Effect.fn("WebPush.deliver")(function* (
     client: StoredClient,
     subscription: WebPushSubscription,
     alert: ThreadAlert,
     art: WebPushArt,
+    content: AlertContent,
   ) {
     // A signed-out or removed device must not keep receiving thread titles.
     const active = yield* sessions.verifyActive(client.sessionId).pipe(
@@ -313,15 +411,7 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
       Effect.orElseSucceed(() => false),
     );
     if (!active) return;
-    const environmentId = yield* serverEnvironment.getEnvironmentId;
-    const path = `/${encodeURIComponent(environmentId)}/${encodeURIComponent(alert.threadId)}`;
-    yield* post(subscription, {
-      title: client.labels[alert.kind],
-      body: alert.title.slice(0, 200),
-      tag: path,
-      path,
-      art,
-    }).pipe(
+    yield* post(subscription, yield* payloadFor(client, alert, art, content)).pipe(
       Effect.retry({
         while: (error) => error._tag === "WebPushUnavailable",
         times: 2,
@@ -364,6 +454,10 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
         key: `wait:${wait.id}`,
         kind: wait.waitsForInput ? "input" : "approval",
         threadId: parent.id,
+        ownerThreadId: thread.id,
+        // A background task's wait has no request to answer.
+        requestId:
+          thread.pendingRuntimeRequest?.id === wait.id ? thread.pendingRuntimeRequest.id : null,
         title: parent.title,
         symbol: parent.symbol ?? null,
         projectId: parent.projectId,
@@ -377,6 +471,8 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
     const { parentThreadId, sideChat } = thread.lineage;
     const target = {
       threadId: thread.id,
+      ownerThreadId: thread.id,
+      requestId: null,
       title: thread.title,
       symbol: thread.symbol ?? null,
       projectId: thread.projectId,
@@ -389,6 +485,7 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
         return {
           ...target,
           key: `wait:${thread.pendingRuntimeRequest?.id ?? thread.latestRunId}`,
+          requestId: thread.pendingRuntimeRequest?.id ?? null,
           kind: state.phase === "waiting_for_input" ? "input" : "approval",
           endedAt: null,
         };
@@ -441,27 +538,46 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
         return;
       }
       if (announced.get(threadId) === alert.key) return;
-      if (alert.endedAt !== null) {
-        const now = (yield* DateTime.now).epochMilliseconds;
-        const held = confirming.get(threadId);
-        if (held?.key !== alert.key) {
-          confirming.set(threadId, { key: alert.key, dueAt: now + RESULT_CONFIRMATION_MS });
-          yield* Effect.sleep(RESULT_CONFIRMATION_MS).pipe(
-            Effect.andThen(Effect.suspend(() => enqueue(threadId))),
-            Effect.forkIn(scope),
-          );
-          return;
-        }
-        if (now < held.dueAt) return;
+      const now = (yield* DateTime.now).epochMilliseconds;
+      const held = confirming.get(threadId);
+      if (held?.key !== alert.key) {
+        const holdMs = alert.endedAt === null ? WAIT_CONFIRMATION_MS : RESULT_CONFIRMATION_MS;
+        confirming.set(threadId, { key: alert.key, dueAt: now + holdMs });
+        yield* Effect.sleep(holdMs).pipe(
+          Effect.andThen(Effect.suspend(() => enqueue(threadId))),
+          Effect.forkIn(scope),
+        );
+        return;
       }
+      if (now < held.dueAt) return;
       confirming.delete(threadId);
       announced.set(threadId, alert.key);
+      // Someone at a window showing it has seen this, so no device needs to say it.
+      if (yield* input.isThreadWatched([alert.threadId, alert.ownerThreadId])) return;
+      const recipients = [...clients.values()].flatMap((client) =>
+        client.subscription !== null && wants(client, alert)
+          ? [{ client, subscription: client.subscription }]
+          : [],
+      );
+      if (recipients.length === 0) return;
       const art = yield* artFor(alert);
-      for (const client of clients.values()) {
-        if (client.subscription === null || !wants(client, alert)) continue;
+      const needsContent = recipients.some(
+        ({ client }) => client.messagePreview === true || client.actionLabels !== undefined,
+      );
+      // An unreadable thread costs the notification its preview and buttons, never the push.
+      const content = needsContent
+        ? yield* readAlertContent(threads, alert).pipe(
+            Effect.catch(() =>
+              Effect.logWarning("web push could not read what to preview").pipe(
+                Effect.as<AlertContent>({ text: null, buttons: [] }),
+              ),
+            ),
+          )
+        : { text: null, buttons: [] };
+      for (const { client, subscription } of recipients) {
         yield* FiberSet.run(
           deliveries,
-          deliver(client, client.subscription, alert, art).pipe(
+          deliver(client, subscription, alert, art, content).pipe(
             Effect.catchCause(() => Effect.logWarning("a push notification could not be sent")),
           ),
         );
@@ -502,7 +618,13 @@ export const makeWithSource = Effect.fn("WebPush.makeWithSource")(function* (inp
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
-  return yield* makeWithSource({ threads, projects, allowedHosts: [] });
+  const background = yield* BackgroundPolicy.BackgroundPolicy;
+  return yield* makeWithSource({
+    threads,
+    projects,
+    isThreadWatched: background.isThreadWatched,
+    allowedHosts: [],
+  });
 });
 
 export const layer = Layer.effect(WebPush, make);

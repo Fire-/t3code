@@ -145,6 +145,12 @@ const makeBrowser = (origin: string, name: string) => {
   };
 };
 
+interface Details {
+  readonly messages?: ReadonlyArray<unknown>;
+  readonly runtimeRequests?: ReadonlyArray<unknown>;
+  readonly turnItems?: ReadonlyArray<{ readonly id: string }>;
+}
+
 const setup = Effect.fnUntraced(function* () {
   const server = yield* HttpServer.HttpServer;
   const { port } = new URL(HttpServer.formatAddress(server.address));
@@ -194,6 +200,8 @@ const setup = Effect.fnUntraced(function* () {
   const events = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const handled = yield* Queue.unbounded<OrchestrationV2DomainEvent>();
   const projectIcons = new Map<string, ProjectIconOverride>();
+  const details = new Map<ThreadId, Details>();
+  const watched = new Set<ThreadId>();
   const boot = WebPush.makeWithSource({
     allowedHosts: ["127.0.0.1"],
     projects: {
@@ -205,7 +213,22 @@ const setup = Effect.fnUntraced(function* () {
           );
         }),
     },
+    isThreadWatched: (threadIds) =>
+      Effect.sync(() => threadIds.some((threadId) => watched.has(threadId))),
     threads: {
+      getThreadShell: (threadId) => Effect.sync(() => shells.get(threadId) ?? null),
+      getThreadRecords: (threadId, _fields, filter) =>
+        Effect.sync(() => {
+          const records = details.get(threadId);
+          return {
+            thread: {} as never,
+            messages: records?.messages ?? [],
+            runtimeRequests: records?.runtimeRequests ?? [],
+            turnItems: (records?.turnItems ?? []).filter(
+              (item) => filter?.turnItemId === undefined || item.id === filter.turnItemId,
+            ),
+          } as never;
+        }),
       getAgentAwarenessSnapshot: (threadId) =>
         Effect.sync(() => {
           const thread = threadId === undefined ? undefined : shells.get(threadId);
@@ -265,6 +288,8 @@ const setup = Effect.fnUntraced(function* () {
     update,
     client,
     projectIcons,
+    details,
+    watched,
     devices: () => pushes.splice(0).map((entry) => entry.device),
   };
 });
@@ -472,6 +497,223 @@ describe("WebPush", () => {
         assert.strictEqual(yield* refusal({ endpoint: "http://192.168.1.1/x" }), "endpoint");
         assert.strictEqual(yield* refusal({ p256dh: "AAAA" }), "p256dh");
         assert.strictEqual(yield* refusal({ auth: "AAAA" }), "auth");
+      }),
+    ),
+  );
+});
+
+const actionLabels = {
+  reply: "Reply",
+  replyPlaceholder: "Type a reply",
+  approve: "Approve",
+  deny: "Deny",
+  sent: "Sent: {text}",
+  notSent: "Not sent: {text}",
+  approved: "Approved",
+  denied: "Denied",
+};
+
+const request = (id: string, kind: "command" | "user_input") => ({
+  id: RuntimeRequestId.make(id),
+  kind,
+  status: "pending",
+  responseCapability: { type: "live", providerSessionId: "session" },
+});
+
+const asks = (id: string, questions: ReadonlyArray<{ readonly allowCustomAnswer?: boolean }>) => ({
+  runtimeRequests: [request(id, "user_input")],
+  turnItems: [
+    {
+      id: "item",
+      type: "user_input_request",
+      requestId: id,
+      questions: questions.map((question, index) => ({
+        id: `q${index}`,
+        question: "Which **database**?",
+        options: [],
+        ...question,
+      })),
+    },
+  ],
+});
+
+const asking = (requestId: string) =>
+  shell({
+    pendingRuntimeRequest: {
+      id: RuntimeRequestId.make(requestId),
+      kind: "user_input",
+      createdAt: DateTime.makeUnsafe(0),
+    },
+  });
+
+/** A subscribed phone that takes previews and buttons, and reads its newest push. */
+const subscribePhone = Effect.fnUntraced(function* (
+  harness: Effect.Success<ReturnType<typeof setup>>,
+  overrides: Partial<WebPushSyncClientInput> = {},
+) {
+  const phone = makeBrowser(harness.origin, "phone");
+  yield* harness.push.syncClient(
+    harness.client("phone", {
+      subscription: phone.subscription,
+      messagePreview: true,
+      followUpBehavior: "queue",
+      ...overrides,
+    }),
+    harness.session,
+  );
+  return () => {
+    const newest = harness.pushes.splice(0).at(-1);
+    assert.isDefined(newest);
+    const { art: _art, tag: _tag, path: _path, ...shown } = phone.decrypt(newest!.body);
+    return shown;
+  };
+});
+
+describe("WebPush previews and buttons", () => {
+  it.effect("offers each kind of notification its buttons and its own text", () =>
+    run(
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        const { details, update } = harness;
+        const shown = yield* subscribePhone(harness, { actionLabels });
+        const buttons = () => shown().quick?.actions.map((action) => action.action) ?? [];
+
+        details.set(THREAD_A, {
+          runtimeRequests: [request("approval", "command")],
+          turnItems: [
+            { id: "item", type: "approval_request", requestId: "approval", prompt: "rm -rf build" },
+          ] as never,
+        });
+        yield* update(waiting(THREAD_A, "approval"));
+        assert.deepStrictEqual(shown(), {
+          title: "Approval needed · Fix the login form",
+          body: "rm -rf build",
+          quick: {
+            threadId: THREAD_A,
+            requestId: RuntimeRequestId.make("approval"),
+            actions: [
+              { action: "approve", title: "Approve", done: "Approved" },
+              { action: "deny", title: "Deny", done: "Denied" },
+            ],
+          },
+        });
+
+        details.set(THREAD_A, asks("one", [{}]));
+        yield* update(asking("one"));
+        const question = shown();
+        assert.strictEqual(question.body, "Which database?");
+        assert.deepStrictEqual(question.quick, {
+          threadId: THREAD_A,
+          requestId: RuntimeRequestId.make("one"),
+          followUpBehavior: "queue",
+          notSent: "Not sent: {text}",
+          actions: [
+            {
+              action: "reply",
+              title: "Reply",
+              type: "text",
+              placeholder: "Type a reply",
+              done: "Sent: {text}",
+            },
+          ],
+        });
+
+        // Choices only, or more than one question: a line of text cannot answer.
+        details.set(THREAD_A, asks("choices", [{ allowCustomAnswer: false }]));
+        yield* update(asking("choices"));
+        assert.deepStrictEqual(buttons(), []);
+        details.set(THREAD_A, asks("two", [{}, {}]));
+        yield* update(asking("two"));
+        assert.deepStrictEqual(buttons(), []);
+
+        details.set(THREAD_A, {
+          messages: [{ text: "First." }, { text: "All **tests** pass." }],
+        });
+        yield* update(ended("completed", "run-1", 100_000));
+        const done = shown();
+        assert.strictEqual(done.body, "All tests pass.");
+        assert.deepStrictEqual(
+          [done.quick?.actions.map((action) => action.action), done.quick?.requestId],
+          [["reply"], undefined],
+        );
+
+        yield* update({ ...ended("failed", "run-2", 200_000), lastError: "Out of credits." });
+        const failed = shown();
+        assert.strictEqual(failed.body, "Out of credits.");
+        assert.deepStrictEqual(
+          failed.quick?.actions.map((action) => action.action),
+          ["reply"],
+        );
+      }),
+    ),
+  );
+
+  it.effect("keeps the thread title as the body with previews off", () =>
+    run(
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        const shown = yield* subscribePhone(harness, { messagePreview: false });
+        harness.details.set(THREAD_A, { messages: [{ text: "secret words" }] });
+        yield* harness.update(ended("completed", "run-1", 100_000));
+        assert.deepStrictEqual(shown(), {
+          title: "Thread completed",
+          body: "Fix the login form",
+        });
+      }),
+    ),
+  );
+
+  it.effect("keeps the whole payload under 3 KB with multi-byte text", () =>
+    run(
+      Effect.gen(function* () {
+        const harness = yield* setup();
+        const { details, update } = harness;
+        const long = "登录表单🙂".repeat(30).slice(0, 80);
+        const shown = yield* subscribePhone(harness, {
+          labels: { completed: long, failed: long, approval: long, input: long },
+          actionLabels: {
+            reply: long,
+            replyPlaceholder: long,
+            approve: long,
+            deny: long,
+            sent: long,
+            notSent: long,
+            approved: long,
+            denied: long,
+          },
+        });
+        details.set(THREAD_A, { messages: [{ text: "修复完成🎉。".repeat(500) }] });
+        yield* update({ ...ended("completed", "run-1", 100_000), title: long.repeat(5) });
+        const payload = shown();
+        assert.isAtMost(Buffer.byteLength(JSON.stringify(payload)), 3_000);
+        assert.isTrue(payload.body.endsWith("…"));
+        assert.isTrue(payload.body.isWellFormed());
+        assert.strictEqual(payload.quick?.actions.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("skips a thread someone is watching when the hold ends", () =>
+    run(
+      Effect.gen(function* () {
+        const { origin, push, update, client, session, watched, devices } = yield* setup();
+        yield* push.syncClient(
+          client("phone", { subscription: makeBrowser(origin, "phone").subscription }),
+          session,
+        );
+        watched.add(THREAD_A);
+        yield* update(waiting(THREAD_A, "request-1"));
+        yield* update(ended("completed", "run-1", 100_000));
+        assert.deepStrictEqual(devices(), []);
+
+        // Another thread on screen does not count.
+        yield* update(waiting(THREAD_B, "request-2"));
+        assert.deepStrictEqual(devices(), ["phone"]);
+
+        // What was seen is not said again once the user looks away.
+        watched.clear();
+        yield* update(ended("completed", "run-1", 100_000));
+        assert.deepStrictEqual(devices(), []);
       }),
     ),
   );

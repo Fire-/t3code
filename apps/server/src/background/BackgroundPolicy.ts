@@ -5,7 +5,7 @@ import type {
   ClientActivityReportInput,
   HostPowerSnapshot,
 } from "@t3tools/contracts/background";
-import type { AuthSessionId, RpcClientId } from "@t3tools/contracts/baseSchemas";
+import type { AuthSessionId, RpcClientId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
@@ -37,12 +37,16 @@ export class BackgroundPolicy extends Context.Service<
     readonly shouldRunOpportunisticWork: Effect.Effect<boolean>;
     /** Host power and lock state only, for server-owned work that no client lease asks for. */
     readonly shouldRunHostWork: Effect.Effect<boolean>;
+    /** Whether someone is at a focused T3 window that shows one of these threads. */
+    readonly isThreadWatched: (threadIds: ReadonlyArray<ThreadId>) => Effect.Effect<boolean>;
   }
 >()("t3/background/BackgroundPolicy") {}
 
 const DEFAULT_LEASE_TTL_MS = 45_000;
 const MAX_LEASE_TTL_MS = 120_000;
 const MAX_CLIENT_ACTIVITY_LEASES_PER_RPC_CLIENT = 16;
+// Without recent input a focused window is one somebody left open.
+const WATCHING_INPUT_WINDOW_MS = 120_000;
 
 function scopeKey(scope: BackgroundScope): string {
   switch (scope.type) {
@@ -230,6 +234,16 @@ export const make = Effect.fn("background.policy.make")(function* () {
       ...(input.appState !== undefined ? { appState: input.appState } : {}),
       ...(input.lowPowerMode !== undefined ? { lowPowerMode: input.lowPowerMode } : {}),
       scopes: input.scopes,
+      ...(input.watching === undefined
+        ? {}
+        : {
+            watching: {
+              threadIds: input.watching.threadIds,
+              lastInputAt: DateTime.subtract(now, {
+                milliseconds: Math.max(input.watching.inputAgeMs, 0),
+              }),
+            },
+          }),
       updatedAt: now,
       expiresAt,
     };
@@ -259,6 +273,23 @@ export const make = Effect.fn("background.policy.make")(function* () {
     }
     return current.leases.some((lease) =>
       leaseMayRunScopedWork(lease, scope, current.updatedAt, settings),
+    );
+  });
+
+  const isThreadWatched: BackgroundPolicy["Service"]["isThreadWatched"] = Effect.fn(
+    "BackgroundPolicy.isThreadWatched",
+  )(function* (threadIds) {
+    const leases = yield* Ref.get(leasesRef);
+    const now = yield* DateTime.now;
+    const inUseAfter = now.epochMilliseconds - WATCHING_INPUT_WINDOW_MS;
+    // `watching` already means a focused window. The lease's own `focused` is the main
+    // window's, which is false while the thread is read in a pop-out.
+    return [...leases.values()].some(
+      (lease) =>
+        isLeaseActive(lease, now) &&
+        lease.watching !== undefined &&
+        DateTime.toEpochMillis(lease.watching.lastInputAt) > inUseAfter &&
+        lease.watching.threadIds.some((threadId) => threadIds.includes(threadId)),
     );
   });
 
@@ -298,6 +329,7 @@ export const make = Effect.fn("background.policy.make")(function* () {
     shouldRunScopeWork,
     shouldRunOpportunisticWork,
     shouldRunHostWork,
+    isThreadWatched,
   });
 });
 
