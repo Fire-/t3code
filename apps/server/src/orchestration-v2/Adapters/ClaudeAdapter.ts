@@ -3127,6 +3127,7 @@ export function makeClaudeQueryOptions(input: {
   readonly cwd: string | null;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"];
+  readonly memory?: string | undefined;
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
   readonly promptSuggestions?: boolean;
@@ -3325,6 +3326,7 @@ export function makeClaudeQueryOptions(input: {
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
+        ...(input.memory === undefined ? [] : [input.memory]),
       ].join("\n\n"),
     },
     ...(deviceInstructions || browserInstructions || input.onStop !== undefined
@@ -4819,9 +4821,12 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterRuntimePolicy["workspace"],
+  // Changes only when the user removes a fact from open threads.
+  memory?: string,
 ): string {
   return JSON.stringify({
     workspace,
+    memory,
     environment: mcpOverrides.environmentKey ?? "[]",
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
@@ -17289,6 +17294,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicy,
             { ...mcpOverrides, environmentKey },
             turnInput.runtimePolicy.workspace,
+            turnInput.runtimePolicy.memory,
           );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
@@ -17577,6 +17583,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
+            memory: turnInput.runtimePolicy.memory,
             attachmentsDir,
             settings: adapterOptions.settings,
             promptSuggestions,
