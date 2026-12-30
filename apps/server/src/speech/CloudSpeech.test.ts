@@ -15,6 +15,7 @@ import { expect, vi } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as DictationLog from "./DictationLog.ts";
 
 // ElevenLabs takes its key in its own header; the others take a bearer token.
 const sentKey = (init: RequestInit | undefined) => {
@@ -30,6 +31,7 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
         provider: SecretProviderId.make("work"),
         reference: "op://Work/Voice/key",
       };
+      const logged: DictationLog.FinishedTranscription[] = [];
       let resolved: string | undefined;
       let cached: string | undefined;
       const read = vi.fn(() => Effect.sync(() => [(cached ??= resolved)]));
@@ -40,6 +42,13 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
             Layer.provide(NodeServices.layer),
             Layer.provide(FetchHttpClient.layer),
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+            Layer.provide(
+              Layer.succeed(DictationLog.DictationLog, {
+                transcribed: (transcription) => Effect.sync(() => void logged.push(transcription)),
+                trackCleanup: (_transcript, _model, cleanup) => cleanup,
+                usage: () => Effect.succeed({ buckets: [] }),
+              }),
+            ),
             Layer.provide(
               Layer.succeed(
                 SecretResolver.SecretResolver,
@@ -81,6 +90,16 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
       yield* Effect.flip(transcribe(new Uint8Array(3)));
       expect(upstream).not.toHaveBeenCalled();
       expect(yield* transcribe()).toBe("hello");
+      // Only the request that returned text is a dictation.
+      expect(logged).toEqual([
+        {
+          transcript: "hello",
+          audioMs: 0.125,
+          model: expect.stringMatching(new RegExp(`^${provider}/`)),
+          kind: "batch",
+          language: "en",
+        },
+      ]);
       const [url, init] = upstream.mock.calls[0]!;
       expect(String(url)).toBe(
         {
