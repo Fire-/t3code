@@ -1050,6 +1050,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentId,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
+    threadId: activeThreadId ?? undefined,
     openFile: (fileId: string) => {
       if (composerFiles.some((file) => file.id === fileId)) {
         setPreviewFileId(fileId);
@@ -2452,6 +2453,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentId,
     projectId: activeProjectId,
     projectName,
+    threadId: activeThreadId,
     ownerKey: questionAttachmentTarget ?? composerDraftTargetKey,
     disabled: dictationDisabled,
     label: activeThread?.title ?? null,
