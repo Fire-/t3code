@@ -12,7 +12,12 @@ import {
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
-import { resolveSpeechPresentation, StopGlyph, useQuietNoSpeech } from "./ComposerSpeechButton";
+import {
+  DiscardRecordingButton,
+  resolveSpeechPresentation,
+  StopGlyph,
+  useQuietNoSpeech,
+} from "./ComposerSpeechButton";
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
 import { VOICE_LEVEL_PILL_METER, VOICE_LEVEL_PILL_SURFACE } from "./VoiceInputPill";
 import { VoiceLevelLine } from "./VoiceLevelLine";
@@ -25,7 +30,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const gt = useGT();
   const m = useMessages();
   const { session } = useRetainedVoiceInputSession(useVoiceTranscriptionDestination());
-  const { state, target } = useVoiceInputSessionSnapshot(session);
+  const { state, target, reconnecting } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   // The draft's own composer shows this note while it is on screen; off screen it shows here.
   const heardNothing = useQuietNoSpeech(
@@ -38,7 +43,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const status =
     target.attachRecording && state.phase === "transcribing"
       ? gt`Saving…`
-      : (resolveSpeechPresentation(state, null, m).status ?? "");
+      : (resolveSpeechPresentation(state, null, m, reconnecting).status ?? "");
 
   return (
     <div className="pointer-events-none fixed inset-x-0 top-3 z-100 flex justify-center px-4">
@@ -88,6 +93,11 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
             />
           </SharedTooltipTrigger>
         )}
+        {reconnecting ? (
+          <span role="status" className="ps-1 pe-2 text-sm text-muted-foreground">
+            {status}
+          </span>
+        ) : null}
         {heardNothing ? (
           <span role="status" className="px-3 text-sm text-muted-foreground">
             {gt`No speech heard`}
@@ -118,6 +128,8 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
           >
             <StopGlyph />
           </SharedTooltipTrigger>
+        ) : reconnecting ? (
+          <DiscardRecordingButton onDiscard={() => session.cancel()} />
         ) : (
           <span
             role="status"
