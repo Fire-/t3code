@@ -12,7 +12,7 @@ import remarkMath from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
+import { DEFAULT_HOSTED_APP_URL, SHARE_LINK_APP_URL } from "./connectAuth.ts";
 import { decodeMarkdownString, UNFINISHED_DRIVE_PATH } from "./markdownLinks.ts";
 import { scanRawHtmlAnchors } from "./markdownRawHtmlAnchors.ts";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
@@ -21,9 +21,14 @@ import { parseUrl } from "./url.ts";
 export const THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
-const HOSTED_PREFIX = `${DEFAULT_HOSTED_APP_URL}/threads/`;
+const HOSTED_PREFIXES = [DEFAULT_HOSTED_APP_URL, SHARE_LINK_APP_URL].map(
+  (origin) => `${origin}/threads/`,
+);
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
+const HOSTED_PREFIX_PATTERN = HOSTED_PREFIXES.map((prefix) =>
+  prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"),
+).join("|");
+const HOSTED_LINK = `(?:${HOSTED_PREFIX_PATTERN})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
 // GFM autolinks drop these after a URL, so a `?` followed only by them ends a sentence.
 const TRAILING_PUNCTUATION = String.raw`[?!.,:;*_~'")]`;
 // A redirect target belongs to the surrounding URL. Do not shorten an unrecognized URL
@@ -131,8 +136,9 @@ export function parseThreadLinkHref(
   href: string,
   appOrigins: ReadonlyArray<string> = [],
 ): ThreadLink | null {
-  if (href.startsWith(HOSTED_PREFIX)) {
-    return parseHostedThreadLinkPath(href.slice(HOSTED_PREFIX.length));
+  const hostedPrefix = HOSTED_PREFIXES.find((prefix) => href.startsWith(prefix));
+  if (hostedPrefix !== undefined) {
+    return parseHostedThreadLinkPath(href.slice(hostedPrefix.length));
   }
   if (appOrigins.length > 0 && /^https?:/i.test(href)) return parseAppThreadLink(href, appOrigins);
   if (href.startsWith(V1_PREFIX)) {
@@ -269,7 +275,10 @@ export function formatHostedThreadLink(
 }
 
 export function hasThreadLinks(markdown: string): boolean {
-  return markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) || markdown.includes(HOSTED_PREFIX);
+  return (
+    markdown.includes(`${THREAD_LINK_PROTOCOL}://v`) ||
+    HOSTED_PREFIXES.some((prefix) => markdown.includes(prefix))
+  );
 }
 
 /** Every thread the markdown's links can name, so their titles are keyed reads. */
@@ -440,7 +449,7 @@ function labeledLink(source: string, events: Event[], index: number): InlineNode
     } else if (token.type === "resourceTitle") {
       return { type: "link" };
     } else if (token.type === "resourceDestinationString") {
-      if (source.startsWith(HOSTED_PREFIX, token.start.offset)) {
+      if (HOSTED_PREFIXES.some((prefix) => source.startsWith(prefix, token.start.offset))) {
         href = decodeMarkdownString(source.slice(token.start.offset, token.end.offset));
       } else {
         cursor = token.start.offset;
@@ -471,7 +480,7 @@ function appendInlineNodes(nodes: InlineNode[], source: string, events: Event[])
     } else if (type === "autolink") {
       nodes.push({ type: "link", span: { start, end, href: source.slice(start + 1, end - 1) } });
     } else if (type === "literalAutolink") {
-      if (source.startsWith(HOSTED_PREFIX, start)) {
+      if (HOSTED_PREFIXES.some((prefix) => source.startsWith(prefix, start))) {
         nodes.push({ type: "text", start, end, autolink: true });
       }
     } else if ((type === "emphasis" || type === "strong") && source[start] === "_") {
