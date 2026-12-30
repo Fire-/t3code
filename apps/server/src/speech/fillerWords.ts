@@ -15,11 +15,17 @@ const UNIVERSAL_FILLER_WORDS = [
 ] as const;
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
-  en: ["um", "ah", "eh"],
+  en: ["um", "eh"],
   de: ["äh", "ähm"],
   fr: ["euh"],
   pl: ["yyy", "yyyy", "eee", "eeee"],
 };
+
+// "Ah" that opens a sentence is an interjection ("Ah, I see"); inside one it is a hesitation.
+const LANGUAGE_MID_SENTENCE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
+  en: ["ah"],
+};
+const NOT_SENTENCE_START = "(?<!(?:^|[.!?\\n])[\\s\"'“‘(\\[]*)";
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -39,9 +45,18 @@ function getFillerPattern(baseLanguage: string | undefined, cuePattern: string |
       ...UNIVERSAL_FILLER_WORDS,
       ...(baseLanguage ? (LANGUAGE_FILLER_WORDS[baseLanguage] ?? []) : []),
     ];
+    const midSentence = baseLanguage
+      ? (LANGUAGE_MID_SENTENCE_FILLER_WORDS[baseLanguage] ?? [])
+      : [];
+    const fillers = [
+      ...words.map(escapeRegex),
+      ...(midSentence.length > 0
+        ? [`${NOT_SENTENCE_START}(?:${midSentence.map(escapeRegex).join("|")})`]
+        : []),
+    ];
     const cue = `(?:${cuePattern || "(?!)"})(?!${WORD_CHARACTER})`;
     // A dot inside a name such as hmm.ai is not a sentence end.
-    const filler = `(?!${cue})(?:${words.map(escapeRegex).join("|")})(?!\\.?${WORD_CHARACTER})`;
+    const filler = `(?!${cue})(?:${fillers.join("|")})(?!\\.?${WORD_CHARACTER})`;
     const notCue = `(?!(?<!${WORD_CHARACTER})${cue})`;
     const comma = `${notCue}[${COMMA}]`;
     // An ASCII mark glued to what follows starts the next token: !important, :root, !=, :).
