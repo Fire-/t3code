@@ -501,6 +501,7 @@ export type PricedRecord = Pick<
   UsageRecord,
   | "model"
   | "rateModel"
+  | "rateModelFallbacks"
   | "totals"
   | "cacheCreation1hTokens"
   | "speed"
@@ -510,7 +511,13 @@ export type PricedRecord = Pick<
 
 function recordRate(table: RateTable, record: PricedRecord): ModelRate | null {
   const rate = record.rateModel === undefined ? null : lookupRate(table, record.rateModel);
-  return rate ?? lookupRate(table, record.model);
+  const own = rate ?? lookupRate(table, record.model);
+  if (own !== null || record.rateModelFallbacks === undefined) return own;
+  for (const model of record.rateModelFallbacks) {
+    const fallback = lookupRate(table, model);
+    if (fallback !== null) return fallback;
+  }
+  return null;
 }
 
 export interface PricedUsageWithSavings {
