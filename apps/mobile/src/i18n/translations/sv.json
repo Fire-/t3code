@@ -8113,6 +8113,8 @@
   "9ea1c61ee470a5d0": "Tills gränserna återställs",
   "64f91061df466ddd": "Mergade trådar",
   "9ec4c5788463d501": "När pull requesten slås samman",
+  "cf095d64865e20dd": "Settle agent-launched threads when they finish",
+  "bfcfcffc106d3154": "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
   "8c5f6263e3458e35": "Inaktiva trådar",
   "8c7d0167b103bc16": "Efter dagar utan aktivitet",
   "388f38e8ab00ab3f": "Behåll trådar med en PR",

@@ -3320,7 +3320,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             dispatchMode: { type: "start_immediately" },
           });
           const request = {
-            threads: [{ target: { driverKind: driver, model } }],
+            threads: [{ target: { driverKind: driver, model }, settleWhenDone: false }],
             clientRequestId: "create-retry",
           };
           const first = yield* service.createThreads(scope, request);
@@ -3354,6 +3354,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const before = yield* orchestrator.getThreadProjection(child.threadId);
           assert.deepEqual(before.runs[0]?.modelSelection, savedSelection);
           assert.deepEqual(before.thread.launchedFrom, { threadId: scope.thread!.threadId });
+          assert.isFalse(before.thread.settleWhenDone);
           assert.equal(before.messages.length, 1);
           const emptyRequest = { ...request, clientRequestId: "empty" };
           const empty = yield* service.createThreads(scope, emptyRequest);
