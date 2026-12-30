@@ -1,6 +1,6 @@
 import type { WrappedReport } from "@t3tools/shared/wrappedReport";
 
-import { FAMILIES, familyColor, familyLogo, familyName, shownFamilies } from "./families";
+import { familyColor, familyLogo, programsOf, shownPrograms } from "./families";
 import {
   CARD_INSET,
   type CardFrame,
@@ -158,15 +158,18 @@ export function buildShareCard(
   const families = report.families;
   if (families) {
     let lx = hero.x + pad;
-    for (const family of shownFamilies(families)) {
-      const mark = familyLogo(family);
-      if (!mark) continue;
-      const label = familyName(family);
-      const width = 35 + measure(label, 25, 600, -0.02);
+    const programs = programsOf(families);
+    for (const { logo: mark, name: label, dark } of shownPrograms(families)) {
+      // "Others" has no name here.
+      if (!label) continue;
+      const gap = mark ? 35 : 0;
+      const width = gap + measure(label, 25, 600, -0.02);
       if (lx + width > hero.x + pad + heroW) break;
-      drawLogo(mark, lx, chartTop - 1, 26, familyColor(family, true));
+      if (mark) drawLogo(mark, lx, chartTop - 1, 26, dark);
       o.push(
-        text(lx + 35, chartTop + 21, label, 25, 600, "rgba(244,239,230,.86)", { track: -0.02 }),
+        text(lx + gap, chartTop + 21, label, 25, 600, mark ? "rgba(244,239,230,.86)" : dark, {
+          track: -0.02,
+        }),
       );
       lx += width + 30;
     }
@@ -178,8 +181,8 @@ export function buildShareCard(
       const x = hero.x + pad + index * step;
       let y = chartBottom;
       if (shares) {
-        for (const family of FAMILIES) {
-          const height = (shares[family] ?? 0) * room;
+        for (const { id, dark } of programs) {
+          const height = (shares[id] ?? 0) * room;
           if (height < 1) continue;
           y -= height;
           o.push({
@@ -189,7 +192,7 @@ export function buildShareCard(
             w: step - 8,
             h: Math.max(1, height - 4),
             r: 7,
-            fill: familyColor(family, true),
+            fill: dark,
           });
         }
       }

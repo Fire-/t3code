@@ -2,7 +2,10 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
-/** Who made a model, or for other labs' models the provider that ran it. */
+/**
+ * Who made a model. `other` is a lab with no mark of its own. Older servers also send the provider
+ * that ran another lab's model, which readers treat as `other`.
+ */
 export const WrappedFamily = Schema.Literals([
   "claude",
   "codex",
@@ -13,6 +16,8 @@ export const WrappedFamily = Schema.Literals([
   "muse",
   "pi",
   "fx",
+  "droid",
+  "prime",
   "other",
 ]);
 export type WrappedFamily = typeof WrappedFamily.Type;
@@ -27,7 +32,7 @@ const WrappedMillis = NonNegativeInt;
 /**
  * When things happened on one machine in the Wrapped year. Peaks, medians and shares cannot be
  * combined from finished numbers, so machines send times and the client counts once. It holds no
- * prompt text, titles, projects or unlisted model names.
+ * prompt text, titles or projects, and no unlisted model names except Droid's and Prime's.
  */
 export const WrappedHistory = Schema.Struct({
   threads: Schema.Array(Schema.String),
@@ -37,7 +42,10 @@ export const WrappedHistory = Schema.Struct({
     Schema.Struct({
       t: WrappedIndex,
       at: WrappedMillis,
+      /** The maker, or the provider for another lab's model: what clients without `p` colour by. */
       f: WrappedFamily,
+      /** The driver that ran the prompt. Older servers omit it. */
+      p: Schema.optionalKey(TrimmedNonEmptyString),
       m: Schema.optionalKey(WrappedIndex),
       phone: Schema.optionalKey(Schema.Literal(1)),
       /** Set for answers to agents and slash commands, which only count in comparisons. */
@@ -48,19 +56,24 @@ export const WrappedHistory = Schema.Struct({
   settled: Schema.Array(Schema.Tuple([WrappedIndex, WrappedMillis])),
   /** Thread, start and end of every provider turn that finished in the compared days. */
   turns: Schema.Array(Schema.Tuple([WrappedIndex, WrappedMillis, WrappedMillis])),
-  /** Tasks agents handed to other agents. */
+  /**
+   * Tasks agents handed to other agents. `native` ones went to a child the agent's own program
+   * started; they are left out of comparisons, whose other numbers never had them.
+   */
   tasks: Schema.Array(
     Schema.Struct({
       t: WrappedIndex,
       at: WrappedMillis,
       from: Schema.optionalKey(WrappedIndex),
       to: Schema.optionalKey(WrappedIndex),
+      native: Schema.optionalKey(Schema.Literal(1)),
     }),
   ),
   /**
    * API-price USD per thread and model, from T3 Code's own turns. Omitted when rates could not
    * load so clients re-read later; `items` is empty when rates loaded with no priced turns.
-   * `m` is omitted for unlisted models so private names never leave the machine.
+   * `m` is omitted for unlisted models so private names never leave the machine, except Droid's and
+   * Prime's.
    */
   spend: Schema.optionalKey(
     Schema.Struct({
@@ -95,6 +108,13 @@ export const WrappedHistory = Schema.Struct({
   namesRetired: Schema.optionalKey(Schema.Literal(1)),
   /** Set since prompts that open with a file path count. A saved year without it is read again. */
   countsPaths: Schema.optionalKey(Schema.Literal(1)),
+  /** Set since Droid's and Prime's models have names. */
+  namesByProvider: Schema.optionalKey(Schema.Literal(1)),
+  /**
+   * Set since prompts say which driver ran them and models only their maker. A saved year without
+   * it is read again, so a server also leaves it off a year it could only partly read.
+   */
+  programs: Schema.optionalKey(Schema.Literal(1)),
 });
 export type WrappedHistory = typeof WrappedHistory.Type;
 

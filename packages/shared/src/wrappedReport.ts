@@ -25,6 +25,8 @@ const DRIVER_FAMILY: Readonly<Record<string, WrappedFamily>> = {
   muse: "muse",
   pi: "pi",
   fx: "fx",
+  droid: "droid",
+  "prime-agent": "prime",
 };
 
 /**
@@ -42,14 +44,66 @@ export const WRAPPED_VENDOR_NAMES: Readonly<Record<string, string>> = {
 export const retiredVendorName = (driver: string | null) =>
   driver === "grok" ? WRAPPED_VENDOR_NAMES[driver] : undefined;
 
-export function wrappedFamilyOf(driver: string | null, model: string): WrappedFamily {
+const familyNamedBy = (id: string): WrappedFamily | undefined => {
+  // Only the model's own name: a provider path such as `ollama/` says nothing of its maker.
+  const model = id.slice(id.lastIndexOf("/") + 1);
   if (/claude/i.test(model)) return "claude";
   if (/gemini/i.test(model)) return "gemini";
   if (/gpt|codex/i.test(model)) return "codex";
   if (/grok/i.test(model)) return "cursor";
-  if (/muse/i.test(model)) return "muse";
-  return (driver !== null && DRIVER_FAMILY[driver]) || "other";
+  // Meta's mark is the one Muse Code ships with.
+  if (/muse|llama/i.test(model)) return "muse";
+  return undefined;
+};
+
+export function wrappedFamilyOf(driver: string | null, model: string): WrappedFamily {
+  return familyNamedBy(model) ?? ((driver !== null && DRIVER_FAMILY[driver]) || "other");
 }
+
+/**
+ * Who made a model, never the program that ran it. Providers that go by their own name for models
+ * they do not disclose count as the maker.
+ */
+export function wrappedMakerOf(driver: string | null, model: string): WrappedFamily {
+  const vendor = driver !== null && WRAPPED_VENDOR_NAMES[driver] !== undefined;
+  return familyNamedBy(model) ?? (vendor ? DRIVER_FAMILY[driver]! : "other");
+}
+
+/** A driver kind, or `other` when nothing says which program ran something. */
+export type WrappedProgram = string;
+
+/** Antigravity is Google's program for Gemini, and the retired Grok driver is Grok Build. */
+const PROGRAM_ALIASES: Readonly<Record<string, string>> = {
+  antigravity: "gemini",
+  grok: "cursor",
+};
+
+const wrappedProgramOf = (driver: string): WrappedProgram => PROGRAM_ALIASES[driver] ?? driver;
+
+/** An older server's prompt says only its family. */
+const FAMILY_PROGRAMS: Readonly<Record<WrappedFamily, WrappedProgram>> = {
+  claude: "claudeAgent",
+  codex: "codex",
+  gemini: "gemini",
+  cursor: "cursor",
+  opencode: "opencode",
+  kiro: "kiro",
+  muse: "muse",
+  pi: "pi",
+  fx: "fx",
+  droid: "droid",
+  prime: "prime-agent",
+  other: "other",
+};
+
+/** Older servers give another lab's model the provider that ran it. */
+const PROGRAM_ONLY_FAMILIES: ReadonlySet<WrappedFamily> = new Set([
+  "opencode",
+  "pi",
+  "fx",
+  "droid",
+  "prime",
+]);
 
 /**
  * "Claude Opus 5.5" and "Gemini 3.8 Flash (High)" are "Opus 5.5" and "Gemini 3.8 Flash" here.
@@ -149,10 +203,11 @@ export interface WrappedReport {
   readonly settledThreads: number;
   /** Prompts on every active day, oldest first. */
   readonly daily: ReadonlyArray<{ readonly day: string; readonly prompts: number }>;
+  /** Which programs ran the prompts, per period. */
   readonly families?: ReadonlyArray<{
     readonly start: string;
-    /** Shares from 0 to 1, of the families used; null when the period has too little to show. */
-    readonly shares: Readonly<Partial<Record<WrappedFamily, number>>> | null;
+    /** Shares from 0 to 1, of the programs used; null when the period has too little to show. */
+    readonly shares: Readonly<Record<WrappedProgram, number>> | null;
   }>;
   /** The most prompted model of each day, and for how many days each one was that. */
   readonly mainModel?: {
@@ -165,6 +220,8 @@ export interface WrappedReport {
     readonly to: WrappedModel;
     readonly tasks: number;
   }>;
+  /** Droid's and Prime's children left out of the handoffs because their model was not found. */
+  readonly childrenWithoutModel?: number;
   readonly promptsPerDay?: WrappedTrend;
   readonly hours?: {
     /** Prompts in each local hour, midnight first. */
@@ -221,10 +278,10 @@ export interface WrappedReport {
     readonly topPercent?: number;
     /** Single highest-spend day across all machines. */
     readonly peakDay?: { readonly day: string; readonly usd: number };
-    /** Set when one family led prompts in the priced window while another took the majority of spend. */
+    /** Set when one program led prompts in the priced window while another took the majority of spend. */
     readonly contrast?: {
-      readonly promptFamily: WrappedFamily;
-      readonly spendFamily: WrappedFamily;
+      readonly promptProgram: WrappedProgram;
+      readonly spendProgram: WrappedProgram;
       readonly spendShare: number;
     };
   };
@@ -250,7 +307,7 @@ interface Sent {
   readonly fromPhone: boolean;
   /** False for answers to agents and for slash commands, which buttons also send. */
   readonly typed: boolean;
-  readonly family: WrappedFamily;
+  readonly program: WrappedProgram;
   readonly model: WrappedModel | undefined;
 }
 
@@ -264,10 +321,12 @@ interface Task {
   readonly endedAt: number;
   readonly from: WrappedModel | undefined;
   readonly to: WrappedModel | undefined;
+  readonly native: boolean;
 }
 
 interface SpendItem {
   readonly threadId: string;
+  readonly program: WrappedProgram | undefined;
   readonly model: WrappedModel | undefined;
   readonly usd: number;
 }
@@ -576,8 +635,8 @@ function familyShares(
     shares: enough
       ? Object.fromEntries(
           Array.from(
-            Map.groupBy(prompts, (prompt) => prompt.family),
-            ([family, list]) => [family, list.length / prompts.length],
+            Map.groupBy(prompts, (prompt) => prompt.program),
+            ([program, list]) => [program, list.length / prompts.length],
           ),
         )
       : null,
@@ -671,15 +730,15 @@ function mergeHistories(histories: ReadonlyArray<WrappedHistory>) {
     // Older servers and years saved earlier can spell a model another way.
     const models = history.models.map(({ name, family }) => ({
       name: wrappedModelName(name),
-      family,
+      family: PROGRAM_ONLY_FAMILIES.has(family) ? ("other" as const) : family,
     }));
     const model = (index: number | undefined) => (index === undefined ? undefined : models[index]);
-    for (const { t, at, f, m, phone, untyped } of history.prompts) {
+    for (const { t, at, f, p, m, phone, untyped } of history.prompts) {
       if (!isNew("prompt", thread(t), at)) continue;
       prompts.push({
         threadId: thread(t),
         sentAt: at,
-        family: f,
+        program: wrappedProgramOf(p ?? FAMILY_PROGRAMS[f]),
         model: model(m),
         fromPhone: phone === 1,
         typed: untyped !== 1,
@@ -694,9 +753,15 @@ function mergeHistories(histories: ReadonlyArray<WrappedHistory>) {
         turns.push({ threadId: thread(t), startedAt, endedAt, mayHidePrompts });
       }
     }
-    for (const { t, at, from, to } of history.tasks) {
+    for (const { t, at, from, to, native } of history.tasks) {
       if (!isNew("task", thread(t), at)) continue;
-      tasks.push({ threadId: thread(t), endedAt: at, from: model(from), to: model(to) });
+      tasks.push({
+        threadId: thread(t),
+        endedAt: at,
+        from: model(from),
+        to: model(to),
+        native: native === 1,
+      });
     }
     if (history.spend) {
       if (history.spend.since > 0 && history.spend.since < spendSince) {
@@ -708,7 +773,8 @@ function mergeHistories(histories: ReadonlyArray<WrappedHistory>) {
         const key = `${threadId}\n${named?.name ?? ""}\n${item.d ?? ""}`;
         const existing = spendByKey.get(key);
         if (!existing || item.usd > existing.usd) {
-          spendByKey.set(key, { threadId, model: named, usd: item.usd });
+          const program = item.d ? wrappedProgramOf(item.d) : undefined;
+          spendByKey.set(key, { threadId, program, model: named, usd: item.usd });
         }
       }
       for (const [t, dayMs, usd] of history.spend.byDay ?? []) {
@@ -748,9 +814,10 @@ function spendReport(
   let totalUsd = 0;
   let unlistedUsd = 0;
   const byModel = new Map<string, { model: WrappedModel; usd: number }>();
-  const byFamily = new Map<WrappedFamily, number>();
+  const byProgram = new Map<WrappedProgram, number>();
   for (const item of items) {
     totalUsd += item.usd;
+    if (item.program) byProgram.set(item.program, (byProgram.get(item.program) ?? 0) + item.usd);
     if (!item.model) {
       unlistedUsd += item.usd;
       continue;
@@ -758,7 +825,6 @@ function spendReport(
     const existing = byModel.get(item.model.name);
     if (existing) existing.usd += item.usd;
     else byModel.set(item.model.name, { model: item.model, usd: item.usd });
-    byFamily.set(item.model.family, (byFamily.get(item.model.family) ?? 0) + item.usd);
   }
   if (totalUsd < MIN_SPEND_USD) return undefined;
   const sorted = Array.from(byModel.values()).sort((a, b) => b.usd - a.usd);
@@ -767,27 +833,23 @@ function spendReport(
 
   // Only compare prompt leader vs spend leader inside the priced window.
   const windowPrompts = prompts.filter((prompt) => prompt.sentAt >= sinceAt);
-  const [topPromptFamily] = Array.from(
-    Map.groupBy(windowPrompts, (prompt) => prompt.family),
-    ([family, list]) => ({ family, count: list.length }),
+  const [topPrompt] = Array.from(
+    Map.groupBy(windowPrompts, (prompt) => prompt.program),
+    ([program, list]) => ({ program, count: list.length }),
   ).sort((a, b) => b.count - a.count);
-  const [topSpendFamily] = Array.from(byFamily, ([family, usd]) => ({ family, usd })).sort(
+  const [topSpend] = Array.from(byProgram, ([program, usd]) => ({ program, usd })).sort(
     (a, b) => b.usd - a.usd,
   );
-  const spendShare = topSpendFamily ? topSpendFamily.usd / totalUsd : 0;
+  const spendShare = topSpend ? topSpend.usd / totalUsd : 0;
   const contrast =
-    topPromptFamily &&
-    topSpendFamily &&
-    topPromptFamily.family !== topSpendFamily.family &&
-    // Other providers have no name to put in the sentence.
-    topPromptFamily.family !== "other" &&
-    topSpendFamily.family !== "other" &&
+    topPrompt &&
+    topSpend &&
+    topPrompt.program !== topSpend.program &&
+    // An unknown program has no name to put in the sentence.
+    topPrompt.program !== "other" &&
+    topSpend.program !== "other" &&
     spendShare >= 0.55
-      ? {
-          promptFamily: topPromptFamily.family,
-          spendFamily: topSpendFamily.family,
-          spendShare,
-        }
+      ? { promptProgram: topPrompt.program, spendProgram: topSpend.program, spendShare }
       : undefined;
 
   const dailySpend = new Map<string, number>();
@@ -880,6 +942,9 @@ export function buildWrappedReport(
   });
   const first = prompts[0];
   const ownThreads = new Set(prompts.map((prompt) => prompt.threadId));
+  const childrenWithoutModel = history.tasks.filter(
+    (task) => task.native && !(task.from && task.to),
+  ).length;
   const settledThreads = history.settled.filter(({ threadId }) => ownThreads.has(threadId));
   const withModel = prompts.flatMap((prompt): ModelPrompt[] =>
     prompt.model === undefined ? [] : [{ ...prompt, model: prompt.model }],
@@ -932,7 +997,7 @@ export function buildWrappedReport(
   rank(
     "tasksHandedOff",
     "handoffs",
-    history.tasks.filter((task) => task.endedAt >= comparedFrom).length,
+    history.tasks.filter((task) => !task.native && task.endedAt >= comparedFrom).length,
   );
   const [busiest, second] = Array.from(
     Map.groupBy(
@@ -980,7 +1045,7 @@ export function buildWrappedReport(
   );
   rankings.sort((a, b) => a.topPercent - b.topPercent);
   const runs = workingRuns(history.turns);
-  const families = new Set(prompts.map((prompt) => prompt.family));
+  const programs = new Set(prompts.map((prompt) => prompt.program));
   const hours = hoursOfDay(prompts);
 
   const optional = {
@@ -1003,6 +1068,7 @@ export function buildWrappedReport(
     families: familyShares(periods, unit),
     mainModel: mainModel(withModel),
     handoffs: handoffs(history.tasks, ownThreads),
+    ...(childrenWithoutModel > 0 ? { childrenWithoutModel } : {}),
     promptsPerDay: trend(periods, unit),
     hours,
     startedBeforePercent:
@@ -1015,7 +1081,7 @@ export function buildWrappedReport(
     rankings,
     title: rankings[0]
       ? RANKING_TITLE[rankings[0].stat]
-      : families.size >= 3
+      : programs.size >= 3
         ? "freeAgent"
         : "regular",
     ...(Object.fromEntries(
