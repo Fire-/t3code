@@ -74,6 +74,16 @@ export const ClientActivityReportInput = Schema.Struct({
   appState: Schema.optionalKey(Schema.Literals(["active", "inactive", "background", "unknown"])),
   lowPowerMode: Schema.optionalKey(BackgroundBooleanState),
   scopes: Schema.Array(BackgroundScope),
+  /**
+   * The threads on screen in this client's focused window, and how long ago that window last
+   * had pointer, key, touch or wheel input. Absent when no such window shows a thread.
+   */
+  watching: Schema.optionalKey(
+    Schema.Struct({
+      threadIds: Schema.Array(ThreadId).check(Schema.isMaxLength(16)),
+      inputAgeMs: Schema.Number,
+    }),
+  ),
   ttlMs: Schema.optionalKey(Schema.Number),
   observedAt: Schema.DateTimeUtc,
 });
@@ -90,6 +100,9 @@ export const ClientActivityLease = Schema.Struct({
   appState: Schema.optionalKey(Schema.Literals(["active", "inactive", "background", "unknown"])),
   lowPowerMode: Schema.optionalKey(BackgroundBooleanState),
   scopes: Schema.Array(BackgroundScope),
+  watching: Schema.optionalKey(
+    Schema.Struct({ threadIds: Schema.Array(ThreadId), lastInputAt: Schema.DateTimeUtc }),
+  ),
   updatedAt: Schema.DateTimeUtc,
   expiresAt: Schema.DateTimeUtc,
 });

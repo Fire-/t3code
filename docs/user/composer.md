@@ -27,6 +27,7 @@ Files upload to the environment's machine as soon as you attach them, and all up
 
 - **Web and desktop**: Drag, paste, or pick files. Reloading before an upload finishes requires re-attaching.
 - **Mobile**: Pick files, share into T3 Code via the system share sheet, or drag images in Android split screen.
+- **Web app installed on Android**: Share a link, text or files into T3 Code from any app. Pick a recent thread, a project or a new scratch thread, add a message if you like, then choose **Send**, or **Open in composer** to edit first. A link is sent with the page's title and description, which your T3 Code server fetches. This needs an HTTPS address, and you must have opened T3 Code once. If T3 Code is missing from the share sheet after an update, reinstall the web app. Shares you haven't used wait at `/share` for 7 days (the newest 10), and each shared file can be up to 50 MB.
 
 In the desktop app, when the thread's environment runs on this computer, drag a
 folder onto the composer or choose **Folder…** from the attach button to add its

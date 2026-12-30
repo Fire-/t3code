@@ -4,7 +4,7 @@ import {
   type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { ClientActivityReportInput } from "@t3tools/contracts/background";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -36,6 +36,7 @@ import {
   observeBackgroundActivitySubscription,
   retainedBackgroundScopes,
 } from "./backgroundActivityReporter.ts";
+import { retainWatchedThread } from "./watchedThreads.ts";
 
 describe("wasRecentlyInteracted", () => {
   it.effect("retains an observed subscription until its returned finalizer runs", () =>
@@ -97,6 +98,35 @@ describe("layer", () => {
     vi.unstubAllGlobals();
   });
 
+  it.effect("says which threads a focused window shows, and when it last had input", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-watching-test");
+      const threadId = ThreadId.make("thread-a");
+      const entries = yield* SubscriptionRef.make(new Map([[environmentId, { enabled: true }]]));
+      const registry = EnvironmentRegistry.EnvironmentRegistry.of({
+        entries,
+        run: (_environmentId: EnvironmentId, effect: Effect.Effect<void>) => effect,
+      } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+      yield* Layer.build(
+        layer.pipe(Layer.provide(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, registry))),
+      );
+      const release = retainWatchedThread(environmentId, threadId, window);
+      yield* TestClock.adjust("1 second");
+      // Nobody has touched it yet.
+      expect(reports.at(-1)?.watching).toBeUndefined();
+
+      windowTarget.dispatchEvent(new Event("pointerdown"));
+      yield* TestClock.adjust("1 second");
+      expect(reports.at(-1)?.watching?.threadIds).toEqual([threadId]);
+      expect(reports.at(-1)?.watching?.inputAgeMs).toBeLessThan(1_000);
+
+      focused = false;
+      windowTarget.dispatchEvent(new Event("blur"));
+      yield* TestClock.adjust("1 second");
+      expect(reports.at(-1)?.watching).toBeUndefined();
+      release();
+    }),
+  );
   // As when an environment's connection is torn down while its report is in flight.
   it.effect("keeps reporting after a report is interrupted", () =>
     Effect.gen(function* () {

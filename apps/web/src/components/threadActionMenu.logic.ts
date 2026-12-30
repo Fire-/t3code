@@ -25,7 +25,10 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "notification-icon"
   | "mark-unread"
+  | "follow"
+  | "unfollow"
   | "organize"
   | "hand-off"
   | "share-guest"
@@ -113,10 +116,14 @@ export interface ThreadActionMenuState {
   readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
+  /** The thread's machine stores a notification symbol per thread. */
+  readonly canSetSymbol?: boolean;
   readonly grouped?: boolean;
   /** The groups this thread can join. */
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
+  /** Whether this client follows the thread. Omitted where following does nothing. */
+  readonly isFollowed?: boolean;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -172,6 +179,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "follow",
+    "unfollow",
     "share-guest",
     "copy",
     "copy-path",
@@ -420,6 +429,19 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    ...(state.isFollowed === undefined
+      ? []
+      : [
+          state.isFollowed
+            ? {
+                id: "unfollow" as const,
+                label: resolve(msg("Stop following on this device")),
+              }
+            : {
+                id: "follow" as const,
+                label: resolve(msg("Follow on this device")),
+              },
+        ]),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -485,6 +507,9 @@ export function buildSidebarThreadMenuItems(
               disabled: state.isRegeneratingTitle,
             },
           ]
+        : []),
+      ...(state.canSetSymbol
+        ? [{ id: "notification-icon" as const, label: resolve(msg("Notification icon…")) }]
         : []),
       ...submenuOrSingle(
         {
@@ -622,9 +647,33 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.canSetSymbol
+      ? [
+          {
+            id: "notification-icon" as const,
+            label: resolve(msg("Notification icon…")),
+            icon: "image",
+          },
+        ]
+      : []),
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
+    ...(state.isFollowed === undefined
+      ? []
+      : [
+          state.isFollowed
+            ? {
+                id: "unfollow" as const,
+                label: resolve(msg("Stop following on this device")),
+                icon: "bell-off",
+              }
+            : {
+                id: "follow" as const,
+                label: resolve(msg("Follow on this device")),
+                icon: "bell",
+              },
+        ]),
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),
