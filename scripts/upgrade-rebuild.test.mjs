@@ -108,6 +108,11 @@ beforeEach(() => {
   write(NodePath.join(repo, "shared.txt"), "base\n");
   write(NodePath.join(repo, "pnpm-lock.yaml"), "lock 1\n");
   write(NodePath.join(repo, "scripts/regenerate-catalogs.sh"), 'echo catalogs >> "$LOG"\n');
+  write(
+    NodePath.join(repo, "scripts/git-commit-retry.sh"),
+    NodeFS.readFileSync(NodePath.join(import.meta.dirname, "git-commit-retry.sh"), "utf8"),
+    { mode: 0o755 },
+  );
   git("add", ".");
   git("commit", "--quiet", "--no-verify", "-m", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -187,7 +192,7 @@ process.exit(1);
 describe("rebuild-local with two overlays that change the agent context budget", () => {
   beforeEach(() => {
     git("checkout", "--quiet", "local");
-    for (const script of ["upgrade-budget.mjs", "upgrade-sandbox.mjs"])
+    for (const script of ["upgrade-budget.mjs", "upgrade-sandbox.mjs", "git-commit-retry.sh"])
       write(
         NodePath.join(repo, "scripts", script),
         NodeFS.readFileSync(NodePath.join(import.meta.dirname, script), "utf8"),
