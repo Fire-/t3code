@@ -37,6 +37,22 @@ describe("sourceControlClients.parseChangeRequestUrl", () => {
     });
   });
 
+  it("reads a Tangled pull request on either domain, not as Forgejo's /pulls/", () => {
+    for (const url of [
+      "https://tangled.org/tangled.org/core/pulls/5053",
+      "https://tangled.org/tangled.org/core/pulls/5053/latest",
+      "https://tangled.sh/@tangled.org/core/pulls/5053",
+    ]) {
+      expect(parse(url), url).toEqual({
+        host: "tangled.org",
+        repository: "tangled.org/core",
+        number: 5053,
+      });
+      expect(kindOf(url), url).toBe("tangled");
+    }
+    expect(kindOf("https://codeberg.org/owner/repo/pulls/7")).toBe("forgejo");
+  });
+
   it("reads a Cursor Origin pull request under Origin's git host, not as GitHub's /pull/", () => {
     for (const url of [
       "https://cursor.com/codebase/Acme.Team/Web-App/pull/42",
