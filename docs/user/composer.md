@@ -25,6 +25,10 @@ Find queued messages below the conversation or above the mobile composer. **Edit
 
 After a stop or restart, choose **Resume** in an empty composer to release paused messages. Mobile queues offline and resumes uploads on reconnect.
 
+## Questions while you are writing
+
+On web and desktop, a question from the agent does not replace a message you are writing or dictating. A bar above the composer shows how many questions are waiting. Select **Open** to answer; your draft comes back afterwards. The questions also open when you send your message or clear the draft.
+
 ## Prompt stash
 
 On web and desktop, `Cmd/Ctrl+S` stashes a draft after uploads finish. Press it in an empty composer to restore. Uploaded files require the original environment and expire after 24 hours. Choose **Attach again** if needed. Use Up and Down in an empty composer to recall sent prompts.
