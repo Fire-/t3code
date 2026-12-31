@@ -14,6 +14,7 @@ import {
   retiredVendorName,
   WRAPPED_VENDOR_NAMES,
   wrappedFamilyOf,
+  wrappedMakerOf,
   wrappedModelName,
 } from "@t3tools/shared/wrappedReport";
 import * as DateTime from "effect/DateTime";
@@ -104,7 +105,8 @@ function makeModels(providers: ServerConfig["providers"]) {
       const known = indexes.get(name);
       if (known !== undefined) return known;
       indexes.set(name, models.length);
-      return models.push({ name, family: familyOf(driver, id) }) - 1;
+      const family = wrappedMakerOf(driver, listedName(id) === undefined ? "" : id);
+      return models.push({ name, family }) - 1;
     },
   };
 }
@@ -168,6 +170,7 @@ export const readWrappedThreadHistory = Effect.fn("WrappedThreadHistory.read")(f
         t: thread(id),
         at,
         f: familyOf(driver, run.modelSelection.model),
+        p: driver,
         ...(m === undefined ? {} : { m }),
       });
     }
@@ -198,6 +201,7 @@ export const readWrappedThreadHistory = Effect.fn("WrappedThreadHistory.read")(f
     turns,
     tasks,
     fromThreads: 1,
+    programs: 1,
     ...(isComplete ? { namesRetired: 1 } : {}),
   } satisfies WrappedHistory;
 });

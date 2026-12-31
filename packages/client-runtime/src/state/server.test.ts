@@ -19,6 +19,7 @@ import * as Socket from "effect/socket/Socket";
 import {
   diagnosticsHistorySinceTimestamp,
   hydrateUsageSummary,
+  isCompleteWrappedHistory,
   isLegacyUpdateHandoffLoss,
   matchesServerUpdateReadyEvent,
   mergeIncrementalDiagnosticsBuckets,
@@ -530,5 +531,25 @@ describe("usage summary revision deduplication", () => {
     expect(hydrateUsageSummary(missingRevisionReply, baseWithoutRevision)).toBe(
       missingRevisionReply,
     );
+  });
+});
+
+describe("saved Wrapped year", () => {
+  it("is asked for again until it says which program ran each prompt", () => {
+    const saved = {
+      prompts: [],
+      settled: [],
+      turns: [],
+      tasks: [],
+      spend: { since: 0, items: [], byDay: [] },
+      threads: [],
+      models: [],
+      namesRetired: 1 as const,
+      countsPaths: 1 as const,
+    };
+
+    expect(isCompleteWrappedHistory({ ...saved, programs: 1 })).toBe(true);
+    // Saved before programs were told apart, or read while a session file could not be.
+    expect(isCompleteWrappedHistory(saved)).toBe(false);
   });
 });
