@@ -5,6 +5,7 @@ import { promptLinkRepositoryOf } from "@t3tools/client-runtime/prompt-links";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
+import { SHARE_LINK_APP_URL } from "@t3tools/shared/connectAuth";
 
 import {
   scopedThreadKey,
@@ -604,7 +605,7 @@ function OpenCommandPaletteDialog(props: {
             threadRef: scopeThreadRef(activeThread.environmentId, activeThread.id),
             title: activeThread.title,
           },
-          hostedAppUrl: configuredHostedAppUrl(),
+          hostedAppUrl: SHARE_LINK_APP_URL,
         },
         messages,
       )

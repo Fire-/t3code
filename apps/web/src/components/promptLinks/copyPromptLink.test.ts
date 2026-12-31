@@ -28,7 +28,7 @@ describe("composerPromptLink", () => {
       withContext: false,
     });
 
-    expect(link).not.toBeNull();
+    expect(link).toMatch(/^https:\/\/go\.fire\.ad\/new\?/);
     const parsed = parseNewThreadLink(new URL(link!).search);
     expect(parsed).toMatchObject({
       ok: true,
