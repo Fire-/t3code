@@ -62,6 +62,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [fx](./providers-fx.md)
 - [GitHub Copilot](./providers-copilot.md)
 - [ACP providers](./providers-acp.md)
+- [Droid](./providers-droid.md)
 
 ### Remote, mobile & integrations
 

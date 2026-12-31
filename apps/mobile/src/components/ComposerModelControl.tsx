@@ -7,6 +7,8 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import type { ModelOption } from "../lib/modelOptions";
 import { resolveProviderOptionDescriptors } from "../lib/providerOptions";
+import { View } from "react-native";
+import { SymbolView } from "./ui/AppSymbol";
 import { AppText as Text } from "./ui/AppText";
 import { ComposerInlineControl } from "./ComposerToolbar";
 import { ProviderIcon, ProviderInstanceIcon, providerInstanceNameLabel } from "./ProviderIcon";
@@ -21,6 +23,8 @@ export function ComposerModelControl(props: {
   readonly disabled?: boolean;
   readonly size?: "regular" | "large";
   readonly iconOnly?: boolean;
+  /** The model runs private: its provider's telemetry and cloud sync are off for this thread. */
+  readonly privateBadge?: boolean;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -53,6 +57,31 @@ export function ComposerModelControl(props: {
       })
     : null;
   const shortLabel = props.modelOption?.shortName ?? label;
+  const privateLabel = props.privateBadge
+    ? gt({ context: "badge on a model that runs privately" })`Private`
+    : null;
+  const suffixText = [providerNameLabel ? shortLabel : null, summary, privateLabel]
+    .filter(Boolean)
+    .join(" · ");
+  const providerIcon = (size: number) =>
+    badge?.showBadge ? (
+      <ProviderInstanceIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        displayName={badge.displayName}
+        accentColor={badge.accentColor}
+        badgeText={badge.initials}
+        showBadge
+        surfaceColor={props.surfaceColor}
+        size={size}
+      />
+    ) : (
+      <ProviderIcon
+        iconUrl={props.modelOption?.providerIconUrl}
+        provider={props.modelOption?.providerDriver}
+        size={size}
+      />
+    );
   return (
     <ComposerInlineControl
       accessibilityLabel={[
@@ -60,6 +89,7 @@ export function ComposerModelControl(props: {
         label,
         badge?.showBadge ? badge.displayName : null,
         summary,
+        privateLabel,
       ]
         .filter(Boolean)
         .join(", ")}
@@ -67,23 +97,23 @@ export function ComposerModelControl(props: {
       disabled={props.disabled}
       emphasized
       renderIcon={(size) =>
-        badge?.showBadge ? (
-          <ProviderInstanceIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            displayName={badge.displayName}
-            accentColor={badge.accentColor}
-            badgeText={badge.initials}
-            showBadge
-            surfaceColor={props.surfaceColor}
-            size={size}
-          />
+        props.privateBadge ? (
+          <View>
+            {providerIcon(size)}
+            <View
+              className="absolute -bottom-1 -right-1 rounded-full p-px"
+              style={{ backgroundColor: props.surfaceColor }}
+            >
+              <SymbolView
+                name={{ ios: "lock.fill", android: "lock" }}
+                size={Math.round(size * 0.5)}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+            </View>
+          </View>
         ) : (
-          <ProviderIcon
-            iconUrl={props.modelOption?.providerIconUrl}
-            provider={props.modelOption?.providerDriver}
-            size={size}
-          />
+          providerIcon(size)
         )
       }
       label={providerNameLabel ?? shortLabel}
@@ -91,7 +121,7 @@ export function ComposerModelControl(props: {
       iconOnly={props.iconOnly}
       suffixWidth={providerNameLabel ? 96 : undefined}
       suffix={
-        providerNameLabel ? (
+        suffixText === "" ? undefined : (
           <Text
             className={
               props.size === "large"
@@ -100,21 +130,9 @@ export function ComposerModelControl(props: {
             }
             numberOfLines={1}
           >
-            {shortLabel}
-            {summary ? ` · ${summary}` : ""}
+            {suffixText}
           </Text>
-        ) : summary ? (
-          <Text
-            className={
-              props.size === "large"
-                ? "text-sm text-foreground-muted"
-                : "text-xs text-foreground-muted"
-            }
-            numberOfLines={1}
-          >
-            {summary}
-          </Text>
-        ) : undefined
+        )
       }
       maxWidth="100%"
       onPress={props.onPress}

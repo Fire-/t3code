@@ -151,12 +151,13 @@ export function handoffByteCap(tokenCap: number): number {
 export function handoffWindow(input: {
   readonly providerThread: Pick<OrchestrationV2ProviderThread, "contextUsage">;
   readonly modelContextWindow?: number | undefined;
+  readonly ignoreAutoCompactThreshold?: boolean | undefined;
 }): number {
   const usage = input.providerThread.contextUsage;
   return Math.min(
     input.modelContextWindow ?? usage?.maxTokens ?? 128_000,
     usage?.maxTokens ?? Infinity,
-    usage?.autoCompactThreshold ?? Infinity,
+    input.ignoreAutoCompactThreshold ? Infinity : (usage?.autoCompactThreshold ?? Infinity),
   );
 }
 
@@ -168,6 +169,7 @@ export function handoffBudget(input: {
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly nativeContextEstimate: number;
   readonly modelContextWindow?: number | undefined;
+  readonly ignoreAutoCompactThreshold?: boolean | undefined;
 }): number {
   const usage = input.providerThread.contextUsage;
   const window = handoffWindow(input);

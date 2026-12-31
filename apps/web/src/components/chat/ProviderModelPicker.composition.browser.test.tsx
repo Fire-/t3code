@@ -16,9 +16,11 @@ const instanceId = ProviderInstanceId.make("codex");
 function Picker({
   keybindings = [],
   onToggleModel,
+  privateBadge = false,
 }: {
   keybindings?: ResolvedKeybindingsConfig;
   onToggleModel?: (instance: ProviderInstanceId, model: string) => void;
+  privateBadge?: boolean;
 }) {
   const [model, setModel] = useState("original");
   return (
@@ -58,6 +60,7 @@ function Picker({
         }
         settingLabel="Fallback model"
         {...(onToggleModel ? { onToggleModel } : {})}
+        privateBadge={privateBadge}
         onInstanceModelChange={(_, selected) => setModel(selected)}
       />
     </>
@@ -115,6 +118,21 @@ it("toggles the highlighted model with Shift+Enter", async () => {
   await expect.element(search).toBeVisible();
 });
 
+it("marks a private model beside its name and in the trigger's accessible name", async () => {
+  {
+    await using screen = await render(<Picker />);
+    await expect
+      .element(screen.getByRole("button", { name: "Fallback model: Original model", exact: true }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Private", { exact: true })).not.toBeInTheDocument();
+  }
+  await using screen = await render(<Picker privateBadge />);
+  const trigger = screen.getByRole("button", {
+    name: "Fallback model: Original model, Private",
+    exact: true,
+  });
+  await expect.element(trigger.getByText("Private", { exact: true })).toBeVisible();
+});
 it("locks background scroll on the owning pop-out window instead of the main window", async () => {
   const popout = window.open("about:blank", "", "popup,width=640,height=480");
   if (popout === null) throw new Error("expected pop-out window to open");
