@@ -856,7 +856,7 @@ function delegatedTaskWork(
   child: Pick<
     OrchestrationV2ThreadProjection,
     "runs" | "messages" | "contextTransfers" | "subagents" | "providerThreads"
-  >,
+  > & { readonly autoRetry?: Parameters<typeof delegatedTaskProgress>[0]["autoRetry"] },
   task: OrchestrationV2Subagent,
   limitedRunIds: ReadonlySet<RunId>,
 ) {
@@ -2637,7 +2637,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(threadManagementFailure));
     const childControls = { ...records, subagents };
     const { childRun, progress, followupRuns, taskResultRun } = delegatedTaskWork(
-      childControls,
+      { ...childControls, autoRetry: childControls.thread.autoRetry ?? null },
       task,
       limitedRunIds,
     );

@@ -49,6 +49,7 @@ Choose **Resume** in an empty composer after reset. If the provider gives a rese
 
 - **Delegated work** can wait up to five minutes for a known quota reset. For longer waits, the parent receives the limit and reset time. Settling or archiving the parent prevents automatic retries of its local subagents. A **Resume at reset** choice on the child still applies. Cancel a task you’ve replaced so it stays stopped.
 - **Workflow steps** follow the workflow’s retry policy. You can still choose **Resume at reset** on a specific step.
+- **Automatic retries**: When a provider fails with a temporary error, T3 Code retries the turn up to three times. Until the next try, the thread shows **Retrying** and a bar above the composer shows the time. Choose **Cancel** in that bar to stop the retry, or send a message to continue yourself.
 
 ## Side chats
 
