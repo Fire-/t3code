@@ -21,6 +21,12 @@ const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 /** A track can mute for a moment (a device renegotiating) and recover with the take intact. */
 const MUTE_GRACE_MS = 1_000;
 
+/**
+ * Streamed audio is also kept, so a lost stream does not lose the recording. Thirty minutes of
+ * 16 kHz Float32 is about 115 MB; a longer dictation goes back to depending on its stream.
+ */
+const MAX_KEPT_STREAM_SAMPLES = 30 * 60 * 16_000;
+
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
 };
@@ -36,11 +42,15 @@ export function createBrowserPcmCapture(
     canStream: () => boolean,
     /** Settles once audio flows, or once it never will; `canStream` tells which. */
     recording: Promise<void>,
+    /** The environment went away mid-stream: go on recording for `transcribe`. */
+    onStreamLost: (error: Error) => void,
   ) => Promise<PreparedBrowserTranscription>,
 ) {
   let stream: MediaStream | undefined;
   let recordingUri: string | null = null;
   let chunks: Float32Array<ArrayBuffer>[] = [];
+  let keptSamples = 0;
+  let keepsAudio = true;
   let audioContext: AudioContext | undefined;
   let worklet: AudioWorkletNode | undefined;
   let signal: AbortSignal | undefined;
@@ -53,6 +63,12 @@ export function createBrowserPcmCapture(
   let stopped:
     | { readonly resolve: () => void; readonly reject: (error: Error) => void }
     | undefined;
+
+  const forgetAudio = () => {
+    chunks = [];
+    keptSamples = 0;
+    keepsAudio = true;
+  };
 
   const cleanupCapture = () => {
     clearTimeout(muteTimeout);
@@ -68,7 +84,7 @@ export function createBrowserPcmCapture(
     audioContext = undefined;
     stopped?.resolve();
     stopped = undefined;
-    chunks = [];
+    forgetAudio();
     stopAcceptingAudio?.();
     stopAcceptingAudio = undefined;
     feed = undefined;
@@ -87,7 +103,7 @@ export function createBrowserPcmCapture(
       captureSignal.throwIfAborted();
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
-      chunks = [];
+      forgetAudio();
       const microphoneId = await input.getMicrophoneId();
       captureSignal.throwIfAborted();
       const captured = await new Promise<MediaStream>((resolve, reject) => {
@@ -174,8 +190,15 @@ export function createBrowserPcmCapture(
             input.onLevel(data);
             return;
           }
-          if (feed) feed(data);
-          else chunks.push(data);
+          if (feed && keptSamples + data.length > MAX_KEPT_STREAM_SAMPLES) {
+            keepsAudio = false;
+            chunks = [];
+          }
+          if (keepsAudio) {
+            chunks.push(data);
+            keptSamples += data.length;
+          }
+          feed?.(data);
         };
         node.onprocessorerror = () => {
           const error = translatableError(msg("Microphone processing failed."));
@@ -224,7 +247,7 @@ export function createBrowserPcmCapture(
       worklet.port.postMessage("stop");
       try {
         await pending;
-        if (!feed && chunks.length) {
+        if (chunks.length) {
           const blob = new Blob(chunks, { type: "application/octet-stream" });
           recordingUri = URL.createObjectURL(blob);
         }
@@ -255,15 +278,25 @@ export function createBrowserPcmCapture(
         options.signal.addEventListener("abort", () => recording.resolve(), { once: true });
         let streaming: VoiceStreamingSession | undefined;
         let destination: PreparedBrowserTranscription | undefined;
-        const pending = prepare(options, canStream, recording.promise)
+        let streamLost = false;
+        const onStreamLost = (error: Error) => {
+          if (!canStream() && !streaming) return;
+          if (!keepsAudio) {
+            input.onError(messageFromError(error));
+            return;
+          }
+          streamLost = true;
+          streaming = undefined;
+          feed = undefined;
+        };
+        const pending = prepare(options, canStream, recording.promise, onStreamLost)
           .then((prepared) => {
             options.signal.throwIfAborted();
             destination = prepared;
-            if (canStream() && prepared.streaming) {
+            if (canStream() && prepared.streaming && !streamLost) {
               streaming = prepared.streaming;
               feed = prepared.streaming.feed;
               for (const chunk of chunks) feed(chunk);
-              chunks = [];
             }
             return prepared;
           })

@@ -34,6 +34,7 @@ export {
   removeEnvironmentSpeechModel,
   selectEnvironmentSpeechModel,
   prewarmEnvironmentSpeech,
+  sendDictationHeartbeat,
   unloadEnvironmentSpeechModel,
   transcribeEnvironmentPcm,
   updateEnvironmentSpeechAcceleration,
@@ -49,6 +50,8 @@ export {
   voiceAudioGrantSavedKey,
   voiceDestinationDisconnected,
 } from "./destination.ts";
+export { VoiceConnection } from "./connection.ts";
+export { createDictationHeartbeat } from "./dictationHeartbeat.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
   VoiceTranscriptionError,
