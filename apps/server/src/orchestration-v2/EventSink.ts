@@ -898,7 +898,7 @@ const layerBase: Layer.Layer<
         return yield* runOutcomes.prepare(storedEvents);
       });
 
-    // The events for which keepRecordedAnswer or keepNewerContextUsage reads a stored row.
+    // Events for which keepRecordedAnswer, keepEscalation, or keepNewerContextUsage reads a stored row.
     const normalizationReadsStoredRow = (
       event: OrchestrationV2DomainEvent,
       keepStoredContextUsage = false,
@@ -906,8 +906,8 @@ const layerBase: Layer.Layer<
       (event.type === "provider-thread.updated" &&
         (keepStoredContextUsage || event.runId != null)) ||
       (event.type === "runtime-request.updated" &&
-        event.payload.kind === "user_input" &&
-        event.payload.answers === undefined) ||
+        ((event.payload.kind === "user_input" && event.payload.answers === undefined) ||
+          event.payload.escalation === undefined)) ||
       (event.type === "turn-item.updated" &&
         event.payload.type === "user_input_request" &&
         event.payload.questionAnswer === undefined);
