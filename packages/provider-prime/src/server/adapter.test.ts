@@ -911,6 +911,43 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("keeps file-type images out of inline images", () =>
+    Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const nativeAttachment: ChatAttachment = {
+        id: ChatAttachmentId.make("native-image"),
+        type: "image",
+        name: "native.png",
+        mimeType: "image/png",
+        sizeBytes: 3,
+      };
+      const fileAttachment: ChatAttachment = {
+        id: ChatAttachmentId.make("file-image"),
+        type: "file",
+        name: "large.png",
+        mimeType: "image/png",
+        sizeBytes: 3,
+      };
+      const nativePath = host.resolveAttachmentPath(nativeAttachment)!;
+      const filePath = host.resolveAttachmentPath(fileAttachment)!;
+      yield* fileSystem.writeFile(nativePath, new Uint8Array([1, 2, 3]));
+      yield* fileSystem.writeFile(filePath, new Uint8Array([4, 5, 6]));
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread, "default", [nativeAttachment, fileAttachment]);
+      const prompt = yield* fake.takeRequest("prompt");
+      assert.include(String(prompt["message"]), nativePath);
+      assert.include(String(prompt["message"]), filePath);
+      assert.deepEqual(prompt["images"], [{ type: "image", data: "AQID", mimeType: "image/png" }]);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect.each([false, true])(
     "completes a resumed user turn before native wake events arrive, Prime streaming=%s",
     (streaming) =>
@@ -5059,6 +5096,7 @@ describe("PrimeAdapterV2", () => {
         const fake = yield* makeFakePrime;
         yield* openRuntime(fake);
         assert.equal(fake.lastSpawn().env.T3CODE_THREAD_ID, THREAD_ID);
+        assert.equal(fake.lastSpawn().env.T3CODE_LISTENER_OWNER, encodeURIComponent(SESSION_ID));
         assert.equal(running, 1);
       }).pipe(
         Effect.scoped,
