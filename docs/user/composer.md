@@ -14,8 +14,17 @@ Open a file chip to preview. **Unlock** uses the password on your device. Save a
 ## Reference work
 
 - Select reply or plan text and choose **Cite**. Select the quote to add a comment. Change live formatting in **Settings → Chat → Rich text composer**.
+- Attached context—files, terminal excerpts, diff/file review comments, preview annotations, pull requests, and threads—appears as inline chips at your cursor. New chips go in at the caret, or right after a chip you last tapped. Click a chip to inspect or open its source; copy/paste and [Prompt stash](#prompt-stash) preserve chips across drafts.
 - Type `@` for a thread, project path or model. A mention leaves the workspace and model unchanged. Agents read referenced threads on demand. Dragging a thread from an unlinked environment attaches a transcript instead.
 - On web and desktop, type `#` and a PR number or search term.
+
+## Quote an assistant response
+
+- **Web and desktop**: Select text in an assistant message, an HTML preview in the chat or an expanded proposed plan and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source. If the quoted text leaves the timeline while you type, the comment box stays open and moves to the chip. In a file's rendered preview, select text and choose **Cite**. With touch, the Cite button docks near the bottom of the screen instead of sitting on the selection.
+- **Web on a touch screen**: Tap **Cite items** under a message or above an open file, then tap what you want to cite: a paragraph or list item in a message, a block of an HTML preview or rendered file, or a line of source. Tapping another item replaces a cite you left without a comment. The mode covers the whole thread and ends when you send, leave the thread or tap **Cite items** again. A source file is read-only while it is on.
+- **Mobile**: Long-press an assistant response or proposed plan, select text, and tap **Cite**. In an HTML preview in the chat, select text and tap the **Cite** button that appears. Tap a quote chip to edit its comment, remove it, or jump to the source.
+
+Quoted text and comments count toward the message length limit and are preserved across copy/paste and [stashed prompts](#prompt-stash).
 
 ## Send while the agent is working
 
