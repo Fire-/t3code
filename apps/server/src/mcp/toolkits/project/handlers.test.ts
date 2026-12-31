@@ -640,11 +640,18 @@ it.effect("a worker launched by a thread starts with that thread's tool override
         modelSelection,
         message: "Fix the bug",
       });
+      yield* call("t3_thread_launch", {
+        projectId,
+        title: "Stays open",
+        modelSelection,
+        settleWhenDone: false,
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
       // T3 can wake a thread, so only callers outside one are told to wait.
       expect(result.at(-1)?.result).toMatchObject({ runId: expect.any(String) });
       expect(result.at(-1)?.result).not.toHaveProperty("next");
+      expect(launched.map((launch) => launch.settleWhenDone)).toEqual([undefined, false]);
     }),
   ),
 );

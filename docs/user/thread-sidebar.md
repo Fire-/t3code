@@ -35,6 +35,8 @@ Use the thread menu. On web and desktop, `mod+z` undoes a change while the notic
 
 On web and desktop, drag from **Settle**, **Un-settle** or **Wake** across several rows. Press `Esc` to cancel.
 
+- **Threads agents launch**: A thread one of your agents starts settles when a run completes and nothing is queued, waiting on you, or still running in the background. Failed and stopped runs stay in the sidebar, pinned threads never settle this way, and any new message brings a thread back. Turn it off with **Settings → Threads → Settle agent-launched threads when they finish**, or ask the agent to keep a specific thread open when it launches it.
+
 ![Dragging down from one thread's Settle button selects the threads below it; releasing settles all of them and the Settled count goes up](./images/drag-to-settle.webp)
 
 ## Link a pull request
