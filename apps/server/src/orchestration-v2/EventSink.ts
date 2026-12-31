@@ -930,11 +930,13 @@ const layerBase: Layer.Layer<
       readonly effects?: ReadonlyArray<EffectOutbox.PendingOrchestrationEffectV2>;
       readonly moveTurnItemToEnd?: OrchestrationV2TurnItem["id"];
       readonly keepStoredContextUsage?: boolean;
+      readonly repositionTurnItems?: boolean;
       /** The events already went through normalizeEvents. */
       readonly normalized?: boolean;
     }) {
       const { events, normalized = false } = input;
       if (
+        input.repositionTurnItems === true ||
         events.length === 0 ||
         events.some(
           (event) =>
@@ -1141,6 +1143,7 @@ const layerBase: Layer.Layer<
         event !== undefined &&
         input.events.length === 1 &&
         input.effects.length === 0 &&
+        input.repositionTurnItems !== true &&
         input.onlyIf === undefined &&
         input.replaceProviderSessionSequences === undefined &&
         input.commandId === undefined &&
