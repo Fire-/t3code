@@ -82,6 +82,23 @@ const optionObjectMap = {
   additionalProperties: { anyOf: [{ type: "string" }, { type: "boolean" }] },
 };
 
+it("advertises the identity tool and the optional identity on both launch tools", () => {
+  const identity = OrchestratorToolkit.tools.t3_thread_identity;
+  expect(advertisedOptions(identity, ["action"])).toMatchObject({
+    enum: ["get", "set", "clear"],
+  });
+  for (const tool of [
+    OrchestratorToolkit.tools.delegate_task,
+    ProjectToolkit.tools.t3_thread_launch,
+  ]) {
+    expect(advertisedOptions(tool, ["identity"])).toMatchObject({
+      type: "object",
+      properties: { name: { type: "string" }, note: { type: "string" } },
+      required: ["name"],
+    });
+  }
+});
+
 it("advertises target.options and modelSelection.options as an object map, not an array-or-object union", () => {
   const delegate = advertisedOptions(OrchestratorToolkit.tools.delegate_task, [
     "target",
