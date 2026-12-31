@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createComposerImageThumbnail, prepareImageForAttachment } from "./imageCompression";
+import {
+  createComposerImageThumbnail,
+  imageOriginalToKeep,
+  prepareImageForAttachment,
+} from "./imageCompression";
 
 async function makeImage(
   colorSpace: PredefinedColorSpace,
@@ -98,5 +102,30 @@ describe("prepareImageForAttachment color", () => {
     expect(result.recompressed).toBe(true);
     expect(result.imageSize).toEqual({ width: 2000, height: 1333 });
     await expectSameColors(result.file, source);
+  });
+});
+
+describe("kept originals", () => {
+  it("keeps the picked file when resizing or the byte limit changes it, and not otherwise", async () => {
+    const large = await makeImage("srgb", "#00ff00", "image/png");
+    const resized = await prepareImageForAttachment(large, 20 * 1024 * 1024);
+    if (!resized.ok) throw new Error(resized.reason);
+    expect(imageOriginalToKeep(large, resized).original).toBe(large);
+
+    const budget = large.size - 1;
+    const overBudget = await prepareImageForAttachment(large, budget, { resize: false });
+    if (!overBudget.ok) throw new Error(overBudget.reason);
+    expect(overBudget.file.size).toBeLessThanOrEqual(budget);
+    expect(imageOriginalToKeep(large, overBudget).original).toBe(large);
+
+    const canvas = new OffscreenCanvas(40, 30);
+    canvas.getContext("2d")!.fillRect(0, 0, 40, 30);
+    const small = new File([await canvas.convertToBlob({ type: "image/png" })], "small.png", {
+      type: "image/png",
+    });
+    const untouched = await prepareImageForAttachment(small, 20 * 1024 * 1024);
+    if (!untouched.ok) throw new Error(untouched.reason);
+    expect(untouched.recompressed).toBe(false);
+    expect(imageOriginalToKeep(small, untouched)).toEqual({ tooLarge: false });
   });
 });
