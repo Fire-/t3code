@@ -1,4 +1,5 @@
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
@@ -4320,6 +4321,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           if (!isProviderNativeImageAttachment(attachment)) continue;
           const path = host.resolveAttachmentPath(attachment);
           if (path === null) continue;
+          if (isPathOnlyAttachment(attachment)) continue;
           const bytes = yield* fileSystem.readFile(path);
           images.push({
             type: "image",
