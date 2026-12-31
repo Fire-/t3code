@@ -162,12 +162,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(
         batches.flatMap((batch) => batch.events.map((event) => event.properties)),
         [
-          { ...read, batchSize: 2 },
-          { ...miss, batchSize: 2 },
-          { ...read, delivery: "linked", batchSize: 1 },
-          { ...miss, mode: "missing_prefix", batchSize: 1 },
-          { ...read, callerProvider: "claudeAgent", batchSize: 1 },
-          miss,
+          { ...read, batchSize: 2, fork: "fire-/t3code" },
+          { ...miss, batchSize: 2, fork: "fire-/t3code" },
+          { ...read, delivery: "linked", batchSize: 1, fork: "fire-/t3code" },
+          { ...miss, mode: "missing_prefix", batchSize: 1, fork: "fire-/t3code" },
+          { ...read, callerProvider: "claudeAgent", batchSize: 1, fork: "fire-/t3code" },
+          { ...miss, fork: "fire-/t3code" },
         ],
       );
     }),
