@@ -1922,6 +1922,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "latestRunId"
     | "hasActionableProposedPlan"
     | "runningSubagentCount"
+    | "symbol"
   >;
 
 type ShellThreadRow = {
@@ -2875,6 +2876,7 @@ export function threadShellFromProjection(
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
     ...(projection.thread.group ? { group: projection.thread.group } : {}),
+    ...(projection.thread.symbol ? { symbol: projection.thread.symbol } : {}),
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
     ...(projection.thread.toolOverrides === undefined
       ? {}
@@ -3164,6 +3166,7 @@ function shellFromState(input: {
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
     ...(input.state.thread.group ? { group: input.state.thread.group } : {}),
+    ...(input.state.thread.symbol ? { symbol: input.state.thread.symbol } : {}),
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
     ...(input.state.thread.toolOverrides === undefined
       ? {}
@@ -15074,6 +15077,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               hasActionableProposedPlan: state.hasActionableProposedPlan,
               title: state.thread.title,
               lineage: state.thread.lineage,
+              ...(state.thread.symbol ? { symbol: state.thread.symbol } : {}),
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),

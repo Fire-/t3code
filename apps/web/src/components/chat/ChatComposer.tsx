@@ -211,6 +211,7 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
+import { useShareSend } from "../../sharing/shareSend";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
@@ -3260,6 +3261,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     submitComposerRef.current = (mode, intent, options) =>
       submitComposerStable(undefined, mode, intent, options);
   }, [submitComposerRef, submitComposerStable]);
+  useShareSend(
+    {
+      targetKey: composerDraftTargetKey,
+      prompt,
+      state:
+        activePendingProgress || pendingApprovals.length > 0 || isEditingQueuedMessage
+          ? "refuse"
+          : submissionBlocked || isSendBusy || voiceInputActive || environmentUnavailable !== null
+            ? "wait"
+            : "ready",
+    },
+    () => submitComposer(),
+  );
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     onKeyDown: (event) => {

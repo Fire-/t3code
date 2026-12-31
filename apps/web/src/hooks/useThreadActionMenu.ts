@@ -8,6 +8,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
+import { openThreadSymbolDialog } from "../components/threadSymbolDialogState";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
@@ -34,10 +35,12 @@ import {
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
+import { isThreadFollowed, setThreadFollowed } from "../threadFollows";
 import { popOutThread } from "../threadPopoutActions";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
+import { canFollowThread } from "@t3tools/client-runtime/state/thread-follows";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -47,6 +50,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsThreadSymbols,
   readProjects,
   readThreadShell,
 } from "../state/entities";
@@ -188,8 +192,10 @@ export function useThreadActionMenu(input: {
         canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
         isPoppedOut: wasPoppedOut,
         canRename: onStartRename !== undefined,
+        canSetSymbol: readEnvironmentSupportsThreadSymbols(threadRef.environmentId),
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
+        ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -349,8 +355,15 @@ export function useThreadActionMenu(input: {
           if (toast) toastManager.add(toast);
           return;
         }
+        case "notification-icon":
+          openThreadSymbolDialog(threadRef);
+          return;
         case "mark-unread":
           markThreadUnread(threadRef);
+          return;
+        case "follow":
+        case "unfollow":
+          void setThreadFollowed(threadRef, action === "follow");
           return;
         case "move-workspace":
           openThreadWorkspaceDialog(threadRef, "project");

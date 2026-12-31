@@ -20,6 +20,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { isPageInView, subscribePageInView } from "./documentActivity";
 import { randomUUID } from "./utils";
+import { subscribeWatchedThreads, watchedThreads } from "./watchedThreads";
 
 const CLIENT_ID_STORAGE_KEY = "t3.backgroundActivity.clientId";
 const REPORT_INTERVAL_MS = 75_000;
@@ -140,6 +141,7 @@ function createActivityReport(
       scopes.push(entry.scope);
     }
   }
+  const watching = watchedThreads(environmentId);
   return {
     environmentId,
     clientId: getClientId(),
@@ -149,6 +151,7 @@ function createActivityReport(
     recentlyInteracted: wasRecentlyInteracted(lastInteractionAtMs, observedAtMs),
     appState: isPageInView(window) ? "active" : "background",
     scopes,
+    ...(watching === undefined ? {} : { watching }),
     ttlMs: LEASE_TTL_MS,
     observedAt: DateTime.makeUnsafe(observedAtMs),
   };
@@ -163,6 +166,10 @@ function reportFingerprint(report: ClientActivityReportInput): string {
     report.recentlyInteracted,
     report.appState,
     report.scopes,
+    report.watching?.threadIds,
+    // Changes when there has been newer input, not as the same input ages.
+    report.watching &&
+      Math.floor((DateTime.toEpochMillis(report.observedAt) - report.watching.inputAgeMs) / 15_000),
   ]);
 }
 
@@ -251,6 +258,7 @@ export const layer = Layer.effectDiscard(
     let nextAttemptSeq = 0;
     let disposed = false;
     let stopWatchingView = () => {};
+    let stopWatchingThreads = () => {};
 
     const cancelPendingLookup = (environmentId: EnvironmentId) => {
       const pending = lookupInFlightByEnvironment.get(environmentId);
@@ -601,6 +609,7 @@ export const layer = Layer.effectDiscard(
     yield* Effect.acquireRelease(
       Effect.sync(() => {
         retainedScopeListeners.add(requestReport);
+        stopWatchingThreads = subscribeWatchedThreads(requestReport);
         stopWatchingView = subscribePageInView(handleVisibilityChange, window);
         window.addEventListener("focus", requestReport);
         window.addEventListener("blur", requestReport);
@@ -619,6 +628,7 @@ export const layer = Layer.effectDiscard(
           }
           retainedScopeListeners.delete(requestReport);
           stopWatchingView();
+          stopWatchingThreads();
           window.removeEventListener("focus", requestReport);
           window.removeEventListener("blur", requestReport);
           window.removeEventListener("online", handleOnline);
