@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
@@ -24,13 +25,21 @@ import {
 
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 
+const STALE_EXTENSION =
+  "A Prime extension used an outdated session. Update or disable the extension and retry.";
+const NOT_A_DIRECTORY =
+  "Prime could not create a directory. Check whether a file blocks the directory path.";
+const PrimeExitHint = Schema.Literals([STALE_EXTENSION, NOT_A_DIRECTORY]);
+
 export class PrimeRpcError extends Schema.TaggedError<PrimeRpcError>()("PrimeRpcError", {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
+  exitHint: Schema.optional(PrimeExitHint),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return `Prime RPC ${this.operation} failed${this.detail === undefined ? "" : `: ${this.detail}`}.`;
+    const message = `Prime RPC ${this.operation} failed${this.detail === undefined ? "" : `: ${this.detail}`}.`;
+    return this.exitHint === undefined ? message : `${message} ${this.exitHint}`;
   }
 }
 
@@ -329,6 +338,7 @@ export const requestUnsavedSelection = (
   );
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const STDOUT_CLOSE_DIAGNOSIS_TIMEOUT = Duration.millis(250);
 /**
  * SIGTERM runs Prime's shutdown (modes/rpc/rpc-mode.ts), which sends `complete_owned_session` and
  * waits up to 5 s for the daemon to stop the worker. A SIGKILL first leaves the worker in its 30 s
@@ -338,6 +348,7 @@ export const PRIME_TERMINATION_GRACE = Duration.seconds(10);
 
 interface PendingPrimeRequest {
   readonly command: string;
+  readonly stderrLine: number;
   readonly deferred: Deferred.Deferred<unknown, PrimeRpcError>;
 }
 
@@ -404,6 +415,58 @@ function summarizePrimeError(error: unknown): string {
   return text.length > PRIME_ERROR_DETAIL_MAX_CHARS
     ? `${text.slice(0, PRIME_ERROR_DETAIL_MAX_CHARS)}…`
     : text;
+}
+
+// Only keep the start of the current line. Neither the line nor a captured value may
+// reach errors or logs: extension output can contain credentials and prompts.
+function makePrimeStderrDiagnosticTracker() {
+  let prefix = "";
+  let hint: typeof PrimeExitHint.Type | undefined;
+  let lineNumber = 0;
+  let hintLine = 0;
+  let confirmedThrough = 0;
+
+  const classify = () => {
+    if (/^Error: This extension ctx is stale after session replacement\b/.test(prefix)) {
+      hint = STALE_EXTENSION;
+    } else if (/^Error: ENOTDIR: not a directory, mkdir\b/.test(prefix)) {
+      hint = NOT_A_DIRECTORY;
+    } else if (
+      /^(?:\w*Error|error|FATAL ERROR|UnhandledPromiseRejection)(?: \[[^\]]+\])?:/.test(prefix)
+    ) {
+      hint = undefined;
+    } else {
+      return;
+    }
+    hintLine = lineNumber;
+  };
+
+  return {
+    get lastLine() {
+      return lineNumber;
+    },
+    confirmThrough(line: number) {
+      confirmedThrough = Math.max(confirmedThrough, line);
+    },
+    push(chunk: string) {
+      let start = 0;
+      while (start < chunk.length) {
+        if (!prefix) lineNumber++;
+        const newline = chunk.indexOf("\n", start);
+        const end = newline < 0 ? chunk.length : newline;
+        prefix += chunk.slice(start, Math.min(end, start + 96 - prefix.length));
+        if (newline < 0) break;
+        classify();
+        prefix = "";
+        start = newline + 1;
+      }
+    },
+    finish() {
+      if (prefix) classify();
+      // Allow a crash stack trace, but don't report a much earlier warning.
+      return hintLine > confirmedThrough && lineNumber - hintLine <= 64 ? hint : undefined;
+    },
+  };
 }
 
 /**
@@ -585,6 +648,7 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
     }
   });
 
+  const stderrDiagnostic = makePrimeStderrDiagnosticTracker();
   const routeRecord =
     /* Protocol records and writes include streaming deltas; avoid a span per record. */
     Effect.fnUntraced(function* (record: PrimeRpcRecord) {
@@ -593,6 +657,9 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
         if (pending !== undefined) {
           pendingRequests.delete(record["id"]);
           if (record["success"] === true) {
+            // Stdout can lag stderr. A successful round trip only proves Prime survived
+            // diagnostics already seen before this request.
+            stderrDiagnostic.confirmThrough(pending.stderrLine);
             yield* Deferred.succeed(pending.deferred, record["data"]);
           } else {
             yield* Deferred.fail(
@@ -631,6 +698,21 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
       yield* Queue.offer(events, record);
     });
 
+  const stderrFiber = yield* child.stderr.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((chunk) =>
+      Effect.suspend(() => {
+        stderrDiagnostic.push(chunk);
+        return chunk.trim().length === 0
+          ? Effect.void
+          : // Log stderr length only; unbounded text may contain credentials or prompts.
+            Effect.logDebug("prime-agent stderr", { stderrLength: chunk.length });
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkIn(scope),
+  );
+
   yield* Effect.gen(function* () {
     const frame = makeJsonlFramer();
     yield* child.stdout.pipe(
@@ -666,43 +748,27 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
         // Claim the stdout-close path before waiting so a broken stdin
         // writer cannot replace the exit diagnosis with a write error.
         diagnosingStdoutClose = true;
-        const polled = yield* Deferred.poll(exitDeferred);
-        const maybeExitCode = Option.isSome(polled)
-          ? yield* polled.value.pipe(
-              Effect.asSome,
-              Effect.orElseSucceed(() => Option.none<number>()),
-            )
-          : yield* Deferred.await(exitDeferred).pipe(
-              Effect.timeoutOption(Duration.millis(250)),
-              // Adapter tests run under TestClock. A planned stdout close
-              // without an exit, for example Stop-with-restart, must not wait
-              // on that clock or the transport never fails.
-              Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
-              Effect.orElseSucceed(() => Option.none<number>()),
-            );
+        // An extension can inherit stderr. Share the wall-clock deadline with the
+        // exit wait and keep the exit code even if the pipe never closes.
+        let exitCode: number | undefined;
+        yield* Deferred.await(exitDeferred).pipe(
+          Effect.tap((code) => {
+            exitCode = code;
+            return code === 0 ? Effect.void : Fiber.await(stderrFiber);
+          }),
+          Effect.ignore,
+          Effect.timeoutOption(STDOUT_CLOSE_DIAGNOSIS_TIMEOUT),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+        );
         return yield* failTransport(
           new PrimeRpcError({
             operation: "read",
-            detail: describePrimeStdoutClosure(
-              Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
-            ),
+            detail: describePrimeStdoutClosure(exitCode),
+            exitHint: exitCode ? stderrDiagnostic.finish() : undefined,
           }),
         );
       }),
     }),
-    Effect.forkIn(scope),
-  );
-
-  yield* child.stderr.pipe(
-    Stream.decodeText(),
-    Stream.runForEach((chunk) =>
-      chunk.trim().length === 0
-        ? Effect.void
-        : // Length only: Prime's stderr is unbounded remote output and can carry
-          // credentials or prompt text, so it never enters a log annotation.
-          Effect.logDebug("prime-agent stderr", { stderrLength: chunk.length }),
-    ),
-    Effect.ignore,
     Effect.forkIn(scope),
   );
 
@@ -736,7 +802,11 @@ export const makePrimeRpcConnection = Effect.fnUntraced(function* (options: Prim
   ): Effect.fn.Return<unknown, PrimeRpcError | PrimeRpcTimeoutError> {
     const id = `t3-${nextRequestId++}`;
     const deferred = yield* Deferred.make<unknown, PrimeRpcError>();
-    pendingRequests.set(id, { command: String(record["type"]), deferred });
+    pendingRequests.set(id, {
+      command: String(record["type"]),
+      deferred,
+      stderrLine: stderrDiagnostic.lastLine,
+    });
     yield* send({ ...record, id }).pipe(
       Effect.tapError(() => Effect.sync(() => pendingRequests.delete(id))),
     );

@@ -673,15 +673,17 @@ const makeAdapter = Effect.fnUntraced(function* (
   launchArgs = "",
   forkFake?: FakePrime,
   continuationRequests?: PrimeAdapterV2Options["continuationRequests"],
+  spawnerOverride?: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ) {
   const spawner =
-    forkFake === undefined
+    spawnerOverride ??
+    (forkFake === undefined
       ? fake.spawner
       : ChildProcessSpawner.make((command) =>
           ChildProcess.isStandardCommand(command) && command.args.includes("--fork")
             ? forkFake.spawner.spawn(command)
             : fake.spawner.spawn(command),
-        );
+        ));
   if (continuationRequests !== undefined) {
     return yield* PrimeAdapterV2Driver.create({
       instanceId: PRIME_INSTANCE_ID,
@@ -713,8 +715,9 @@ const openRuntime = Effect.fnUntraced(function* (
   forkFake?: FakePrime,
   continuationRequests?: PrimeAdapterV2Options["continuationRequests"],
   policy = runtimePolicy,
+  spawnerOverride?: ChildProcessSpawner.ChildProcessSpawner["Service"],
 ) {
-  const adapter = yield* makeAdapter(fake, "", forkFake, continuationRequests);
+  const adapter = yield* makeAdapter(fake, "", forkFake, continuationRequests, spawnerOverride);
   const runtime = yield* adapter.openSession({
     threadId,
     providerSessionId,
@@ -7706,6 +7709,54 @@ describe("Prime settle engine", () => {
         }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
+    it.effect("keeps the safe exit hint on a failed turn without exposing extension output", () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+        const stderr = new TextEncoder().encode(
+          "Error: This extension ctx is stale after session replacement.\nAPI_KEY=super-secret\n",
+        );
+        const spawner = ChildProcessSpawner.make((command) =>
+          fake.spawner.spawn(command).pipe(
+            Effect.map((child) =>
+              ChildProcessSpawner.makeHandle({
+                ...child,
+                exitCode: Deferred.await(exited),
+                stderr: Stream.fromEffect(Deferred.await(exited).pipe(Effect.as(stderr))),
+              }),
+            ),
+          ),
+        );
+        const { runtime, takeEvent } = yield* openRuntime(
+          fake,
+          "default",
+          THREAD_ID,
+          SESSION_ID,
+          undefined,
+          undefined,
+          runtimePolicy,
+          spawner,
+        );
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+        yield* fake.emit({ type: "agent_start" });
+        yield* Deferred.succeed(exited, ChildProcessSpawner.ExitCode(1));
+        yield* fake.closeStdout;
+        const terminal = yield* takeEvent((event) => event.type === "turn.terminal");
+        assert.isTrue(terminal.type === "turn.terminal" && terminal.status === "failed");
+        const failure = terminal.type === "turn.terminal" ? terminal.failure : null;
+        assert.include(failure?.message ?? "", "Prime extension");
+        assert.notInclude(failure?.message ?? "", "super-secret");
+        assert.notInclude(failure?.message ?? "", "API_KEY");
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+
     it.effect(
       "[VAL-TURN-012] assistant, tool, and custom frames with no open turn and no pending wake are dropped without a turn or session error, and the next turn behaves normally",
       () =>
@@ -11081,6 +11132,7 @@ describe("PrimeRpc early process exit", () => {
   const makeHandle = (options: {
     readonly exitCode: Effect.Effect<ChildProcessSpawner.ExitCode>;
     readonly stderr: Stream.Stream<Uint8Array>;
+    readonly stdout?: Stream.Stream<Uint8Array>;
   }) =>
     ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(FAKE_PID),
@@ -11090,21 +11142,54 @@ describe("PrimeRpc early process exit", () => {
       kill: () => Effect.void,
       unref: Effect.succeed(Effect.void),
       stdin: Sink.drain,
-      stdout: Stream.empty,
+      stdout: options.stdout ?? Stream.empty,
       stderr: options.stderr,
       all: Stream.empty,
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
     });
 
-  it.effect("reports a nonzero exit code instead of an unexplained stdout close", () =>
+  it.effect.each([
+    {
+      name: "a silent exit",
+      chunks: [],
+      closes: true,
+      expected: undefined,
+    },
+    {
+      name: "a later unrelated error",
+      chunks: [
+        "Error: This extension ctx is stale after session replacement.\nTypeError: super-secret\n",
+      ],
+      closes: true,
+      expected: undefined,
+    },
+    {
+      name: "stale extension while another process holds stderr open",
+      chunks: [
+        "Error: This extension ctx is ",
+        "stale after session replacement or reload.\r\n    at /private/extension.js\nAPI_KEY=super-secret\n",
+      ],
+      closes: false,
+      expected: /extension used an outdated session/,
+    },
+    {
+      name: "a file blocking directory creation",
+      chunks: ["Error: ENOTDIR: ", "not a directory, mkdir '/private/super-secret'"],
+      closes: true,
+      expected: /could not create a directory/,
+    },
+  ])("reports the exit code for $name without copying stderr", ({ chunks, closes, expected }) =>
     Effect.gen(function* () {
-      const secret = "API_KEY=super-secret\n";
+      const exitCode = Effect.succeed(ChildProcessSpawner.ExitCode(1));
+      const stdoutClosed = yield* Deferred.make<void>();
+      const stderr = yield* Queue.unbounded<Uint8Array, Cause.Done>();
       const spawner = ChildProcessSpawner.make(() =>
         Effect.succeed(
           makeHandle({
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
-            stderr: Stream.fromIterable([new TextEncoder().encode(secret)]),
+            exitCode,
+            stdout: Stream.fromEffectDrain(Deferred.succeed(stdoutClosed, undefined)),
+            stderr: Stream.fromQueue(stderr),
           }),
         ),
       );
@@ -11115,14 +11200,26 @@ describe("PrimeRpc early process exit", () => {
         env: {},
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
+      yield* connection.exited;
+      yield* Deferred.await(stdoutClosed);
+      for (const chunk of chunks) yield* Queue.offer(stderr, new TextEncoder().encode(chunk));
+      if (closes) yield* Queue.end(stderr);
       const error = yield* Queue.take(connection.events).pipe(Effect.flip);
-      assert.equal(error._tag, "PrimeRpcError");
-      assert.equal(error.operation, "read");
-      assert.equal(error.detail, "prime-agent process exited with code 1");
-      assert.isFalse((error.detail ?? "").includes("API_KEY"));
-      assert.isFalse((error.detail ?? "").includes("super-secret"));
-      assert.isFalse(error.message.includes("API_KEY"));
-      assert.isFalse(error.message.includes("super-secret"));
+      assert.deepInclude(error, {
+        _tag: "PrimeRpcError",
+        operation: "read",
+        detail: "prime-agent process exited with code 1",
+      });
+      if (expected) assert.match(error.message, expected);
+      else
+        assert.equal(
+          error.message,
+          "Prime RPC read failed: prime-agent process exited with code 1.",
+        );
+      for (const secret of ["API_KEY", "super-secret", "/private", "extension ctx"]) {
+        assert.notInclude(error.detail ?? "", secret);
+        assert.notInclude(error.message, secret);
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

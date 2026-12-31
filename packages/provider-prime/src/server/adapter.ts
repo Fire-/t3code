@@ -235,7 +235,8 @@ const isPrimeRpcError = Schema.is(PrimeRpcError);
 
 /** The transport's own diagnosis (for example the exit code) says why Prime died. */
 function primeExitMessage(cause: Cause.Cause<unknown>): string {
-  const error = Cause.squash(cause);
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  if (isPrimeRpcError(error) && error.exitHint !== undefined) return error.exitHint;
   const detail = isPrimeRpcError(error) ? error.detail : undefined;
   return detail === undefined
     ? "Prime process exited unexpectedly."
