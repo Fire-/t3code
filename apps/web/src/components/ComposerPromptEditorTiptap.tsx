@@ -84,6 +84,7 @@ import {
   ComposerTextDirectionExtension,
 } from "@t3tools/client-runtime/composer-editor/text-direction";
 import { listToPaste, pasteList } from "@t3tools/client-runtime/composer-editor/list-paste";
+import { keepChipsThroughDomCopies } from "@t3tools/client-runtime/composer-editor/chip-dom";
 import {
   collapseShownMarkdownSource,
   ComposerMarkdownSourceExtension,
@@ -1287,7 +1288,7 @@ const ComposerUndoGroupingExtension = Extension.create<
 
 // Module scope keeps extension identity stable; Tiptap hooks read config through this.
 function createComposerExtensions(richText: boolean) {
-  return [
+  return keepChipsThroughDomCopies([
     StarterKit.configure({
       blockquote: false,
       bulletList: false,
@@ -1399,7 +1400,7 @@ function createComposerExtensions(richText: boolean) {
           }),
         ]
       : []),
-  ];
+  ]);
 }
 
 const RICH_TEXT_EXTENSIONS = createComposerExtensions(true);
