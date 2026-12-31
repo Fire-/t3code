@@ -15,11 +15,17 @@ const UNIVERSAL_FILLER_WORDS = [
 ] as const;
 
 const LANGUAGE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
-  en: ["um", "ah", "eh"],
+  en: ["um", "eh"],
   de: ["äh", "ähm"],
   fr: ["euh"],
   pl: ["yyy", "yyyy", "eee", "eeee"],
 };
+
+// "Ah" that opens a sentence is an interjection ("Ah, I see"); inside one it is a hesitation.
+const LANGUAGE_MID_SENTENCE_FILLER_WORDS: Readonly<Record<string, readonly string[]>> = {
+  en: ["ah"],
+};
+const NOT_SENTENCE_START = "(?<!(?:^|[.!?\\n])[\\s\"'“‘(\\[]*)";
 
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -39,9 +45,18 @@ function getFillerPattern(baseLanguage: string | undefined, cuePattern: string |
       ...UNIVERSAL_FILLER_WORDS,
       ...(baseLanguage ? (LANGUAGE_FILLER_WORDS[baseLanguage] ?? []) : []),
     ];
+    const midSentence = baseLanguage
+      ? (LANGUAGE_MID_SENTENCE_FILLER_WORDS[baseLanguage] ?? [])
+      : [];
+    const fillers = [
+      ...words.map(escapeRegex),
+      ...(midSentence.length > 0
+        ? [`${NOT_SENTENCE_START}(?:${midSentence.map(escapeRegex).join("|")})`]
+        : []),
+    ];
     const cue = `(?:${cuePattern || "(?!)"})(?!${WORD_CHARACTER})`;
     // A filler inside hmm.ai, hmm@example.com, x-uh or src/hmm is part of that name.
-    const word = `(?!${cue})(?:${words.map(escapeRegex).join("|")})`;
+    const word = `(?!${cue})(?:${fillers.join("|")})`;
     // A stuttered um-um goes as one filler, while uh-uh means no.
     const filler = `(?!uh-uh(?!${WORD_CHARACTER}))${word}(?:-${word})*(?![-.@/\\\\]?${WORD_CHARACTER})`;
     const notCue = `(?!(?<!${WORD_CHARACTER})${cue})`;
