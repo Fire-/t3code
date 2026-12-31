@@ -1,6 +1,7 @@
 import {
-  assistantCitationsToPlainText,
+  citationsToPlainText,
   collectAssistantCitations,
+  collectTaskCitations,
   splitsSurrogatePair,
 } from "@t3tools/shared/assistantCitations";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
@@ -288,8 +289,11 @@ function userMessagePreview(text: string, catalog: (() => KnowsModel) | undefine
     return String.fromCharCode(code++);
   };
   let markdown = replaceComposerContextReferences(text, (reference) => hide(reference.label));
-  for (const { source } of collectAssistantCitations(markdown))
-    markdown = markdown.replace(source, () => hide(assistantCitationsToPlainText(source)));
+  for (const { source } of [
+    ...collectAssistantCitations(markdown),
+    ...collectTaskCitations(markdown),
+  ])
+    markdown = markdown.replace(source, () => hide(citationsToPlainText(source)));
   const preview = markdownMinimapPreview(markdown, catalog, {
     escapeHtml: true,
     singleTilde: false,

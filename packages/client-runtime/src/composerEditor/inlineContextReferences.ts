@@ -1,5 +1,5 @@
 import type { ComposerContextId, ComposerContextKind } from "@t3tools/contracts/composerContext";
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
+import { citationsToPlainText } from "@t3tools/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   formatComposerContextReference,
@@ -69,7 +69,7 @@ export function draftPromptPreview(
     labelFor(reference).replaceAll("model:", HIDDEN_MODEL_PREFIX),
   );
   return firstLine(
-    assistantCitationsToPlainText(
+    citationsToPlainText(
       composerModelMentionsToPlainText(
         firstLine(composerFileLinksToPlainText(prose)),
         (_source, { model }) => model,
@@ -199,4 +199,19 @@ export function ensureInlineContextReferences(
     cursor = inserted.cursor;
   }
   return result;
+}
+
+/**
+ * Where new context goes for a selection: after a chip that is selected whole (tapping a chip
+ * selects it), otherwise at the selection's start.
+ */
+export function contextInsertionOffset(
+  prompt: string,
+  selection: { start: number; end: number },
+): number {
+  if (selection.end <= selection.start) return selection.start;
+  const selectsOneChip = collectComposerContextReferences(prompt).some(
+    (occurrence) => occurrence.start === selection.start && occurrence.end === selection.end,
+  );
+  return selectsOneChip ? selection.end : selection.start;
 }
