@@ -3,9 +3,27 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 
+import {
+  createHashHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { type ReactNode, useState } from "react";
+
 import { act, render, stubGlobal } from "../../test/render";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
+import {
+  dismissContextMenu,
+  isContextMenuOpen,
+  showContextMenuFallback,
+} from "../contextMenuFallback";
+import { registerModelPickerContent } from "../modelPickerVisibility";
+
+import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "./ui/dialog";
 
 vi.mock(import("../state/server"), async (original) => {
   const actual = await original();
@@ -15,6 +33,260 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+b", command: "sidebar.toggle", when: "!terminalFocus" },
   ]);
   return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
+});
+
+// Android's back gesture pops real browser history, which a memory router never consults.
+async function renderWithBrowserHistory(threadPage: ReactNode, startText = "Home page") {
+  const startHref = window.location.href;
+  const root = createRootRoute({
+    component: () => (
+      <AppSidebarLayout>
+        <Outlet />
+      </AppSidebarLayout>
+    ),
+  });
+  const routeTree = root.addChildren([
+    createRoute({ getParentRoute: () => root, path: "/", component: () => <p>Home page</p> }),
+    createRoute({ getParentRoute: () => root, path: "/usage", component: () => <p>Usage page</p> }),
+    createRoute({
+      getParentRoute: () => root,
+      path: "/$environmentId/$threadId",
+      component: () => threadPage,
+    }),
+  ]);
+  const router = createRouter({
+    routeTree,
+    history: createHashHistory(),
+    disableGlobalCatchBoundary: true,
+  });
+  const screen = await render(<RouterProvider router={router} />, { router: false });
+  await expect.element(page.getByText(startText)).toBeVisible();
+  return {
+    router,
+    sidebarState: () =>
+      screen.container
+        .querySelector('[data-slot="sidebar-wrapper"]')
+        ?.getAttribute("data-sidebar-state"),
+    async [Symbol.asyncDispose]() {
+      await screen[Symbol.asyncDispose]();
+      window.history.replaceState(window.history.state, "", startHref);
+    },
+  };
+}
+
+/** Makes the current entry read as the first of its page load, whatever earlier tests left behind. */
+function startSessionHere(path: string, behind: ReadonlyArray<{ sameDocument: boolean }> = []) {
+  const startHref = window.location.href;
+  window.history.replaceState(null, "", `#${path}`);
+  const { navigation } = window;
+  const currentKey = navigation.currentEntry!.key;
+  const earlier = new Set(navigation.entries().map((entry) => entry.key));
+  const entries = () =>
+    navigation.entries().filter(({ key }) => key === currentKey || !earlier.has(key));
+  const stub = stubGlobal("navigation", {
+    entries: () => [...behind, ...entries()],
+    get currentEntry() {
+      const { key } = navigation.currentEntry!;
+      return { index: behind.length + entries().findIndex((entry) => entry.key === key) };
+    },
+  });
+  return {
+    entries,
+    [Symbol.dispose]() {
+      stub[Symbol.dispose]();
+      window.history.replaceState(null, "", startHref);
+    },
+  };
+}
+
+describe("back on a phone when the app opened straight into a thread", () => {
+  it.each([
+    { name: "nothing", behind: [] },
+    { name: "an earlier page load", behind: [{ sameDocument: false }] },
+  ])("with $name behind it, one interaction lets back open the sidebar", async ({ behind }) => {
+    await page.viewport(414, 896);
+    using session = startSessionHere("/env-1/thread-1", behind);
+    let mounts = 0;
+    function ThreadPage() {
+      useState(() => (mounts += 1));
+      return <p>Thread page</p>;
+    }
+    await using app = await renderWithBrowserHistory(<ThreadPage />, "Thread page");
+    const pushState = vi.spyOn(window.history, "pushState");
+    using _pushState = pushState;
+
+    await page.getByText("Thread page").click();
+    await page.getByText("Thread page").click();
+    expect(pushState).toHaveBeenCalledTimes(1);
+    expect(session.entries()).toHaveLength(2);
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("expanded"));
+    expect(session.entries()).toHaveLength(2);
+    expect(window.location.hash).toBe("#/env-1/thread-1");
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("collapsed"));
+    expect(window.location.hash).toBe("#/env-1/thread-1");
+    await page.getByText("Thread page").click();
+    expect(pushState).toHaveBeenCalledTimes(1);
+    expect(mounts).toBe(1);
+  });
+
+  it("closes an open dialog instead of appearing to do nothing", async () => {
+    await page.viewport(414, 896);
+    using _session = startSessionHere("/env-1/thread-1");
+    await using _app = await renderWithBrowserHistory(
+      <Dialog>
+        <DialogTrigger>Rename</DialogTrigger>
+        <DialogPopup>
+          <DialogTitle>Rename thread</DialogTitle>
+        </DialogPopup>
+      </Dialog>,
+      "Rename",
+    );
+    await page.getByRole("button", { name: "Rename" }).click();
+    const dialog = page.getByRole("dialog", { name: "Rename thread" });
+    await expect.element(dialog).toBeVisible();
+
+    window.history.back();
+    await expect.element(dialog).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "a session that started on another page", width: 414, start: "/" },
+    { name: "a wide window", width: 1280, start: "/env-1/thread-1" },
+  ])("adds no entry for $name", async ({ width, start }) => {
+    await page.viewport(width, 896);
+    using session = startSessionHere(start);
+    const startText = start === "/" ? "Home page" : "Thread page";
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>, startText);
+    await page.getByText(startText).click();
+    if (start === "/") {
+      expect(session.entries()).toHaveLength(1);
+      await app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "env-1", threadId: "thread-1" },
+      });
+    }
+    await page.getByText("Thread page").click();
+    expect(session.entries()).toHaveLength(start === "/" ? 2 : 1);
+  });
+});
+
+describe("back on a phone", () => {
+  it("opens the sidebar from a thread, and the next back closes it", async () => {
+    await page.viewport(414, 896);
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>);
+    await app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: "env-1", threadId: "thread-1" },
+    });
+    await expect.element(page.getByText("Thread page")).toBeVisible();
+    expect(app.sidebarState()).toBe("collapsed");
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("expanded"));
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/env-1/thread-1"));
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("collapsed"));
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/env-1/thread-1"));
+    await expect.element(page.getByText("Thread page")).toBeInTheDocument();
+  });
+
+  it("leaves focus off the toggle when back closes the sidebar", async () => {
+    await page.viewport(414, 896);
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>);
+    await app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: "env-1", threadId: "thread-1" },
+    });
+    const toggle = page.getByRole("button", { name: "Toggle main sidebar" });
+    await toggle.click();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("expanded"));
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("collapsed"));
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/env-1/thread-1"));
+    // The toggle reappears once the sheet finishes closing, after any focus return.
+    await expect.element(toggle).toBeVisible();
+    expect(document.activeElement).not.toBe(toggle.element());
+  });
+
+  it("closes an open context menu before touching the sidebar", async () => {
+    await page.viewport(414, 896);
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>);
+    await app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: "env-1", threadId: "thread-1" },
+    });
+    await expect.element(page.getByText("Thread page")).toBeVisible();
+    using _menu = { [Symbol.dispose]: () => dismissContextMenu(false) };
+    void showContextMenuFallback([{ id: "rename", label: "Rename thread" }]);
+    await expect.element(page.getByRole("menuitem", { name: "Rename thread" })).toBeVisible();
+
+    window.history.back();
+    await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/env-1/thread-1"));
+    expect(isContextMenuOpen()).toBe(false);
+    expect(app.sidebarState()).toBe("collapsed");
+  });
+
+  it("closes a sidebar opened on a page that is not a thread", async () => {
+    await page.viewport(414, 896);
+    await using app = await renderWithBrowserHistory(<p>Thread page</p>);
+    await app.router.navigate({ to: "/usage" });
+    await expect.element(page.getByText("Usage page")).toBeVisible();
+    await page.getByRole("button", { name: "Toggle main sidebar" }).click();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("expanded"));
+
+    window.history.back();
+    await vi.waitFor(() => expect(app.sidebarState()).toBe("collapsed"));
+    await vi.waitFor(() => expect(window.location.hash).toBe("#/usage"));
+    await expect.element(page.getByText("Usage page")).toBeInTheDocument();
+  });
+
+  it.each([
+    { name: "a wide window", width: 1280, to: "thread" },
+    { name: "an open model picker", width: 414, to: "thread", picker: true },
+    { name: "an open dialog", width: 414, to: "thread", dialog: true },
+    { name: "a page that is not a thread", width: 414, to: "usage" },
+  ] as const)("leaves back alone on $name", async (testCase) => {
+    await page.viewport(testCase.width, 896);
+    await using app = await renderWithBrowserHistory(
+      <>
+        <p>Thread page</p>
+        {"dialog" in testCase ? (
+          <Dialog defaultOpen>
+            <DialogPopup>
+              <DialogTitle>Rename thread</DialogTitle>
+            </DialogPopup>
+          </Dialog>
+        ) : null}
+      </>,
+    );
+    const sidebarBefore = app.sidebarState();
+    if (testCase.to === "usage") {
+      await app.router.navigate({ to: "/usage" });
+      await expect.element(page.getByText("Usage page")).toBeVisible();
+    } else {
+      await app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "env-1", threadId: "thread-1" },
+      });
+      await expect.element(page.getByText("Thread page")).toBeVisible();
+    }
+    const unregisterPicker = "picker" in testCase ? registerModelPickerContent(document) : () => {};
+    using _picker = { [Symbol.dispose]: unregisterPicker };
+    if ("dialog" in testCase) {
+      await expect.element(page.getByRole("dialog", { name: "Rename thread" })).toBeVisible();
+    }
+
+    window.history.back();
+    await expect.element(page.getByText("Home page")).toBeInTheDocument();
+    expect(app.sidebarState()).toBe(sidebarBefore);
+  });
 });
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
