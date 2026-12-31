@@ -338,6 +338,33 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
   };
 }
 
+/**
+ * Tells which logins and hub entries of `collectProviderUsageLimits` are one account, because the
+ * entry an account is listed under changes with whichever was read last. An entry that names no
+ * account is its own. Can hold an e-mail.
+ */
+export function limitAccountIdentities(
+  providers: readonly ServerProvider[],
+  sources: UsageLimitSourceSnapshots,
+): (accountId: string) => string {
+  const enabled = providers.filter((provider) => provider.enabled);
+  const resolveKey = accountKeyResolver([
+    ...enabled.map(nativeReport),
+    ...sources.flatMap((source) => source.accounts),
+  ]);
+  const identities = new Map<string, string>();
+  for (const provider of enabled) {
+    identities.set(provider.instanceId, resolveKey(nativeReport(provider)) ?? provider.instanceId);
+  }
+  for (const source of sources) {
+    for (const account of source.accounts) {
+      const id = `${source.id}:${account.id}`;
+      identities.set(id, resolveKey(account) ?? id);
+    }
+  }
+  return (accountId) => identities.get(accountId) ?? accountId;
+}
+
 const hubAccountName = (account: { readonly id: string }) => account.id.replace(/\.json$/i, "");
 
 function limitAccountKeyResolver(presentations: LimitPresentations) {

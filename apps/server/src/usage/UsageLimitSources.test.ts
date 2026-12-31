@@ -23,6 +23,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import { collectLimitAccounts } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -38,6 +39,7 @@ import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLimitSources from "./UsageLimitSources.ts";
+import * as UsageWatchDemand from "./UsageWatchDemand.ts";
 
 const encodeConfigEvent = Schema.encodeSync(ServerConfigStreamEvent);
 
@@ -882,3 +884,104 @@ it.effect(
     });
   },
 );
+
+it.effect("keeps only watched hubs read while no client is open and the screen is locked", () => {
+  const reads: string[] = [];
+  let down = false;
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const url = new URL(request.url);
+      if (!url.pathname.endsWith("/auth-files")) {
+        return HttpClientResponse.fromWeb(request, Response.json({ status_code: 200, body: "{}" }));
+      }
+      reads.push(url.hostname);
+      return HttpClientResponse.fromWeb(
+        request,
+        down ? new Response(null, { status: 503 }) : Response.json({ files: [] }),
+      );
+    }),
+  );
+  const hub = (name: string) => ({
+    kind: "cliproxy" as const,
+    url: `http://${name}:8317`,
+    managementKey: "key",
+    enabled: true,
+  });
+  const watched = UsageLimitSourceId.make("watched");
+  const layerPower = Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make());
+  const layerPolicy = BackgroundPolicy.layer.pipe(Layer.provideMerge(layerPower));
+  return Effect.gen(function* () {
+    const power = yield* HostPowerMonitor.HostPowerMonitor;
+    const demand = yield* UsageWatchDemand.UsageWatchDemand;
+    const host = (lowPowerMode: "true" | "false") =>
+      Effect.gen(function* () {
+        yield* power.report({
+          source: "electron-main",
+          idle: "false",
+          idleSeconds: 0,
+          locked: "true",
+          suspended: false,
+          onBattery: "false",
+          lowPowerMode,
+          thermalState: "nominal",
+          stale: false,
+          updatedAt: yield* DateTime.now,
+        });
+      });
+    const readsIn = Effect.fnUntraced(function* (minutes: number) {
+      reads.length = 0;
+      for (let minute = 0; minute < minutes; minute++) {
+        // A real host keeps reporting; an old report counts as unknown.
+        yield* host(lowPower);
+        yield* TestClock.adjust("1 minute");
+      }
+      return reads.toSorted();
+    });
+    let lowPower: "true" | "false" = "false";
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.streamChanges.pipe(
+      Stream.filter((rows) => rows.length > 0),
+      Stream.runHead,
+    );
+
+    expect(yield* readsIn(6)).toEqual([]);
+    yield* demand.set([{ instanceIds: new Set(), sourceIds: new Set([watched]) }]);
+    expect(yield* readsIn(5)).toEqual(["watched"]);
+
+    // A failed read keeps the last reading and waits out the normal interval.
+    down = true;
+    expect(yield* readsIn(5)).toEqual(["watched"]);
+    expect((yield* sources.current).map((source) => source.error)).toEqual([undefined, undefined]);
+
+    lowPower = "true";
+    expect(yield* readsIn(6)).toEqual([]);
+    lowPower = "false";
+    yield* demand.set([]);
+    expect(yield* readsIn(6)).toEqual([]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        layerPolicy,
+        UsageWatchDemand.layer,
+        layerEmptySecretResolver,
+        Layer.succeed(HttpClient.HttpClient, client),
+        NodeCrypto.layer,
+      ).pipe(
+        Layer.provideMerge(
+          ServerSettings.layerTest({
+            // Checks every minute, so only the hub's own five-minute floor spaces the reads.
+            backgroundActivity: {
+              profile: "custom",
+              schemaVersion: 1,
+              overrides: { providerHealthRefreshInterval: Duration.minutes(1) },
+            },
+            usageLimitSources: {
+              [watched]: hub("watched"),
+              [UsageLimitSourceId.make("other")]: hub("other"),
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});
