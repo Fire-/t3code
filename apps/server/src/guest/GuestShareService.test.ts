@@ -112,6 +112,7 @@ const layerCleanup = Layer.effect(
     return {
       cleanupScheduledTasks: () => Effect.void,
       cleanupTerminals: () => Effect.void,
+      stopBackgroundJobs: () => Effect.void,
       cleanupPreviews: () => Effect.void,
       cleanupDevices: () => Effect.void,
       cleanupAttachments: (attachmentIds) =>
