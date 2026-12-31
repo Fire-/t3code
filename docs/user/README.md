@@ -26,6 +26,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [Permission modes](./permission-modes.md)
 - [Git, diffs, pull requests and issues](./source-control.md)
 - [Subagents and delegation](./subagents.md)
+- [Memory](./memory.md)
 - [Terminal](./terminal.md)
 
 ### Workspace tools & media

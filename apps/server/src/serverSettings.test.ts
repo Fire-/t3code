@@ -234,6 +234,88 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("names the memory model as it was set, and none while that one is off or gone", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const [local, own] = ["qwen-local", "codex_work"].map((id) => ({
+        instanceId: ProviderInstanceId.make(id),
+        model: "picked",
+      })) as [ModelSelection, ModelSelection];
+      const plain = ProjectId.make("project-plain");
+      const project = ProjectId.make("project-own");
+      const generator = {
+        kind: "openaiCompatible",
+        baseUrl: "http://127.0.0.1:8080/v1",
+        apiKey: "",
+        enabled: true,
+      } as const;
+      yield* service.updateProviderInstance({
+        operation: "upsert",
+        instanceId: own.instanceId,
+        instance: { driver: ProviderDriverKind.make("codex") },
+      });
+      yield* service.updateSettings({
+        textGenerators: { [local.instanceId]: generator },
+        textGenerationModelSelection: local,
+        projectSettingsOverrides: { [project]: { textGenerationModelSelection: own } },
+      });
+      assert.deepEqual(yield* service.getMemoryModel(plain), local);
+      assert.deepEqual(yield* service.getMemoryModel(project), own);
+
+      for (const entry of [{ ...generator, enabled: false }, null]) {
+        const settings = yield* service.updateSettings({
+          textGenerators: { [local.instanceId]: entry },
+        });
+        assert.notEqual(settings.textGenerationModelSelection.instanceId, local.instanceId);
+        assert.isUndefined(yield* service.getMemoryModel(plain));
+        assert.deepEqual(yield* service.getMemoryModel(project), own);
+      }
+
+      // Text generation moves on when its provider is removed; memory does not follow it.
+      yield* service.updateSettings({ textGenerators: { [local.instanceId]: generator } });
+      yield* service.updateProviderInstance({ operation: "remove", instanceId: own.instanceId });
+      assert.isUndefined(yield* service.getMemoryModel(project));
+      assert.deepEqual(yield* service.getMemoryModel(plain), local);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "keeps memory on a removed provider, except in projects with a model of their own",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const [removed, own] = ["codex_work", "codex"].map((id) => ({
+          instanceId: ProviderInstanceId.make(id),
+          model: "picked",
+        })) as [ModelSelection, ModelSelection];
+        const plain = ProjectId.make("project-plain");
+        const project = ProjectId.make("project-own");
+        const following = ProjectId.make("project-following");
+        yield* service.updateProviderInstance(
+          {
+            operation: "upsert",
+            instanceId: removed.instanceId,
+            instance: { driver: ProviderDriverKind.make("codex") },
+          },
+          {
+            textGenerationModelSelection: removed,
+            projectSettingsOverrides: {
+              [project]: { textGenerationModelSelection: own },
+              [following]: { agentMemoryModelSelection: null },
+            },
+          },
+        );
+        const settings = yield* service.updateProviderInstance({
+          operation: "remove",
+          instanceId: removed.instanceId,
+        });
+        assert.deepEqual(settings.agentMemoryModelSelection, removed);
+        assert.isUndefined(yield* service.getMemoryModel(plain));
+        assert.isUndefined(yield* service.getMemoryModel(following));
+        assert.deepEqual(yield* service.getMemoryModel(project), own);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("reads telemetry as off from a settings file that exists but cannot be read", () =>
     Effect.gen(function* () {
       const { settingsPath } = yield* ServerConfig.ServerConfig;
@@ -2236,6 +2318,21 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         },
       },
     };
+
+    it.effect("has no memory model while the policy forbids the one that is set", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const projectId = ProjectId.make("project");
+        assert.isDefined(yield* service.getMemoryModel(projectId));
+        yield* service.updateSettings({
+          agentMemoryModelSelection: {
+            instanceId: ProviderInstanceId.make("opencode"),
+            model: "picked",
+          },
+        });
+        assert.isUndefined(yield* service.getMemoryModel(projectId));
+      }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
 
     it.effect("refuses enabling a driver the policy leaves out, and keeps existing ones", () =>
       Effect.gen(function* () {
