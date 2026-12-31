@@ -122,10 +122,10 @@ base=${T3_UPSTREAM_REF:-origin/main}
 mise run check-overlays
 git checkout local
 
-# The budget helper runs mid-merge, before the merge that brings scripts/ back may have happened.
+# The budget and commit helpers run mid-merge, before the merge that brings scripts/ back may have happened.
 helpers=$(mktemp -d)
 trap 'rm -rf "$helpers"' EXIT
-cp scripts/upgrade-budget.mjs scripts/upgrade-sandbox.mjs "$helpers/" 2>/dev/null || true
+cp scripts/upgrade-budget.mjs scripts/upgrade-sandbox.mjs scripts/git-commit-retry.sh "$helpers/" 2>/dev/null || true
 budget=apps/server/src/provider/agentContextBudget.json
 
 git reset --hard "$base"
@@ -160,7 +160,7 @@ for b in $(git branch --list 'overlay/*' --format='%(refname:short)'); do
     # install is not final: the commit hook decides.
     install_deps || echo "WARNING: pnpm install failed before the merge of $b was committed"
   fi
-  git commit --no-edit
+  bash "$helpers/git-commit-retry.sh" --no-edit
 done
 # rerere replays catalog resolutions recorded at other points in the merge
 # order, so a stale key can survive the merges. Only regenerating from the

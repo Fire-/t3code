@@ -5,6 +5,7 @@
 //   measure <base>   once every overlay is merged, write what the test measures and commit it
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 import { newTempHome, sandboxArgv } from "./upgrade-sandbox.mjs";
@@ -13,6 +14,7 @@ const FILE = "apps/server/src/provider/agentContextBudget.json";
 const TEST = "apps/server/src/provider/AgentContextBudget.test.ts";
 // Only this assertion: the file's other tests say nothing about the numbers.
 const CASE = "agent context matches the committed budget";
+const COMMIT = NodeURL.fileURLToPath(new URL("git-commit-retry.sh", import.meta.url));
 
 const run = (cmd, args, env = process.env) => {
   const r = NodeChildProcess.spawnSync(cmd, args, { encoding: "utf8", env, maxBuffer: 1 << 30 });
@@ -79,7 +81,9 @@ function measure(base) {
     throw new Error(`${TEST} still fails with the values it printed:\n${second.out}`);
   }
   git("add", FILE);
-  git("commit", "-m", "chore(agents): measure the context budget after overlay merges");
+  const msg = "chore(agents): measure the context budget after overlay merges";
+  const commit = run("bash", [COMMIT, "-m", msg]);
+  if (commit.code !== 0) throw new Error(`git commit -m "${msg}" failed:\n${commit.out}`);
   console.log(`${FILE}: wrote the measured values ${JSON.stringify(budget)}`);
 }
 

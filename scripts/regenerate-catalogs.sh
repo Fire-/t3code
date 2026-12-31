@@ -48,5 +48,5 @@ done <<< "$changed"
 
 ./node_modules/.bin/vp fmt "$@"
 git add -- "$@"
-git commit -m "chore(i18n): regenerate catalogs after overlay merges"
+bash scripts/git-commit-retry.sh -m "chore(i18n): regenerate catalogs after overlay merges"
 git show --stat --format=%h HEAD
