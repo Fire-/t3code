@@ -229,9 +229,9 @@ function StopGenerationButton({
           )}
           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
           disabled={!canOperateThread || isStopDisabled}
-          onClick={() => {
-            if (stopPhase === "appeared") return;
-            onStop();
+          onClick={(event) => {
+            if (stopPhase === "appeared" && event.detail === 0) return;
+            onStop(event);
           }}
           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
         />
