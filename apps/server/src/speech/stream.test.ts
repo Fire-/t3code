@@ -11,14 +11,26 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { SpeechStreamEvent, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts/speech";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  SpeechStreamEvent,
+  DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+  type SpeechConversationContext,
+} from "@t3tools/contracts/speech";
 import type { SpeechService, SpeechStream } from "./SpeechService.ts";
 import { runSpeechSocket } from "./stream.ts";
 import type * as NetAddress from "effect/net/NetAddress";
 
 const decodeEvent = Schema.decodeUnknownSync(Schema.fromJsonString(SpeechStreamEvent));
 
-function client(url: string, wire: { audioEncoding?: "pcm16"; partialText?: boolean } = {}) {
+function client(
+  url: string,
+  wire: {
+    audioEncoding?: "pcm16";
+    partialText?: boolean;
+    conversation?: SpeechConversationContext;
+  } = {},
+) {
   const socket = new WebSocket(url);
   socket.addEventListener("open", () =>
     socket.send(
@@ -75,6 +87,24 @@ it.live.each([
     client: "PCM16",
     sent: { audioEncoding: "pcm16", partialText: false },
     expected: { audioEncoding: "pcm16", partialText: false },
+  },
+  {
+    client: "conversation-aware",
+    sent: {
+      audioEncoding: "pcm16",
+      conversation: {
+        threadId: ThreadId.make("thread-1"),
+        projectId: ProjectId.make("project-1"),
+      },
+    },
+    expected: {
+      audioEncoding: "pcm16",
+      partialText: true,
+      conversation: {
+        threadId: ThreadId.make("thread-1"),
+        projectId: ProjectId.make("project-1"),
+      },
+    },
   },
 ] as const)("passes an $client client's audio choices to the stream", ({ sent, expected }) => {
   const stream: SpeechStream = { feed: () => Effect.never, finish: Effect.never };
