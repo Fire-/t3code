@@ -758,6 +758,15 @@ it.effect("keeps the pre-rewind snapshot of a folder a failed rewind could not p
                 targets.some((target) => target.checkpoint.ref === input.checkpointRef) ||
                 existing.has(input.checkpointRef),
             ),
+          listCheckpointRefs: ({ prefix }) =>
+            Effect.sync(() =>
+              [...existing]
+                .filter((checkpointRef) => checkpointRef.startsWith(prefix))
+                .map((checkpointRef) => ({
+                  checkpointRef: CheckpointRef.make(checkpointRef),
+                  committedAtSeconds: 0,
+                })),
+            ),
           captureCheckpoint: (input) =>
             Effect.sync(() => {
               captured.push(input.cwd);
