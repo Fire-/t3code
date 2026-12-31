@@ -611,7 +611,7 @@ it.effect("a launch refusing a sent attachment says how to prepare a fresh uploa
   ),
 );
 
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
+it.effect("a worker launched by a thread gets its tool overrides and supervision", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
@@ -634,6 +634,19 @@ it.effect("a worker launched by a thread starts with that thread's tool override
           toolOverrides,
         },
       });
+      for (const supervision of [{}, { supervise: false }]) {
+        yield* call("t3_thread_launch", {
+          projectId,
+          title: "Fix",
+          modelSelection,
+          ...supervision,
+        });
+      }
+      expect(launched.splice(0).map((launch) => launch.supervisorThreadId)).toEqual([
+        "thread:bot",
+        undefined,
+      ]);
+
       const result = yield* call("t3_thread_launch", {
         projectId,
         title: "Worker",

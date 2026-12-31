@@ -18,6 +18,7 @@ import {
   OrchestrationV2DispatchCommandResult,
   OrchestrationV2RunStatus,
   ThreadGroup,
+  OrchestrationV2ApprovalEscalation,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpEnvironmentTarget,
@@ -29,6 +30,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   ProviderUserInputAnswers,
+  ProviderRequestKind,
 } from "@t3tools/contracts/providerPolicy";
 import { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
@@ -174,13 +176,16 @@ const question = Schema.Struct({
 const PendingRequestTool = Tool.make("t3_pending_request", {
   ...commandTool,
   description:
-    "Pending user questions in a thread. Omit `threadId` for this thread. list: their ids; approvals are not listed. read: one by `requestId`. respond: answer one with `answers`; this cannot approve a permission request.",
+    "Pending questions and approvals in a thread. Omit `threadId` for this thread. list: their ids. read: one by `requestId`. respond: answer a question with `answers`. For an approval in a task you delegated or a thread you supervise: deny with a `note` the thread reads as the reason, or escalate to the user with `recommendation` and `why`. Only the user can approve.",
   parameters: Schema.Struct({
-    action: Schema.Literals(["list", "read", "respond"]),
+    action: Schema.Literals(["list", "read", "respond", "deny", "escalate"]),
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     requestId: Schema.optional(RuntimeRequestId),
     answers: Schema.optional(ProviderUserInputAnswers),
+    note: Schema.optional(Schema.String),
+    recommendation: Schema.optional(Schema.Literals(["approve", "deny"])),
+    why: Schema.optional(Schema.String),
   }),
   success: Schema.Union([
     Schema.Struct({ requestIds: Schema.Array(RuntimeRequestId) }),
@@ -198,6 +203,17 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
       /** The follow-up task recorded here for that run. */
       taskId: Schema.optional(NodeId),
     }),
+    Schema.Struct({
+      requestId: RuntimeRequestId,
+      kind: ProviderRequestKind,
+      detail: Schema.optional(Schema.String),
+      reason: Schema.optional(Schema.String),
+      escalation: Schema.optional(OrchestrationV2ApprovalEscalation),
+    }),
+    Schema.Struct({
+      status: Schema.Literals(["denied", "escalated"]),
+      noteDelivery: Schema.optional(Schema.Literals(["feedback", "queued", "failed"])),
+    }),
   ]),
   dependencies: [...commandTool.dependencies, RemoteDelegation.RemoteDelegation],
 })
@@ -209,15 +225,19 @@ const threadConfiguration = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  supervisorThreadId: Schema.optional(ThreadId),
 });
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
+    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`. `supervisorThreadId`: a thread woken when this one, if not delegated, waits on an approval or question; null clears it.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    supervisorThreadId: Schema.optional(Schema.NullOr(ThreadId)).annotateKey({
+      advertiseNull: true,
+    }),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],
