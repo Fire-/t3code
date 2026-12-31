@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope, AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationUsageInput } from "@t3tools/contracts/dictation";
 import type { UsageProviderKind, UsageSummaryInput } from "@t3tools/contracts/usage";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
@@ -83,6 +84,50 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
     return statuses;
   }).pipe(Atom.withLabel(`web-usage:window:${windowKey}`)),
 );
+
+const dictationInput = (input: UsageSummaryInput): DictationUsageInput => ({
+  sinceDay: input.sinceDay,
+  untilDay: input.untilDay,
+  timeZone: input.timeZone,
+  ...(input.resolution === undefined ? {} : { resolution: input.resolution }),
+  ...(input.sinceTime === undefined ? {} : { sinceTime: input.sinceTime }),
+  ...(input.untilTime === undefined ? {} : { untilTime: input.untilTime }),
+});
+
+const dictationByWindowAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const [input, environmentIds] = JSON.parse(key) as [DictationUsageInput, EnvironmentId[]];
+    return environmentIds.map((environmentId) => {
+      const result = get(serverEnvironment.dictationUsage({ environmentId, input }));
+      return {
+        environmentId,
+        usage: AsyncResult.getOrElse(result, () => null),
+        failed: result._tag === "Failure",
+      };
+    });
+  }).pipe(Atom.withLabel(`web-dictation-usage:${key}`)),
+);
+
+/** Each environment's dictation log, summed into the page's window. */
+export function useDictationUsage(
+  input: UsageSummaryInput,
+  environmentIds: readonly EnvironmentId[],
+) {
+  return useAtomValue(
+    dictationByWindowAtom(JSON.stringify([dictationInput(input), environmentIds])),
+  );
+}
+
+export function refreshDictationUsage(
+  input: UsageSummaryInput,
+  environmentIds: readonly EnvironmentId[],
+) {
+  for (const environmentId of environmentIds) {
+    appAtomRegistry.refresh(
+      serverEnvironment.dictationUsage({ environmentId, input: dictationInput(input) }),
+    );
+  }
+}
 
 export interface UsageView {
   readonly merged: MergedUsage;

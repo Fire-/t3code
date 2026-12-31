@@ -29,6 +29,7 @@
     "./desktopBootstrap": "./src/desktopBootstrap.ts",
     "./desktopBrowser": "./src/desktopBrowser.ts",
     "./device": "./src/device.ts",
+    "./dictation": "./src/dictation.ts",
     "./editor": "./src/editor.ts",
     "./environment": "./src/environment.ts",
     "./environmentConnectHttp": "./src/environmentConnectHttp.ts",
