@@ -13,6 +13,7 @@ import {
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "../state/turnItemPresentation.ts";
+import { workedMsBetween } from "../state/models.ts";
 import { formatSubagentDisplayTitle, subagentGroupSummary } from "../state/subagentDisplay.ts";
 import {
   isLiveSubagentTurnItem,
@@ -86,6 +87,7 @@ import {
   type OrchestrationV2UserMessageInputIntent,
   idleCompactionOf,
   isCompactionCommandMessage,
+  type OrchestrationV2UserWait,
 } from "@t3tools/contracts/orchestrationV2";
 import {
   classifyToolActivity,
@@ -1388,12 +1390,6 @@ function groupAdjacentActivities(
   return grouped;
 }
 
-function computeElapsedMs(startIso: string, endIso: string): number | null {
-  const start = Date.parse(startIso);
-  const end = Date.parse(endIso);
-  return Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : null;
-}
-
 function maxIsoTimestamp(left: string | null, right: string | null): string | null {
   if (left === null) return right;
   if (right === null) return left;
@@ -1855,6 +1851,7 @@ function deriveThreadFeedRunFolds(
   foldAgents: boolean,
   cutOffRun: CutOffRun | undefined,
   foldBackgroundUpdates: boolean,
+  userWaits: ReadonlyArray<OrchestrationV2UserWait>,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const { groupsByRunId, runlessKey, wakeEntryIds } = groupFeedEntriesByRun(
     feed,
@@ -1951,8 +1948,8 @@ function deriveThreadFeedRunFolds(
       const nextStartIndex = runSpans[index + 1]?.startIndex;
       const spanMs =
         latestRun?.runId === span.runId && latestRun.startedAt && latestRun.completedAt
-          ? computeElapsedMs(latestRun.startedAt, latestRun.completedAt)
-          : computeElapsedMs(
+          ? workedMsBetween(latestRun.startedAt, latestRun.completedAt, userWaits)
+          : workedMsBetween(
               span.start,
               nextStartIndex === undefined
                 ? runEnd
@@ -1960,6 +1957,7 @@ function deriveThreadFeedRunFolds(
                     .slice(span.startIndex, nextStartIndex)
                     .map(feedEntryEnd)
                     .reduce<string | null>(maxIsoTimestamp, null) ?? span.start),
+              userWaits,
             );
       return total === null || spanMs === null ? null : total + spanMs;
     }, 0);
@@ -1982,9 +1980,10 @@ function deriveThreadFeedRunFolds(
       },
       ...group.steerSegments.map(({ startIndex, steer }, index) => {
         const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
-        const segmentMs = computeElapsedMs(
+        const segmentMs = workedMsBetween(
           steer.createdAt,
           entries.map(feedEntryEnd).reduce<string | null>(maxIsoTimestamp, null) ?? steer.createdAt,
+          userWaits,
         );
         return {
           runId: steerFoldRunId(runId, steer.id),
@@ -2095,6 +2094,7 @@ interface ThreadFeedPresentationBuild {
   readonly runlessWorkActive: boolean;
   readonly display: ThreadFeedDisplay;
   readonly locale: string | undefined;
+  readonly userWaits: ReadonlyArray<OrchestrationV2UserWait>;
   readonly rows: ReadonlyArray<ThreadFeedEntry>;
   /** Feed entry `entry` is a user message whose rows start at `rowsLength`. */
   readonly restarts: ReadonlyArray<{ readonly entry: number; readonly rowsLength: number }>;
@@ -2140,6 +2140,22 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   );
 }
 
+function userWaitsEqual(
+  left: ReadonlyArray<OrchestrationV2UserWait>,
+  right: ReadonlyArray<OrchestrationV2UserWait>,
+) {
+  const sameInstant = (a: DateTime.Utc | null, b: DateTime.Utc | null) =>
+    a === null || b === null ? a === b : DateTime.Equivalence(a, b);
+  return (
+    left === right ||
+    (left.length === right.length &&
+      left.every(
+        (wait, index) =>
+          sameInstant(wait.startedAt, right[index]!.startedAt) &&
+          sameInstant(wait.endedAt, right[index]!.endedAt),
+      ))
+  );
+}
 function feedEntryRunId(entry: ThreadFeedEntry): RunId | null {
   return entry.type === "message" ? (entry.message.runId ?? null) : entry.runId;
 }
@@ -2164,6 +2180,7 @@ function presentationRestart(
   runlessWorkActive: boolean,
   display: ThreadFeedDisplay,
   locale: string | undefined,
+  userWaits: ReadonlyArray<OrchestrationV2UserWait>,
 ): { readonly entry: number; readonly rowsLength: number; readonly index: number } | null {
   if (
     previous === null ||
@@ -2179,6 +2196,7 @@ function presentationRestart(
     previous.display.hasSubagents !== display.hasSubagents ||
     previous.display.environmentId !== display.environmentId ||
     previous.display.childThreadInputs !== display.childThreadInputs ||
+    !userWaitsEqual(previous.userWaits, userWaits) ||
     !setsEqual(previous.expandedRunIds, expandedRunIds) ||
     !setsEqual(previous.expandedWorkGroupIds, expandedWorkGroupIds)
   ) {
@@ -2536,6 +2554,7 @@ export function deriveThreadFeedPresentation(
   display: ThreadFeedDisplay = DEFAULT_THREAD_FEED_DISPLAY,
   resolve: M = mSource,
   locale?: string,
+  userWaits: ReadonlyArray<OrchestrationV2UserWait> = [],
 ): ThreadFeedEntry[] {
   const pendingStart =
     feed.findLastIndex((entry) => entry.type !== "message" || !isPendingSteer(entry.message)) + 1;
@@ -2552,6 +2571,7 @@ export function deriveThreadFeedPresentation(
     runlessWorkActive,
     display,
     locale,
+    userWaits,
   );
   const start = restart?.entry ?? 0;
   const result: ThreadFeedEntry[] =
@@ -2701,6 +2721,7 @@ export function deriveThreadFeedPresentation(
         display.hasSubagents === true,
         display.cutOffRun,
         foldBackgroundUpdates,
+        userWaits,
       );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
@@ -3027,6 +3048,7 @@ export function deriveThreadFeedPresentation(
       runlessWorkActive,
       display,
       locale,
+      userWaits,
       rows: result,
       restarts: cleanRestarts,
       firstEntryByRun,
