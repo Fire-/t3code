@@ -135,9 +135,9 @@ describe("observeSelectionActions", () => {
     const actions = observeSelectionActions({
       element,
       canHandleTouchSelection: () => true,
-      onSelection: (releaseX, touchClearance) => {
+      onSelection: (release, _touch, touchClearance) => {
         shown = selection.toString();
-        placement = { releaseX, touchClearance };
+        placement = { releaseX: release?.x ?? null, touchClearance };
       },
       onDismiss: () => {
         shown = null;

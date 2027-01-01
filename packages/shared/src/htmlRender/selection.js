@@ -1,4 +1,4 @@
-import { SELECTION_METHOD } from "./protocol.ts";
+import { CLEAR_SELECTION_METHOD, SELECTION_METHOD } from "./protocol.ts";
 
 if (window.parent !== window || window.ReactNativeWebView) {
   let pending = 0;
@@ -14,6 +14,7 @@ if (window.parent !== window || window.ReactNativeWebView) {
       selection?.focusOffset,
     ];
   }
+  let touch = false;
   function report() {
     pending = 0;
     const current = ends();
@@ -43,6 +44,7 @@ if (window.parent !== window || window.ReactNativeWebView) {
         top: rect?.top ?? 0,
         bottom: rect?.bottom ?? 0,
         scrolled,
+        touch,
       },
     };
     if (window.parent !== window) window.parent.postMessage(message, "*");
@@ -52,9 +54,27 @@ if (window.parent !== window || window.ReactNativeWebView) {
   function dismiss(scrolled) {
     if (shown) send("", null, scrolled);
   }
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      touch = event.pointerType !== "mouse";
+    },
+    true,
+  );
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent || event.data?.method !== CLEAR_SELECTION_METHOD) return;
+    document.getSelection()?.removeAllRanges();
+  });
   // Neither leaving the frame nor scrolling a nested panel changes the selected range.
   window.addEventListener("blur", () => dismiss(false));
-  document.addEventListener("scroll", () => dismiss(true), true);
+  document.addEventListener(
+    "scroll",
+    () => {
+      // A touch Cite in the app is docked, so the selection may move under it.
+      if (!touch || window.ReactNativeWebView) dismiss(true);
+    },
+    true,
+  );
   window.addEventListener(
     "keydown",
     (event) => {
