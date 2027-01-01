@@ -54,6 +54,7 @@ import {
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2AppThread,
+  type OrchestrationV2AutoRetry,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
   type OrchestrationV2ExecutionNode,
@@ -191,6 +192,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { resumingMessageCondition } from "./resumingMessage.ts";
 import { routineSpan } from "@t3tools/shared/observability";
+import { providerAutoRetryEligibility } from "./providerAutoRetry.ts";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -277,6 +279,12 @@ export type ProjectionLimitRecoveryCandidate = Pick<
 };
 
 type LimitRecoveryRow = ProjectionLimitRecoveryCandidate & { readonly latestRunModel: string };
+
+export type ProjectionAutoRetryCandidate = {
+  readonly id: ThreadId;
+  readonly providerInstanceId: ProviderInstanceId;
+  readonly autoRetry: OrchestrationV2AutoRetry;
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -1162,6 +1170,14 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  readonly getAutoRetryCandidates: (options: {
+    readonly threadId?: ThreadId;
+    readonly now: DateTime.Utc;
+  }) => Effect.Effect<ReadonlyArray<ProjectionAutoRetryCandidate>, ProjectionStoreV2Error>;
+  /** Epoch ms of the next due automatic provider retry after `now`, if any. */
+  readonly getAutoRetryWakeAt: (
+    now: DateTime.Utc,
+  ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -1993,7 +2009,9 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "latestRunId"
     | "hasActionableProposedPlan"
     | "runningSubagentCount"
-  >;
+  > & {
+    readonly autoRetryEligible: boolean;
+  };
 
 type ShellThreadRow = {
   readonly thread_id: string;
@@ -2969,6 +2987,7 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
+    autoRetry: projection.thread.autoRetry ?? null,
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -3273,6 +3292,7 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
+    autoRetry: input.state.thread.autoRetry ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -8184,6 +8204,76 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
 
+    const autoRetryIndexPredicate = sql`
+      CASE WHEN json_valid(pending.payload_json) THEN
+        json_extract(pending.payload_json, '$.autoRetry') IS NOT NULL
+        ELSE 0 END
+    `;
+    const getAutoRetryCandidates = Effect.fn("ProjectionStore.getAutoRetryCandidates")(
+      function* (options: Parameters<ProjectionStoreV2Shape["getAutoRetryCandidates"]>[0]) {
+        const nowIso = DateTime.formatIso(options.now);
+        const rows = yield* sql<ThreadPayloadRow>`
+          SELECT t.payload_json, t.updated_at
+          FROM orchestration_v2_projection_threads t
+          WHERE t.thread_id IN (
+            SELECT pending.thread_id FROM orchestration_v2_projection_threads pending
+            INDEXED BY orchestration_v2_projection_threads_auto_retry_idx
+            WHERE pending.deleted_at IS NULL
+              AND ${autoRetryIndexPredicate}
+          )
+          AND t.deleted_at IS NULL
+          AND json_valid(t.payload_json)
+          AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+          AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+          AND json_extract(t.payload_json, '$.autoRetry.providerInstanceId') IS t.provider_instance_id
+          AND julianday(json_extract(t.payload_json, '$.autoRetry.retryAt')) <= julianday(${nowIso})
+          ${options.threadId === undefined ? sql`` : sql`AND t.thread_id = ${options.threadId}`}
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests request
+            WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+          )
+        `;
+        const candidates: Array<ProjectionAutoRetryCandidate> = [];
+        for (const row of rows) {
+          const thread = yield* decodeThreadRow(row);
+          if (thread.autoRetry == null) continue;
+          candidates.push({
+            id: thread.id,
+            providerInstanceId: thread.providerInstanceId,
+            autoRetry: thread.autoRetry,
+          });
+        }
+        return candidates;
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getAutoRetryWakeAt = Effect.fn("ProjectionStore.getAutoRetryWakeAt")(
+      function* (now: DateTime.Utc) {
+        const rows = yield* sql<{ readonly retry_at: string | null }>`
+        SELECT MIN(json_extract(t.payload_json, '$.autoRetry.retryAt')) AS retry_at
+        FROM orchestration_v2_projection_threads t
+        WHERE t.thread_id IN (
+          SELECT pending.thread_id FROM orchestration_v2_projection_threads pending
+          INDEXED BY orchestration_v2_projection_threads_auto_retry_idx
+          WHERE pending.deleted_at IS NULL
+            AND ${autoRetryIndexPredicate}
+        )
+        AND t.deleted_at IS NULL
+        AND json_valid(t.payload_json)
+        AND json_extract(t.payload_json, '$.archivedAt') IS NULL
+        AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
+        AND json_extract(t.payload_json, '$.autoRetry.providerInstanceId') IS t.provider_instance_id
+        AND julianday(json_extract(t.payload_json, '$.autoRetry.retryAt')) > julianday(${DateTime.formatIso(now)})
+      `;
+        const retryAt = rows[0]?.retry_at;
+        if (retryAt == null) return null;
+        const parsed = Date.parse(retryAt);
+        return Number.isFinite(parsed) ? parsed : null;
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
     // SQLite needs the full predicate of the partial index even for a single status.
     const recoveryRuns = sql`
       SELECT thread_id, status, payload_json FROM orchestration_v2_projection_runs
@@ -9887,10 +9977,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           effect.pipe(Effect.mapError(controlReadError(threadId))),
       );
 
-    const hasRunInterruptRequest: ProjectionStoreV2Shape["hasRunInterruptRequest"] = Effect.fn(
-      "ProjectionStore.hasRunInterruptRequest",
-    )(
-      function* (threadId, runId) {
+    const readHasRunInterruptRequest = Effect.fn("ProjectionStore.readHasRunInterruptRequest")(
+      function* (threadId: ThreadId, runId: RunId) {
         yield* requireThread(threadId);
         // The literal type lets SQLite use the partial stop-request index.
         const rows = yield* sql<{ readonly found: number }>`
@@ -9899,6 +9987,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread_id = ${threadId} AND run_id = ${runId} AND type = 'run_interrupt_request' AND status <> 'cancelled'
           LIMIT 1`;
         return rows.length > 0;
+      },
+    );
+    const hasRunInterruptRequest: ProjectionStoreV2Shape["hasRunInterruptRequest"] = Effect.fn(
+      "ProjectionStore.hasRunInterruptRequest",
+    )(
+      function* (threadId, runId) {
+        return yield* readHasRunInterruptRequest(threadId, runId);
       },
       (effect, threadId, _runId) =>
         sql.withTransaction(effect).pipe(Effect.mapError(controlReadError(threadId))),
@@ -15401,7 +15496,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly completedAfter?: string;
         },
       ) {
-        const { threadRows, providerThreadRows, pendingTurnItemRows } = yield* sql.withTransaction(
+        return yield* sql.withTransaction(
           Effect.gen(function* () {
             let threadRows: ReadonlyArray<ShellThreadRow>;
             if (threadId === undefined && options?.completedAfter !== undefined) {
@@ -15459,7 +15554,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   )
               `;
               if (candidates.length === 0) {
-                return { threadRows: [], providerThreadRows: [], pendingTurnItemRows: [] };
+                return { threads: [] };
               }
               const candidateIds = candidates.map((row) => ThreadId.make(row.thread_id));
               const childIds = new Set(
@@ -15499,52 +15594,85 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         : [],
                     ),
                   );
-            return { threadRows, providerThreadRows, pendingTurnItemRows };
+            const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
+              yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
+            const threads = yield* Effect.forEach(threadRows, (row) =>
+              shellThreadStateFromRow({
+                row,
+                // Awareness never consumes timeline counts or inherited fork history.
+                itemCount: 0,
+                providerThreadsByThreadId,
+                pendingTurnItemsByThreadId,
+              }).pipe(
+                Effect.flatMap((state) => {
+                  const awareness: AgentAwarenessThread = {
+                    id: state.thread.id,
+                    projectId: state.thread.projectId,
+                    creationSource: state.thread.creationSource,
+                    archivedAt: state.thread.archivedAt,
+                    lastVisitedAt: state.thread.lastVisitedAt,
+                    snoozedUntil: state.thread.snoozedUntil ?? null,
+                    snoozedAt: state.thread.snoozedAt ?? null,
+                    pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
+                    activeRunId: state.activeRunId,
+                    latestRunId: state.latestRunId,
+                    hasActionableProposedPlan: state.hasActionableProposedPlan,
+                    title: state.thread.title,
+                    lineage: state.thread.lineage,
+                    ...(state.thread.delegatedFrom == null
+                      ? {}
+                      : { delegatedFrom: state.thread.delegatedFrom }),
+                    modelSelection: state.thread.modelSelection,
+                    settledOverride: state.thread.settledOverride,
+                    updatedAt: state.updatedAt,
+                    status: state.latestRunStatus,
+                    autoRetry: state.thread.autoRetry ?? null,
+                    activityRunStatus: state.activityRunStatus,
+                    latestRunCompletedAt: state.latestRunCompletedAt,
+                    latestRunStopRequested: state.latestRunStopRequested,
+                    latestRunBackgroundWake: state.latestRunBackgroundWake,
+                    latestRunQuiet: state.latestRunQuiet,
+                    pendingRuntimeRequest: state.pendingRuntimeRequest,
+                    pendingBackgroundTasks: state.pendingBackgroundTasks,
+                    runningSubagentCount: state.runningSubagentCount,
+                    autoRetryEligible: false,
+                  };
+                  // Only a failed latest run without a pending retry can need a failure hold.
+                  if (
+                    state.latestRunStatus !== "failed" ||
+                    state.latestRunId === null ||
+                    state.thread.autoRetry != null
+                  ) {
+                    return Effect.succeed(awareness);
+                  }
+                  const runId = state.latestRunId;
+                  return Effect.gen(function* () {
+                    const projection = yield* readCanonicalProjection(
+                      state.thread.id,
+                      undefined,
+                      ["runs", "providerTurns", "providerThreads", "turnItems", "runtimeRequests"],
+                      {
+                        turnItemTypes: ["error"],
+                        turnItemRunIds: [runId],
+                        runtimeRequestStatuses: ["pending"],
+                      },
+                    );
+                    const now = yield* DateTime.now;
+                    const interrupted = yield* readHasRunInterruptRequest(state.thread.id, runId);
+                    const eligibility = providerAutoRetryEligibility({
+                      projection,
+                      runId,
+                      nowMs: DateTime.toEpochMillis(now),
+                      hasRunInterruptRequest: interrupted,
+                    });
+                    return { ...awareness, autoRetryEligible: eligibility !== null };
+                  });
+                }),
+              ),
+            );
+            return { threads };
           }),
         );
-        const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
-          yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-        const threads = yield* Effect.forEach(threadRows, (row) =>
-          shellThreadStateFromRow({
-            row,
-            // Awareness never consumes timeline counts or inherited fork history.
-            itemCount: 0,
-            providerThreadsByThreadId,
-            pendingTurnItemsByThreadId,
-          }).pipe(
-            Effect.map((state): AgentAwarenessThread => ({
-              id: state.thread.id,
-              projectId: state.thread.projectId,
-              creationSource: state.thread.creationSource,
-              archivedAt: state.thread.archivedAt,
-              lastVisitedAt: state.thread.lastVisitedAt,
-              snoozedUntil: state.thread.snoozedUntil ?? null,
-              snoozedAt: state.thread.snoozedAt ?? null,
-              pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
-              activeRunId: state.activeRunId,
-              latestRunId: state.latestRunId,
-              hasActionableProposedPlan: state.hasActionableProposedPlan,
-              title: state.thread.title,
-              lineage: state.thread.lineage,
-              ...(state.thread.delegatedFrom == null
-                ? {}
-                : { delegatedFrom: state.thread.delegatedFrom }),
-              modelSelection: state.thread.modelSelection,
-              settledOverride: state.thread.settledOverride,
-              updatedAt: state.updatedAt,
-              status: state.latestRunStatus,
-              activityRunStatus: state.activityRunStatus,
-              latestRunCompletedAt: state.latestRunCompletedAt,
-              latestRunStopRequested: state.latestRunStopRequested,
-              latestRunBackgroundWake: state.latestRunBackgroundWake,
-              latestRunQuiet: state.latestRunQuiet,
-              pendingRuntimeRequest: state.pendingRuntimeRequest,
-              pendingBackgroundTasks: state.pendingBackgroundTasks,
-              runningSubagentCount: state.runningSubagentCount,
-            })),
-          ),
-        );
-        return { threads };
       },
       Effect.mapError(shellSnapshotReadError),
     );
@@ -16295,6 +16423,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      getAutoRetryCandidates: readOnReader(getAutoRetryCandidates),
+      getAutoRetryWakeAt: readOnReader(getAutoRetryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       endDeletedThreadProviderWork,
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),

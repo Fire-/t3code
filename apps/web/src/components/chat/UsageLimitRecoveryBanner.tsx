@@ -1,11 +1,13 @@
 import { mSource, useMessages, T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { MessageResolver } from "~/i18n/messages";
-import type { RunId } from "@t3tools/contracts/baseSchemas";
-import type {
-  OrchestrationV2LimitRecovery,
-  OrchestrationV2LimitRecoveryUpdate,
+import {
+  type OrchestrationV2AutoRetry,
+  type OrchestrationV2LimitRecovery,
+  type OrchestrationV2LimitRecoveryUpdate,
+  PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
 } from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
@@ -223,6 +225,69 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
           : snoozed
             ? gt`Wake now`
             : gt`Snooze until reset`}
+      </InlineButton>
+    </span>
+  );
+}
+
+const autoRetryAtMs = (retry: OrchestrationV2AutoRetry | null) =>
+  retry === null ? null : parseEpochMs(retry.retryAt);
+
+export function useAutoRetryBannerItem(props: {
+  readonly retry: OrchestrationV2AutoRetry | null;
+  readonly timestampFormat: TimestampFormat;
+  readonly onCancel: (runId: RunId) => Promise<void>;
+}): ComposerBannerStackItem | null {
+  const resolve = useMessages();
+  const { retry, timestampFormat, onCancel } = props;
+  const due = useDeadlinePassed(autoRetryAtMs(retry));
+  if (retry === null) return null;
+  const time = formatUpcomingTimestamp(
+    retry.retryAt,
+    timestampFormat,
+    undefined,
+    undefined,
+    resolve,
+  );
+  return {
+    id: `auto-retry:${retry.sourceRunId}`,
+    variant: "warning",
+    group: "environment",
+    icon: <GaugeIcon />,
+    title: due ? resolve(msg("Waiting to retry")) : resolve(msg`Retrying at ${{ time }}`),
+    description: resolve(
+      msg`Attempt ${{ attempt: retry.attempt }} of ${{ max: PROVIDER_AUTO_RETRY_MAX_ATTEMPTS }}`,
+    ),
+    actions: (
+      <CancelAutoRetry key={retry.sourceRunId} runId={retry.sourceRunId} onCancel={onCancel} />
+    ),
+  };
+}
+
+function CancelAutoRetry(props: {
+  readonly runId: RunId;
+  readonly onCancel: (runId: RunId) => Promise<void>;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+  async function cancel() {
+    setPending(true);
+    try {
+      await props.onCancel(props.runId);
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not cancel the retry")),
+        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+      });
+    }
+    setPending(false);
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
+      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void cancel()}>
+        {pending ? gt`Saving...` : gt({ context: "cancel a pending automatic retry" })`Cancel`}
       </InlineButton>
     </span>
   );

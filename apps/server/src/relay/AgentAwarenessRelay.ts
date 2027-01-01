@@ -608,6 +608,10 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   const publishConfirmDeadlines = new Map<ThreadId, number>();
   // Completions waiting to be confirmed or read, so a thread that settles meanwhile still alerts.
   const heldCompletions = new Map<ThreadId, HeldCompletion>();
+  // The failed run whose automatic retry was last seen pending, until the thread runs again.
+  const retryPendingRuns = new Map<ThreadId, AgentAwarenessThread["latestRunId"]>();
+  // A failure that was retry-eligible when it arrived, latched through its confirmation hold.
+  const retryEligibleFailures = new Map<ThreadId, AgentAwarenessThread["latestRunId"]>();
   // Runs read before they alerted. Later updates to the thread must not alert for them. Kept across
   // links, like the read itself.
   const readRuns = new Map<ThreadId, AgentAwarenessThread["latestRunId"]>();
@@ -839,6 +843,29 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       if (readRuns.get(threadId) !== latestRunId) readRuns.delete(threadId);
       else if (snapshot.state?.phase === "completed") snapshot = { ...snapshot, state: null };
     }
+    if (retryEligibleFailures.get(threadId) !== latestRunId) {
+      retryEligibleFailures.delete(threadId);
+    }
+    if (threadShell?.autoRetry != null) {
+      retryPendingRuns.set(threadId, threadShell.latestRunId);
+    } else if (retryPendingRuns.get(threadId) !== threadShell?.latestRunId) {
+      retryPendingRuns.delete(threadId);
+    }
+    const failedRunId = snapshot.state?.phase === "failed" ? latestRunId : null;
+    if (failedRunId !== null && threadShell?.autoRetryEligible === true) {
+      retryEligibleFailures.set(threadId, failedRunId);
+    }
+    const retryFailureHeld =
+      latestRunId !== null && retryEligibleFailures.get(threadId) === latestRunId;
+    // A retry that ends without a new run was cancelled, and whoever did that needs no push.
+    // Stop during an eligible failure's hold has the same quiet outcome.
+    if (
+      snapshot.state?.phase === "failed" &&
+      (retryPendingRuns.has(threadId) ||
+        (retryFailureHeld && threadShell?.latestRunStopRequested === true))
+    ) {
+      snapshot = { ...snapshot, state: null };
+    }
     const publishIdentity = agentAwarenessPublishIdentity(
       snapshot.state,
       snapshot.waitRequestId,
@@ -884,8 +911,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     }
 
     // Confirm tombstones over live state to avoid removing active cards.
-    // Confirm completion: a run can end moments before its continuation starts, and the relay
-    // alerts on every move into completed.
+    // Confirm completions, and failures only when an automatic retry may still follow.
     const isTerminalOrRemoved =
       snapshot.state === null ||
       snapshot.state.phase === "completed" ||
@@ -897,7 +923,10 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       thread.value.lineage.sideChat === true &&
       thread.value.activeRunId !== null;
     const requiresConfirmation =
-      snapshot.state === null ? !sideChatResumed : snapshot.state.phase === "completed";
+      snapshot.state === null
+        ? !sideChatResumed
+        : snapshot.state.phase === "completed" ||
+          (snapshot.state.phase === "failed" && retryFailureHeld);
     if (isTerminalOrRemoved && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
     if (requiresConfirmation) {
       const nowMs = (yield* DateTime.now).epochMilliseconds;
@@ -1059,6 +1088,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       childWait.child.alert = { requestId: childWait.requestId, updatedAt: state.updatedAt };
     }
     endConfirmation();
+    if (retryFailureHeld && (snapshot.state === null || snapshot.state.phase === "failed")) {
+      retryEligibleFailures.delete(threadId);
+    }
     if (isHeartbeatPhase(state?.phase)) {
       heartbeatDueByWorkingThread.set(threadId, false);
     } else {

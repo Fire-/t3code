@@ -53,7 +53,11 @@ const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
 const PROJECT_ID = ProjectId.make("relay-project");
 const NOW = "2026-09-04T12:00:00.000Z";
 
-function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): OrchestrationV2ThreadShell {
+type TestThreadShell = OrchestrationV2ThreadShell & {
+  readonly autoRetryEligible: boolean;
+};
+
+function shell(overrides: Partial<TestThreadShell> = {}): TestThreadShell {
   return {
     id: THREAD_ID,
     projectId: PROJECT_ID,
@@ -79,6 +83,7 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
     linkedPullRequest: null,
     status: "running",
     activityRunStatus: null,
+    autoRetryEligible: false,
     pendingRuntimeRequest: null,
     pendingBackgroundTasks: [],
     latestRunId: null,
@@ -100,9 +105,7 @@ function shell(overrides: Partial<OrchestrationV2ThreadShell> = {}): Orchestrati
 
 const CHILD_THREAD_ID = ThreadId.make("relay-child-thread");
 
-function waitingChild(
-  overrides: Partial<OrchestrationV2ThreadShell> = {},
-): OrchestrationV2ThreadShell {
+function waitingChild(overrides: Partial<TestThreadShell> = {}): TestThreadShell {
   return shell({
     id: CHILD_THREAD_ID,
     title: "Child",
@@ -171,9 +174,9 @@ const makeTestRelay = Effect.fnUntraced(function* (
   options: {
     readonly respond?: (attempt: number) => Response | Promise<Response>;
     readonly linked?: boolean;
-    readonly readShell?: (threadId: ThreadId) => Effect.Effect<OrchestrationV2ThreadShell | null>;
+    readonly readShell?: (threadId: ThreadId) => Effect.Effect<TestThreadShell | null>;
     readonly domainEvents?: Stream.Stream<OrchestrationV2DomainEvent>;
-    readonly catchUpThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+    readonly catchUpThreads?: ReadonlyArray<TestThreadShell>;
     readonly sharedSecrets?: ServerSecretStore.ServerSecretStore["Service"];
     readonly leases?: Ref.Ref<ReadonlyArray<ClientActivityLease>>;
     readonly holdPhoneAlerts?: boolean;
@@ -216,7 +219,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
         secretReads.push(name);
       }).pipe(Effect.andThen(baseSecrets.get(name))),
   });
-  const currentShell = yield* Ref.make<OrchestrationV2ThreadShell | null>(shell());
+  const currentShell = yield* Ref.make<TestThreadShell | null>(shell());
   const shellReads: ThreadId[] = [];
   const catchUp = { activitySnapshotReads: 0 };
   const threads: AgentAwarenessRelay.AgentAwarenessSource["threads"] = {
@@ -344,12 +347,12 @@ describe("AgentAwarenessRelay", () => {
   it.effect("publishes the parent as needing approval while its subagent waits", () =>
     Effect.gen(function* () {
       const shells = yield* Ref.make(
-        new Map<ThreadId, OrchestrationV2ThreadShell>([
+        new Map<ThreadId, TestThreadShell>([
           [THREAD_ID, shell({ status: "running" })],
           [CHILD_THREAD_ID, waitingChild({ pendingRuntimeRequest: null })],
         ]),
       );
-      const setShell = (next: OrchestrationV2ThreadShell) =>
+      const setShell = (next: TestThreadShell) =>
         Ref.update(shells, (current) => new Map(current).set(next.id, next));
       const { relay, publications } = yield* makeTestRelay({
         readShell: (threadId) =>
@@ -408,7 +411,7 @@ describe("AgentAwarenessRelay", () => {
     Effect.gen(function* () {
       const login = { taskId: "login", kind: "command" as const, awaited: true as const };
       const shells = yield* Ref.make(
-        new Map<ThreadId, OrchestrationV2ThreadShell>([
+        new Map<ThreadId, TestThreadShell>([
           [
             THREAD_ID,
             shell({
@@ -421,7 +424,7 @@ describe("AgentAwarenessRelay", () => {
           [CHILD_THREAD_ID, waitingChild({ activityRunStatus: null, pendingRuntimeRequest: null })],
         ]),
       );
-      const setChild = (overrides: Partial<OrchestrationV2ThreadShell>) =>
+      const setChild = (overrides: Partial<TestThreadShell>) =>
         Ref.update(shells, (current) =>
           new Map(current).set(
             CHILD_THREAD_ID,
@@ -828,10 +831,156 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
+  it.effect("sends no failure push while a retry is pending or after someone cancels it", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      const failed = shell({
+        status: "failed",
+        latestRunId: runId,
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+        autoRetryEligible: true,
+      });
+      const publish = Effect.fnUntraced(function* (next: TestThreadShell) {
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      });
+      const phases = () => publications.map((publication) => publication.state?.phase ?? null);
+      yield* publish(shell({ latestRunId: runId }));
+      // The failure commits just before its retry is scheduled.
+      yield* publish(failed);
+      yield* publish({
+        ...failed,
+        autoRetry: {
+          sourceRunId: runId,
+          attempt: 1,
+          retryAt: "2026-09-04T12:05:00.000Z",
+          failureMessage: "Provider overloaded.",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+      });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null]);
+      yield* publish({ ...failed, autoRetry: null });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null]);
+
+      yield* publish(shell({ latestRunId: RunId.make("run-2") }));
+      yield* publish({ ...failed, latestRunId: RunId.make("run-2"), autoRetry: null });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(phases(), ["running", null, "running", "failed"]);
+    }),
+  );
+
+  it.effect("keeps an eligible failure held when a later snapshot says it is ineligible", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      const failed = shell({
+        status: "failed",
+        latestRunId: runId,
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+        autoRetryEligible: true,
+      });
+      const publish = Effect.fnUntraced(function* (next: TestThreadShell) {
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      });
+      yield* publish(shell({ latestRunId: runId }));
+      yield* publish(failed);
+      yield* publish({ ...failed, autoRetryEligible: false });
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running"],
+      );
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "failed"],
+      );
+    }),
+  );
+
+  it.effect("alerts at once for a non-retryable failure", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      yield* Ref.set(currentShell, shell({ latestRunId: runId }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "failed",
+          latestRunId: runId,
+          latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+          autoRetryEligible: false,
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "failed"],
+      );
+    }),
+  );
+
+  it.effect("alerts at once when the final retry attempt is exhausted", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      yield* Ref.set(currentShell, shell({ latestRunId: runId }));
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "failed",
+          latestRunId: runId,
+          latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+          autoRetryEligible: false,
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase),
+        ["running", "failed"],
+      );
+    }),
+  );
+
+  it.effect("suppresses an eligible failure when Stop arrives during its hold", () =>
+    Effect.gen(function* () {
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      const runId = RunId.make("run-1");
+      const failed = shell({
+        status: "failed",
+        latestRunId: runId,
+        latestRunCompletedAt: DateTime.makeUnsafe(NOW),
+        autoRetryEligible: true,
+      });
+      const publish = Effect.fnUntraced(function* (next: TestThreadShell) {
+        yield* Ref.set(currentShell, next);
+        yield* relay.publishThread(THREAD_ID);
+      });
+      yield* publish(shell({ latestRunId: runId }));
+      yield* publish(failed);
+      yield* publish({ ...failed, autoRetryEligible: false, latestRunStopRequested: true });
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.deepEqual(
+        publications.map((publication) => publication.state?.phase ?? null),
+        ["running", null],
+      );
+    }),
+  );
+
   it.effect("publishes a side chat's result but not its running state", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();
-      const sideChat = (overrides: Partial<OrchestrationV2ThreadShell> = {}) =>
+      const sideChat = (overrides: Partial<TestThreadShell> = {}) =>
         shell({
           lineage: {
             rootThreadId: SECOND_THREAD_ID,
@@ -842,7 +991,7 @@ describe("AgentAwarenessRelay", () => {
           ...overrides,
         });
       const latestRunCompletedAt = DateTime.makeUnsafe(NOW);
-      const publish = Effect.fnUntraced(function* (next: OrchestrationV2ThreadShell) {
+      const publish = Effect.fnUntraced(function* (next: TestThreadShell) {
         yield* Ref.set(currentShell, next);
         yield* relay.publishThread(THREAD_ID);
         yield* TestClock.adjust("5 seconds");
@@ -973,7 +1122,7 @@ describe("AgentAwarenessRelay", () => {
     (status) =>
       Effect.gen(function* () {
         const { relay, currentShell, publications } = yield* makeTestRelay();
-        const publish = Effect.fnUntraced(function* (thread: OrchestrationV2ThreadShell) {
+        const publish = Effect.fnUntraced(function* (thread: TestThreadShell) {
           yield* Ref.set(currentShell, thread);
           yield* relay.publishThread(THREAD_ID);
           yield* TestClock.adjust("5 seconds");
@@ -1274,11 +1423,7 @@ describe("phone alert hold", () => {
     expiresAt: DateTime.add(at, { minutes: 2 }),
   });
 
-  const finished = (
-    runId: string,
-    at: DateTime.Utc,
-    overrides: Partial<OrchestrationV2ThreadShell> = {},
-  ) =>
+  const finished = (runId: string, at: DateTime.Utc, overrides: Partial<TestThreadShell> = {}) =>
     shell({
       status: "completed",
       latestRunId: RunId.make(runId),
@@ -1287,7 +1432,7 @@ describe("phone alert hold", () => {
       ...overrides,
     });
 
-  const inBackground: Partial<OrchestrationV2ThreadShell> = {
+  const inBackground: Partial<TestThreadShell> = {
     pendingBackgroundTasks: [{ taskId: "build", kind: "background_task" }],
   };
 
@@ -1327,7 +1472,7 @@ describe("phone alert hold", () => {
           Effect.andThen(Queue.take(pulls)),
           Effect.andThen(relay.drain),
         ),
-      show: (next: OrchestrationV2ThreadShell) =>
+      show: (next: TestThreadShell) =>
         Ref.set(currentShell, next).pipe(Effect.andThen(relay.publishThread(THREAD_ID))),
       pass: (duration: Parameters<typeof TestClock.adjust>[0]) =>
         TestClock.adjust(duration).pipe(Effect.andThen(relay.drain)),
