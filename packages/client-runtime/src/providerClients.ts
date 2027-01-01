@@ -5,6 +5,7 @@ import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
 import { copilotClient } from "@t3tools/provider-copilot/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
+import { droidClient } from "@t3tools/provider-droid/client";
 import { fxClient } from "@t3tools/provider-fx/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
@@ -74,6 +75,7 @@ export const providerClients = makeProviderClientRegistry([
   museClient,
   piClient,
   acpRegistryClient,
+  droidClient,
 ]);
 
 export function getProviderClient(driver: string | null | undefined) {

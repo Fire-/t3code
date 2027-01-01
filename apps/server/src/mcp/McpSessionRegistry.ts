@@ -37,6 +37,10 @@ export interface McpSessionRegistryShape {
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
   readonly revokeAll: Effect.Effect<void>;
+  readonly noteClientMethod: (
+    providerSessionId: string,
+    method: "initialize" | "tools/list",
+  ) => Effect.Effect<void>;
 }
 
 export class McpSessionRegistry extends Context.Service<
@@ -55,6 +59,7 @@ interface CredentialRecord {
   readonly lastAlive: AliveMark;
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
   readonly expired: boolean;
+  readonly connection: McpProviderSession.McpClientConnection;
 }
 
 interface RegistryState {
@@ -153,7 +158,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       };
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
-        next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
+        next.set(tokenHash, {
+          tokenHash,
+          scope,
+          lastAlive: issuedAlive,
+          expired: false,
+          connection: {},
+        });
         return { records: next };
       });
       return {
@@ -166,6 +177,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           authorizationHeader: `Bearer ${rawToken}`,
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
+          clientConnection: SynchronizedRef.get(state).pipe(
+            Effect.map(({ records }) => records.get(tokenHash)?.connection ?? {}),
+          ),
         },
       };
     },
@@ -232,6 +246,23 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
     }),
     revokeAll: SynchronizedRef.set(state, { records: new Map() }),
+    noteClientMethod: Effect.fn("McpSessionRegistry.noteClientMethod")(
+      function* (providerSessionId, method) {
+        const { wallMs } = yield* currentAliveMark;
+        const change =
+          method === "initialize" ? { initializedAt: wallMs } : { toolsListedAt: wallMs };
+        yield* SynchronizedRef.update(state, ({ records }) => ({
+          records: new Map(
+            Array.from(records, ([tokenHash, record]) => [
+              tokenHash,
+              record.scope.thread.providerSessionId === providerSessionId
+                ? { ...record, connection: { ...record.connection, ...change } }
+                : record,
+            ]),
+          ),
+        }));
+      },
+    ),
   });
 });
 
