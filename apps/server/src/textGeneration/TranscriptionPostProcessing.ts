@@ -23,11 +23,9 @@ export function buildTranscriptionPostProcessingPrompt(
   const selectionBlock = replacesSelection
     ? `\n<composer_selection>\n${draft.text.slice(cursor, selectionEnd)}\n</composer_selection>`
     : "";
+  // The transcript comes last: with the draft as the final block, models without reasoning
+  // (Haiku 5.5 with reasoning off) often return composer_before instead of the new speech.
   return `${instructions}${cueInstructions}
-
-<transcript>
-${transcript}
-</transcript>
 
 ${placement} Use the composer draft and insertion position to resolve ambiguity and correct likely recognition errors in the transcript. The draft can clarify the topic, references, terminology, and how the new speech fits with nearby text. Prefer an interpretation supported by the draft when the speech plausibly matches it. Do not invent content, change clear speech, or include existing composer text in the result.
 <composer_before>
@@ -35,5 +33,33 @@ ${draft.text.slice(0, cursor)}
 </composer_before>${selectionBlock}
 <composer_after>
 ${draft.text.slice(selectionEnd)}
-</composer_after>`;
+</composer_after>
+
+Clean only the text inside <transcript>.
+<transcript>
+${transcript}
+</transcript>`;
+}
+
+const MIN_ECHO_SENTENCE_WORDS = 4;
+
+const lowercaseWords = (text: string) => text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/**
+ * Whether a cleanup result repeats a draft sentence the new speech did not say. Some models
+ * return composer_before instead of the cleaned transcript. A sentence counts as said when at
+ * least half of its words are in the transcript, so re-dictating draft text is not flagged.
+ */
+export function repeatsDraftText(result: string, transcript: string, draftText: string): boolean {
+  const resultWords = ` ${lowercaseWords(result).join(" ")} `;
+  const spoken = new Set(lowercaseWords(transcript));
+  return draftText
+    .split(/(?<=[.!?。！？])\s+|\n+/u)
+    .map(lowercaseWords)
+    .some(
+      (words) =>
+        words.length >= MIN_ECHO_SENTENCE_WORDS &&
+        resultWords.includes(` ${words.join(" ")} `) &&
+        words.filter((word) => spoken.has(word)).length * 2 < words.length,
+    );
 }
