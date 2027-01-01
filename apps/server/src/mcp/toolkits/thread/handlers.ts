@@ -33,8 +33,10 @@ import {
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
+import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { withVisibleDel } from "../../../orchestration-v2/ContextHandoffDelivery.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
@@ -347,15 +349,24 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             message: `Model ${modelSelection.model} rejected options: ${left.id}=${left.value} cannot run with ${right.id}=${right.value}.`,
           });
         }
+        const sameInstance = thread.modelSelection.instanceId === modelSelection.instanceId;
         yield* refuseAgentModePick({
           callerRuntimeMode: (yield* readCaller()).limits.runtimeMode,
           picked: modelSelection.options,
           descriptors: providerOptionDescriptors(provider),
-          held:
-            thread.modelSelection.instanceId === modelSelection.instanceId
-              ? thread.modelSelection.options
-              : undefined,
+          held: sameInstance ? thread.modelSelection.options : undefined,
         });
+        if (provider !== undefined) {
+          const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings.pipe(
+            Effect.mapError(unavailable),
+          );
+          yield* OrchestrationMcp.refuseHiddenModel({
+            provider,
+            model: modelSelection.model,
+            preferences: settings.providerModelPreferences?.[provider.instanceId],
+            held: sameInstance ? thread.modelSelection.model : undefined,
+          });
+        }
         const type = modelSelectionCommandType(thread.providerInstanceId, modelSelection);
         const result = yield* threads
           .dispatch({ type, threadId: thread.id, commandId: yield* newCommandId(), modelSelection })
