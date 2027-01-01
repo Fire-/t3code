@@ -15,27 +15,30 @@ import {
 import {
   parseMaxDeliveryAge,
   parseWebhookFilterDrafts,
+  webhookAcceptFilesField,
   webhookDedupeDraft,
   webhookDedupeDraftChanged,
   webhookFilterDrafts,
   webhookFilterDraftsChanged,
+  type WebhookAcceptFilesDraft,
   type WebhookDedupeDraft,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 
-export type ScheduleDraft = WebhookDedupeDraft & {
-  readonly mode: "fixed_time" | "once" | "interval" | "webhook";
-  readonly timeOfDay: string;
-  /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
-  readonly runAt: string;
-  readonly weekdays: ReadonlyArray<number>;
-  readonly intervalMinutes: string;
-  readonly signature: ScheduledTaskWebhookSignature | null;
-  readonly maxDeliveryAgeMinutes: string;
-  readonly filters: ReadonlyArray<WebhookFilterDraft>;
-  /** The filter rows the form opened with. */
-  readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
-};
+export type ScheduleDraft = WebhookDedupeDraft &
+  WebhookAcceptFilesDraft & {
+    readonly mode: "fixed_time" | "once" | "interval" | "webhook";
+    readonly timeOfDay: string;
+    /** ISO time for a one-time run. Empty until the user picks the "Once" mode. */
+    readonly runAt: string;
+    readonly weekdays: ReadonlyArray<number>;
+    readonly intervalMinutes: string;
+    readonly signature: ScheduledTaskWebhookSignature | null;
+    readonly maxDeliveryAgeMinutes: string;
+    readonly filters: ReadonlyArray<WebhookFilterDraft>;
+    /** The filter rows the form opened with. */
+    readonly savedFilters: ReadonlyArray<WebhookFilterDraft>;
+  };
 
 export const DEFAULT_SCHEDULE: ScheduleDraft = {
   mode: "fixed_time",
@@ -45,6 +48,8 @@ export const DEFAULT_SCHEDULE: ScheduleDraft = {
   intervalMinutes: "15",
   signature: null,
   maxDeliveryAgeMinutes: "",
+  acceptFiles: false,
+  savedAcceptFiles: false,
   replayKey: "",
   coalesceKey: "",
   coalesceWindowSeconds: "",
@@ -82,6 +87,8 @@ export function scheduleDraftForTask(task: Pick<ScheduledTask, "schedule">): Sch
             : String(task.schedule.maxDeliveryAgeMinutes),
         filters: webhookFilterDrafts(task.schedule.filters),
         savedFilters: webhookFilterDrafts(task.schedule.filters),
+        acceptFiles: task.schedule.acceptFiles === true,
+        savedAcceptFiles: task.schedule.acceptFiles === true,
       };
   }
 }
@@ -137,6 +144,7 @@ export function scheduleFromDraft(
         : {}),
       // Only edited filters are sent; the server keeps the stored ones otherwise.
       ...(parsedFilters !== null ? { filters: parsedFilters.filters } : {}),
+      ...webhookAcceptFilesField(draft),
     };
   }
   if (draft.mode === "once") {
@@ -201,6 +209,7 @@ function draftSignature(draft: ScheduledTaskDraft): string {
     [...draft.schedule.weekdays].sort((a, b) => a - b),
     draft.schedule.intervalMinutes,
     draft.schedule.maxDeliveryAgeMinutes,
+    draft.schedule.acceptFiles,
     draft.schedule.replayKey,
     draft.schedule.coalesceKey,
     draft.schedule.coalesceWindowSeconds,
