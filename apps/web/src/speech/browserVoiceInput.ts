@@ -17,6 +17,7 @@ import {
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
 import type {
+  SpeechConversationContext,
   SpeechTranscriptionOptions,
   SpeechStreamText,
   EnvironmentSpeechStatus,
@@ -44,6 +45,8 @@ export function createBrowserVoiceInputPlatform(input: {
   readonly getStreamingEnabled: () => boolean;
   /** False when the recording's editor shows no live transcript. */
   readonly getPartialText?: () => boolean;
+  /** Conversation context on this environment, if the recording belongs to one. */
+  readonly getConversation?: () => SpeechConversationContext | undefined;
   readonly getMicrophoneId: () => string | Promise<string>;
   readonly onLevel: (level: number) => void;
   readonly onText: (text: SpeechStreamText) => void;
@@ -58,6 +61,7 @@ export function createBrowserVoiceInputPlatform(input: {
       });
     const onStatus = input.getStatusListener?.();
     const recordingOptions = input.getTranscriptionOptions();
+    const conversation = input.getConversation?.();
     const streamingEnabled = input.getStreamingEnabled();
     const transcribeRecording = async (
       uri: string,
@@ -157,6 +161,7 @@ export function createBrowserVoiceInputPlatform(input: {
         options: recordingOptions,
         audioEncoding: status.supportsStreamPcm16 ? "pcm16" : "float32",
         partialText: input.getPartialText?.() ?? true,
+        ...(conversation ? { conversation } : {}),
         signal: options.signal,
         onText: input.onText,
         onError: (error) => {
