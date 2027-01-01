@@ -28,6 +28,31 @@ const resolveAttachmentPath = (attachment: { readonly id: string; readonly name:
   `/attachments/${attachment.id}${attachment.name.slice(attachment.name.lastIndexOf("."))}`;
 
 describe("provider attachment prompts", () => {
+  it.effect("says a shrunk image's original is beside it", () =>
+    Effect.gen(function* () {
+      const original = ChatFileAttachment.make({
+        id: ChatAttachmentId.make("file-original"),
+        type: "file",
+        name: "diagram.png",
+        mimeType: "image/png",
+        sizeBytes: 12_000_000,
+        originalOf: image.id,
+      });
+      const text = yield* providerMessageTextWithAttachmentPaths({
+        text: "Read this.",
+        attachments: [image, original],
+        resolveAttachmentPath,
+      });
+      assert.strictEqual(
+        text,
+        [
+          "Read this.",
+          '[Attached image "diagram.png" is saved at: /attachments/file-image.png]',
+          '[Attached file "diagram.png" is saved at: /attachments/file-original.png]\n[Image "diagram.png" was shrunk before it was sent; the file above is its full-size original. Crop or split the original to read fine detail.]',
+        ].join("\n\n"),
+      );
+    }),
+  );
   it.effect("lists extracted text only when the host resolves it", () =>
     Effect.gen(function* () {
       const path = "/attachments/report.docx";
