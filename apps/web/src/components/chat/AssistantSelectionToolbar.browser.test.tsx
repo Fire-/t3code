@@ -86,7 +86,7 @@ it("shows a settled touch selection as a chip above the composer", async () => {
     touchLongPress(harness.text);
     selectText(harness.text, 0, 5);
   });
-  const chip = harness.screen.getByRole("button", { name: "Cite selection" });
+  const chip = harness.screen.getByRole("button", { name: "Cite selection in composer" });
   await expect.element(chip).toBeVisible();
   expect(chip.element().textContent).toBe("Cite");
   expect(chip.element().closest("[data-cite-chip-anchor]")).not.toBeNull();
@@ -99,7 +99,7 @@ it("hides the chip when the selection collapses", async () => {
     touchLongPress(harness.text);
     selectText(harness.text, 0, 5);
   });
-  const chip = harness.screen.getByRole("button", { name: "Cite selection" });
+  const chip = harness.screen.getByRole("button", { name: "Cite selection in composer" });
   await expect.element(chip).toBeVisible();
   await act(() => collapseSelection());
   await expect.element(chip).not.toBeInTheDocument();
@@ -112,7 +112,7 @@ it("keeps the chip while the timeline scrolls", async () => {
     touchLongPress(harness.text);
     selectText(harness.text, 0, 5);
   });
-  const chip = harness.screen.getByRole("button", { name: "Cite selection" });
+  const chip = harness.screen.getByRole("button", { name: "Cite selection in composer" });
   await expect.element(chip).toBeVisible();
   await act(() =>
     harness.text.closest("[data-assistant-citation-viewport]")!.dispatchEvent(new Event("scroll")),
@@ -161,7 +161,7 @@ it("cites from the chip without losing the selection first", async () => {
     touchLongPress(harness.text);
     selectText(harness.text, 0, 5);
   });
-  const chip = harness.screen.getByRole("button", { name: "Cite selection" });
+  const chip = harness.screen.getByRole("button", { name: "Cite selection in composer" });
   await expect.element(chip).toBeVisible();
   await act(() => {
     chip

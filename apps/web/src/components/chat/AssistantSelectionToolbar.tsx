@@ -293,7 +293,7 @@ export function AssistantSelectionToolbar({
         tooLong={tooLong}
         onCite={cite}
         onDismiss={dismiss}
-        aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection`}
+        aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection in composer`}
         className="pointer-events-auto"
       />,
       anchor,

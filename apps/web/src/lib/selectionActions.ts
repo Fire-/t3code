@@ -1,4 +1,6 @@
 import { isElectron } from "~/env";
+import { isEditableFocused } from "./editableFocus";
+import { isHTMLElementOfAnyWindow } from "./ownerWindow";
 
 export const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const SELECTION_SCROLL_SETTLE_MS = 150;
@@ -197,7 +199,18 @@ export function observeSelectionActions({
     const handleReleased = touchClearance > 0;
     // A touch long-press fires contextmenu while it selects text; that is not a
     // menu request. A later contextmenu for a native handle is different.
-    if (touchGesture && !handleReleased && event.pointerType !== "mouse") return;
+    if (touchGesture && !handleReleased && event.pointerType !== "mouse") {
+      const active = document.activeElement;
+      if (
+        isHTMLElementOfAnyWindow(active) &&
+        document.getSelection()?.isCollapsed === false &&
+        isEditableFocused(active)
+      ) {
+        // Keep a focused composer from writing its caret over the reply selection.
+        active.blur();
+      }
+      return;
+    }
     cancel();
     onDismiss("interaction");
     if (
