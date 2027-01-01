@@ -56,6 +56,10 @@ Follow the [eval workflow](../README.md#add-an-eval). Add a JSON line to the rel
 - Use `setup.role: "outside-client"` for external MCP clients without T3's instructions.
   An empty prompt resumes a top-level thread after a prior tool result. Side chats and
   subagents need a prompt. Use `resultFile` for a repo-relative fixture.
+- `setup.memory`: saved facts and timeline lines for the memory note T3 starts every
+  thread with, in the order T3 keeps them. The server's own renderer builds the note and
+  drops facts that do not fit, so a case about searching memory needs a note without the
+  answer. Threads without this field get an empty note, and native subagents get none.
 - `expect.calls` matches partial arguments. Require `success: true` when a failed attempt
   should not count. Use `everyCall` to check every invocation and `sameArgs` for stable
   retry IDs. See the [device](device-grading.ts), [file link](file-link-grading.ts)

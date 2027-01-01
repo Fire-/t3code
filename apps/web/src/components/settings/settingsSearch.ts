@@ -37,6 +37,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/memory"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -82,6 +83,7 @@ export interface SettingsSearchItem {
   readonly deleteOldToolCallsOnly?: boolean;
   readonly phoneAlertHoldOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  readonly agentMemoryOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -101,6 +103,7 @@ export interface SettingsSearchAvailability {
   readonly hasDeleteOldToolCallsEnvironment?: boolean;
   readonly hasPhoneAlertHoldEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasAgentMemoryEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -121,6 +124,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/memory": msg("Memory"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -173,6 +177,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/memory",
     ],
   },
   {
@@ -190,15 +195,28 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
 ];
 
-/** Built once, so the sidebar gets a stable list. */
-const NAV_GROUPS_WITHOUT_SECRETS = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-  ...group,
-  paths: group.paths.filter((path) => path !== "/settings/secrets"),
-}));
+const navGroupsWithout = (...hidden: ReadonlyArray<string>) =>
+  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+    ...group,
+    paths: group.paths.filter((path) => !hidden.includes(path)),
+  }));
 
-/** Sidebar groups. Secrets shows only when some environment's server enables secret providers. */
-export function settingsNavGroups(hasSecretProvidersEnvironment: boolean) {
-  return hasSecretProvidersEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_SECRETS;
+/** Built once, so the sidebar gets a stable list. */
+const NAV_GROUPS_WITHOUT_SECRETS = navGroupsWithout("/settings/secrets");
+const NAV_GROUPS_WITHOUT_MEMORY = navGroupsWithout("/settings/memory");
+const NAV_GROUPS_WITHOUT_EITHER = navGroupsWithout("/settings/secrets", "/settings/memory");
+
+/**
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
+ * Memory when an environment's server keeps it.
+ */
+export function settingsNavGroups(
+  hasSecretProvidersEnvironment: boolean,
+  hasAgentMemoryEnvironment: boolean,
+) {
+  if (hasSecretProvidersEnvironment)
+    return hasAgentMemoryEnvironment ? ALL_SETTINGS_NAV_GROUPS : NAV_GROUPS_WITHOUT_MEMORY;
+  return hasAgentMemoryEnvironment ? NAV_GROUPS_WITHOUT_SECRETS : NAV_GROUPS_WITHOUT_EITHER;
 }
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -1400,6 +1418,34 @@ const SETTINGS_ROWS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "agent-memory",
+    title: msg("Agent memory"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("remember forget facts notes past threads privacy turn off project")],
+  },
+  {
+    id: "memory-model",
+    title: msg("Memory model"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("memory summaries timeline text generation provider local privacy")],
+  },
+  {
+    id: "memory-facts",
+    title: msg("Saved facts"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("memory remember add edit pin archive restore delete preview")],
+  },
+  {
+    id: "memory-timeline",
+    title: msg("Timeline"),
+    to: "/settings/memory",
+    agentMemoryOnly: true,
+    searchTerms: [msg("memory history past work summaries threads clear delete entry")],
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",
@@ -2095,6 +2141,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/memory": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
@@ -2240,6 +2287,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.deleteOldToolCallsOnly || availability.hasDeleteOldToolCallsEnvironment === true) &&
       (!item.phoneAlertHoldOnly || availability.hasPhoneAlertHoldEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.agentMemoryOnly || availability.hasAgentMemoryEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true),
   );

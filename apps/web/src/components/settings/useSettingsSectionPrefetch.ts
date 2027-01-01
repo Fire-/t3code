@@ -32,6 +32,13 @@ export function useSettingsSectionPrefetch() {
         registry.mount(serverEnvironment.scheduledTasksLive(input))();
       }
     }
+    if (
+      to === "/settings/memory" &&
+      environment?.serverConfig?.environment.capabilities.agentMemory === true
+    ) {
+      const input = { environmentId: environment.environmentId, input: {} };
+      registry.mount(serverEnvironment.memoryFactsLive(input))();
+    }
     if (to === "/settings/connections") {
       for (const host of peerLinkHosts) {
         const input = { environmentId: host.environmentId, input: {} };
