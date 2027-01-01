@@ -257,6 +257,8 @@ const run = Effect.fn("Story.run")(function* (
     }
   });
 
+  const scope = yield* Effect.scope;
+  let bootFiber: Fiber.Fiber<void> | undefined;
   let usageReadings: ReadonlyArray<ServerProvider> = [];
   const usageChanges = yield* PubSub.unbounded<ReadonlyArray<ServerProvider>>();
   const layerUsageWatch = UsageWatchReactor.layer.pipe(
@@ -557,6 +559,17 @@ const run = Effect.fn("Story.run")(function* (
           yield* orchestrator.recoverDelegatedTasks;
           if (usage !== undefined) yield* startUsageWatch();
         }
+        if (step.boot !== undefined) {
+          bootFiber = yield* step.boot.run.pipe(Effect.provide(runtime), Effect.forkIn(scope));
+          yield* Effect.raceFirst(Fiber.await(bootFiber), step.boot.parked ?? Effect.never);
+        }
+        return yield* settle;
+      }
+      case "BootFinishes": {
+        if (bootFiber === undefined) {
+          return yield* new StepFailed({ message: "no restart started boot work" });
+        }
+        yield* Fiber.join(bootFiber);
         return yield* settle;
       }
       case "UsageReadings": {

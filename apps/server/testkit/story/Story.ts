@@ -30,6 +30,7 @@ export const Story = {
   advance: Step.advance,
   reconcile: Step.reconcile,
   restartWhileLocked: Step.restartWhileLocked,
+  bootFinishes: Step.bootFinishes,
   runningTurn: Step.runningTurn,
   turnStarts: Step.turnStarts,
   turnInterrupts: Step.turnInterrupts,
