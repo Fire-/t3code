@@ -35,6 +35,7 @@ const LINK_ICON_KINDS = new Set([
   "gitcafe",
   "github",
   "gitlab",
+  "tangled",
 ]);
 
 /** Native link pills parse opaque hex only. */
