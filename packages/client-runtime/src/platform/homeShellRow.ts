@@ -29,6 +29,7 @@ const DATE_KEYS = keysOf<KeysWith<Thread, DateTime.Utc>>({
   latestRunStartedAt: true,
   latestRunCompletedAt: true,
   activityRunStartedAt: true,
+  activityRunPausedAt: true,
   latestUserMessageAt: true,
   latestUserAuthoredMessageAt: true,
   createdAt: true,
