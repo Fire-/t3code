@@ -351,7 +351,7 @@ import {
   PROVIDER_AUTO_RETRY_NOTICE_TITLE,
   providerAutoRetryArmCommandId,
   providerAutoRetryAttemptForRun,
-  providerAutoRetryEligibility,
+  providerAutoRetryEligibilityWithInterrupt,
   providerAutoRetryFailureMessage,
   providerAutoRetryJitterRatio,
   providerAutoRetryNotice,
@@ -22540,11 +22540,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (run === undefined || run.status !== "failed") return null;
     const now = yield* DateTime.now;
     const nowMs = DateTime.toEpochMillis(now);
-    const eligibility = providerAutoRetryEligibility({
+    const eligibility = yield* providerAutoRetryEligibilityWithInterrupt({
       projection,
       runId,
       nowMs,
-      hasRunInterruptRequest: yield* projectionStore.hasRunInterruptRequest(threadId, runId),
+      readHasRunInterruptRequest: projectionStore.hasRunInterruptRequest(threadId, runId),
     });
     if (eligibility === null) return null;
     const { failure, attempt } = eligibility;

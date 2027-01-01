@@ -1,18 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
-import { CommandId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
+import {
+  CommandId,
+  MessageId,
+  NodeId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   PROVIDER_AUTO_RETRY_MAX_ATTEMPTS,
   type OrchestrationV2AutoRetry,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
+import { makeRun, makeThread, makeTurnItem } from "../../testkit/PersistenceFixtures.ts";
 import {
   PROVIDER_AUTO_RETRY_BACKOFF_MS,
   PROVIDER_AUTO_RETRY_JITTER,
   PROVIDER_AUTO_RETRY_MAX_HINT_MS,
   providerAutoRetryAttemptForRun,
   providerAutoRetryBackoffMs,
+  providerAutoRetryEligibilityWithInterrupt,
   providerAutoRetryContinuationCommand,
   providerAutoRetryContinuationText,
   providerAutoRetryFailureMessage,
@@ -134,4 +144,94 @@ describe("provider auto retry copy and command", () => {
       }),
     );
   });
+});
+
+const eligibilityFixture = (withQueuedRun = false) => {
+  const threadId = ThreadId.make("thread:eligibility-read");
+  const runId = RunId.make("run:eligibility-read");
+  const now = DateTime.makeUnsafe(nowMs);
+  const rootNodeId = NodeId.make("node:eligibility-read");
+  const run = makeRun(threadId, runId, now, {
+    rootNodeId,
+    status: "failed",
+    startedAt: now,
+    completedAt: now,
+  });
+  const queuedRun = withQueuedRun
+    ? makeRun(threadId, RunId.make("run:eligibility-read-queued"), now, {
+        ordinal: 2,
+        status: "queued",
+      })
+    : null;
+  const error = makeTurnItem(threadId, TurnItemId.make("item:eligibility-read-error"), now, {
+    type: "error",
+    runId,
+    nodeId: rootNodeId,
+    status: "failed",
+    failure: {
+      class: "provider_error",
+      message: "Provider overloaded upstream.",
+      code: null,
+      retryable: true,
+    },
+  });
+  return {
+    projection: {
+      thread: makeThread(threadId, now),
+      runs: [run, ...(queuedRun === null ? [] : [queuedRun])],
+      providerTurns: [],
+      providerThreads: [],
+      turnItems: [error],
+      runtimeRequests: [],
+    },
+    runId,
+  };
+};
+
+describe("provider auto retry eligibility reads", () => {
+  it.effect("does not read Stop state when a queued run makes retry ineligible", () =>
+    Effect.gen(function* () {
+      const { projection, runId } = eligibilityFixture(true);
+      let reads = 0;
+      const result = yield* providerAutoRetryEligibilityWithInterrupt({
+        projection,
+        runId,
+        nowMs,
+        readHasRunInterruptRequest: Effect.sync(() => {
+          reads += 1;
+          return false;
+        }),
+      });
+      assert.isNull(result);
+      assert.equal(reads, 0);
+    }),
+  );
+
+  it.effect("reads Stop state only for an otherwise eligible failure", () =>
+    Effect.gen(function* () {
+      const { projection, runId } = eligibilityFixture();
+      let reads = 0;
+      const read = (interrupted: boolean) =>
+        Effect.sync(() => {
+          reads += 1;
+          return interrupted;
+        });
+      const interrupted = yield* providerAutoRetryEligibilityWithInterrupt({
+        projection,
+        runId,
+        nowMs,
+        readHasRunInterruptRequest: read(true),
+      });
+      assert.isNull(interrupted);
+      assert.equal(reads, 1);
+      const eligible = yield* providerAutoRetryEligibilityWithInterrupt({
+        projection,
+        runId,
+        nowMs,
+        readHasRunInterruptRequest: read(false),
+      });
+      assert.isNotNull(eligible);
+      assert.equal(reads, 2);
+    }),
+  );
 });

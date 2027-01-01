@@ -12,6 +12,7 @@ import {
   latestRootProviderFailure,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { continuationStartRetryDelayMs } from "./RestartBackgroundNote.ts";
 
 export const PROVIDER_AUTO_RETRY_BACKOFF_MS = [60_000, 180_000, 600_000] as const;
@@ -99,6 +100,22 @@ export function providerAutoRetryEligibility(input: {
   const attempt = providerAutoRetryAttemptForRun(run);
   if (attempt === null) return null;
   return { run, failure, attempt };
+}
+
+export function providerAutoRetryEligibilityWithInterrupt<E, R>(input: {
+  readonly projection: ProviderAutoRetryProjection;
+  readonly runId: RunId;
+  readonly nowMs: number;
+  readonly readHasRunInterruptRequest: Effect.Effect<boolean, E, R>;
+}): Effect.Effect<ProviderAutoRetryEligibility | null, E, R> {
+  const { readHasRunInterruptRequest, ...decision } = input;
+  return Effect.gen(function* () {
+    // Keep the Stop index read behind every other eligibility check.
+    if (providerAutoRetryEligibility({ ...decision, hasRunInterruptRequest: false }) === null)
+      return null;
+    const hasRunInterruptRequest = yield* readHasRunInterruptRequest;
+    return providerAutoRetryEligibility({ ...decision, hasRunInterruptRequest });
+  });
 }
 
 export function providerAutoRetryJitterRatio(randomValue: number): number {
