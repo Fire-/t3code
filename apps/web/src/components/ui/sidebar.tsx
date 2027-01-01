@@ -50,6 +50,9 @@ type SidebarContextProps = {
   mobileSheetMounted: boolean;
   setMobileSheetMounted: (mounted: boolean) => void;
   setOpenMobile: (open: boolean) => void;
+  /** Closes the mobile sheet without moving focus back to what had it before the sheet opened. */
+  closeMobileWithoutFocusReturn: () => void;
+  mobileCloseReturnsFocus: boolean;
   isMobile: boolean;
   toggleSidebar: () => void;
   /** Runs before the desktop sidebar collapses. */
@@ -171,6 +174,7 @@ function moveFocusOutOfCollapsingSidebar() {
 interface SidebarOpenState {
   readonly open: boolean;
   readonly openMobile: boolean;
+  readonly mobileCloseReturnsFocus: boolean;
 }
 
 /** Per-provider open state, kept outside React so shortcuts can toggle it at event time. */
@@ -178,6 +182,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
   let state: SidebarOpenState = {
     open: readStoredSidebarOpen(storageKey) ?? defaultOpen,
     openMobile: false,
+    mobileCloseReturnsFocus: true,
   };
   const listeners = new Set<() => void>();
   const collapseListeners = new Set<() => void>();
@@ -200,7 +205,11 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     if (openMobile === state.openMobile) return;
     // Popups stack above the sheet, and a keyboard shortcut gives them no outside press.
     if (openMobile) closeOpenPopups();
-    publish({ ...state, openMobile });
+    publish({ ...state, openMobile, mobileCloseReturnsFocus: true });
+  };
+  // A close with no tap behind it, like Android's back, would draw a focus ring and tooltip on the trigger.
+  const closeMobileWithoutFocusReturn = () => {
+    if (state.openMobile) publish({ ...state, openMobile: false, mobileCloseReturnsFocus: false });
   };
   return {
     subscribe: (listener: () => void) => {
@@ -219,6 +228,7 @@ function createSidebarOpenStore(defaultOpen: boolean, storageKey: string | undef
     getSnapshot: () => state,
     setOpen,
     setOpenMobile,
+    closeMobileWithoutFocusReturn,
     toggle: () => (isMobileViewport() ? setOpenMobile(!state.openMobile) : setOpen(!state.open)),
     onCollapse: (listener: () => void) => {
       collapseListeners.add(listener);
@@ -243,7 +253,7 @@ function SidebarProvider({
   const isMobile = useMediaQuery(SIDEBAR_MOBILE_QUERY);
   const m = useStableCallback(useMessages());
   const [store] = React.useState(() => createSidebarOpenStore(defaultOpen, storageKey, m));
-  const { open, openMobile } = React.useSyncExternalStore(
+  const { open, openMobile, mobileCloseReturnsFocus } = React.useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
     store.getSnapshot,
@@ -267,6 +277,8 @@ function SidebarProvider({
     setMobileSheetMounted,
     setOpen: store.setOpen,
     setOpenMobile: store.setOpenMobile,
+    closeMobileWithoutFocusReturn: store.closeMobileWithoutFocusReturn,
+    mobileCloseReturnsFocus,
     state,
     toggleSidebar: store.toggle,
     onCollapse: store.onCollapse,
@@ -336,7 +348,14 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none";
   resizable?: boolean | SidebarResizableOptions;
 }) {
-  const { isMobile, state, openMobile, setOpenMobile, setMobileSheetMounted } = useSidebar();
+  const {
+    isMobile,
+    state,
+    openMobile,
+    setOpenMobile,
+    setMobileSheetMounted,
+    mobileCloseReturnsFocus,
+  } = useSidebar();
   const gt = useGT();
   // Not usePanelAnimationSettings: its navigation suppression would snap the sheet shut mid-exit when an item navigates.
   const panelAnimationDurationMs = useClientSettings(
@@ -380,6 +399,7 @@ function Sidebar({
           <SheetPopup
             keepMounted
             layer="navigation"
+            finalFocus={mobileCloseReturnsFocus}
             {...(panelAnimationsActive ? {} : { transitionDurationMs: 0 })}
             className={cn(
               "w-(--sidebar-width) max-w-none bg-sidebar surface-grain p-0 text-sidebar-foreground",
