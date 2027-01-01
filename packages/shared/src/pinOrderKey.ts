@@ -67,6 +67,40 @@ export function topOfPinnedRunOrderKey(
   return pinOrderKeyBetween(null, firstKey);
 }
 
+/** Whether a pin order key belongs to the leading tier that sorts ahead of
+    every standard key. Corrupt keys are classified by prefix alone. */
+export function isLeadingPinTierKey(key: string | null | undefined): boolean {
+  return key != null && key.startsWith(LEADING_ORDER_TIER);
+}
+
+/** Key for a newly pinned thread at the top of the standard tier: directly
+    below every leading-tier pin, ahead of the smallest standard key. Null
+    when the smallest standard key is corrupt; callers then send no key. */
+export function topOfStandardPinTierOrderKey(
+  existingKeys: Iterable<string | null | undefined>,
+): string | null {
+  let firstStandardKey: string | null = null;
+  for (const key of existingKeys) {
+    if (key == null || isLeadingPinTierKey(key)) continue;
+    if (firstStandardKey === null || key < firstStandardKey) firstStandardKey = key;
+  }
+  return pinOrderKeyBetween(null, firstStandardKey);
+}
+
+/** Key for a thread promoted to the bottom of the leading tier: below every
+    existing leading-tier key, still ahead of every standard key. */
+export function bottomOfLeadingPinTierOrderKey(
+  existingKeys: Iterable<string | null | undefined>,
+): string | null {
+  let lastLeadingKey: string | null = null;
+  for (const key of existingKeys) {
+    if (key == null || !isLeadingPinTierKey(key) || !isValidPinOrderKey(key)) continue;
+    if (lastLeadingKey === null || key > lastLeadingKey) lastLeadingKey = key;
+  }
+  if (lastLeadingKey === null) return LEADING_ORDER_TIER + pinOrderKeyBetween(null, null);
+  return pinOrderKeyBetween(lastLeadingKey, null);
+}
+
 export function generateSpreadPinOrderKeys(count: number): string[] {
   let width = 2;
   let space = PIN_ORDER_DIGITS.length ** width;
