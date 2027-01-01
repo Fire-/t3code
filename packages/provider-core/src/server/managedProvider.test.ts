@@ -97,6 +97,7 @@ function layerProviderHost(input: {
   readonly runBackgroundWork: boolean;
   readonly settings?: Pick<ProviderHost.ProviderHost["Service"], "settings">["settings"];
   readonly awaitServerReady?: Effect.Effect<void>;
+  readonly watchesUsage?: boolean;
 }) {
   return Layer.succeed(
     ProviderHost.ProviderHost,
@@ -116,6 +117,7 @@ function layerProviderHost(input: {
         subscribe: Effect.succeed(Stream.empty),
       },
       shouldRunBackgroundWork: () => Effect.succeed(input.runBackgroundWork),
+      ...(input.watchesUsage ? { shouldReadWatchedUsage: () => Effect.succeed(true) } : {}),
       ...(input.awaitServerReady ? { awaitServerReady: input.awaitServerReady } : {}),
       resolveAttachmentPath: () => null,
       credentials: () => Effect.die("unused"),
@@ -381,6 +383,53 @@ describe("makeManagedServerProvider", () => {
         );
       }),
     ).pipe(Effect.provide(Layer.mergeAll(layerAlwaysRunTest, TestClock.layer()))),
+  );
+
+  it.effect("treats a failed check as no new reading when only a usage watch asked for it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const checkCalls = yield* Ref.make(0);
+        const initialCheckDone = yield* Deferred.make<void>();
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Ref.updateAndGet(checkCalls, (count) => count + 1).pipe(
+            Effect.tap((count) =>
+              count === 1 ? Deferred.succeed(initialCheckDone, undefined) : Effect.void,
+            ),
+            Effect.map((count) =>
+              count === 1
+                ? refreshedSnapshot
+                : {
+                    ...refreshedSnapshot,
+                    status: "error" as const,
+                    auth: { status: "unauthenticated" as const },
+                  },
+            ),
+          ),
+          refreshInterval: "5 minutes",
+        });
+        yield* Deferred.await(initialCheckDone);
+        yield* Effect.yieldNow;
+
+        // No recheck after 30 seconds: the next one is a full interval away.
+        yield* TestClock.adjust("9 minutes");
+        assert.strictEqual(yield* Ref.get(checkCalls), 2);
+        assert.deepStrictEqual(yield* provider.getSnapshot, refreshedSnapshot);
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(yield* Ref.get(checkCalls), 3);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          layerProviderHost({ runBackgroundWork: false, watchesUsage: true }),
+          TestClock.layer(),
+        ),
+      ),
+    ),
   );
 
   it.effect("reruns the provider check when streamed settings change", () =>
