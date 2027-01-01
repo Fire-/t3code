@@ -237,7 +237,12 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
     // Spaces typed at the start of a user's line (keepLeadingWhitespace).
     span: [...(defaultSchema.attributes?.span ?? []), "dataLeadingWhitespace"],
     div: [...(defaultSchema.attributes?.div ?? []), ...CODEX_ARTIFACT_TEMPLATE_HAST_PROPERTIES],
-    a: [...(defaultSchema.attributes?.a ?? []), "dataPullRequestAutolink", "dataBareDrivePath"],
+    a: [
+      ...(defaultSchema.attributes?.a ?? []),
+      "dataPullRequestAutolink",
+      "dataBareDrivePath",
+      "dataWikilink",
+    ],
     img: [
       ...(defaultSchema.attributes?.img ?? []),
       "dataDarkSrc",
@@ -245,6 +250,7 @@ export const CHAT_MARKDOWN_SANITIZE_SCHEMA = {
       "dataLocalSrc",
       "dataMarkdownTitle",
       "dataStandalone",
+      "dataWikilink",
     ],
   },
   protocols: {

@@ -46,6 +46,7 @@ On web or desktop open **Diff** in the right panel. In the source picker choose 
 - **Uncommitted** shows working changes. **Changes** compares against the base branch. **Commits** lists up to 100 recent local commits. Use the repository picker for [multi-repo projects](./multi-repo-projects.md).
 - Search loaded files with `Cmd/Ctrl+F`. Change layout, colors or whitespace handling in **Settings → Diffs & pull requests**.
 - Open workspace files from the diff or chat. Edits save automatically and require `filesystem:write` remotely. Outside files are read-only. Use **Open in panel** to keep a file beside chat.
+- On web and desktop, Obsidian links such as `[[Note]]`, `[[Note#Heading|label]]` and `![[image.png|300]]` open from Markdown previews and chat. T3 Code looks beside the note, then in the project root; a dimmed link has no matching file there.
 
 ## Create, review, and merge pull requests
 
