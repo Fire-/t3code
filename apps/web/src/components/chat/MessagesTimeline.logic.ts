@@ -89,11 +89,13 @@ import {
   type OrchestrationV2IdleCompaction,
   type OrchestrationV2ThreadReference,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2UserWait,
 } from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { workedMsBetween } from "@t3tools/client-runtime/state/models";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -557,13 +559,6 @@ export function resolveTimelineMinimapNavigationInteractive(collapsedWidth: numb
   return collapsedWidth >= TIMELINE_MINIMAP_NAVIGATION_REACH;
 }
 
-function computeElapsedMs(startIso: string, endIso: string): number | null {
-  const start = Date.parse(startIso);
-  const end = Date.parse(endIso);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  return Math.max(0, end - start);
-}
-
 function maxIsoTimestamp(a: string | null, b: string | null): string | null {
   if (a === null) return b;
   if (b === null) return a;
@@ -655,6 +650,8 @@ type MessagesTimelineRowContent =
       createdAt: string | null;
       /** A running compaction owns the working row, so its divider appears only once it ends. */
       compacting?: true;
+      /** The timer holds here while the agent waits on the user. */
+      pausedAt?: string;
     }
   | {
       kind: "thinking";
@@ -1504,7 +1501,10 @@ function deriveTurnFolds(input: {
   replies: ReturnType<typeof deriveFoldReplies>;
   foldBackgroundUpdates: boolean;
   resolve: MessageResolver;
+  userWaits?: ReadonlyArray<OrchestrationV2UserWait> | undefined;
 }): ReadonlyMap<string, TurnFold> {
+  const workedMs = (startIso: string, endIso: string) =>
+    workedMsBetween(startIso, endIso, input.userWaits ?? []);
   const interruptedRunIds = new Set<RunId>();
   // Interrupt events stay out of turn groups, but a stopped turn ran until its stop landed.
   const stoppedAtByRunId = new Map<RunId, string>();
@@ -1648,8 +1648,8 @@ function deriveTurnFolds(input: {
       const nextStartIndex = runSpans[index + 1]?.startIndex;
       const spanMs =
         latestRun?.runId === span.runId && latestRun.startedAt && latestRun.completedAt
-          ? computeElapsedMs(latestRun.startedAt, latestRun.completedAt)
-          : computeElapsedMs(
+          ? workedMs(latestRun.startedAt, latestRun.completedAt)
+          : workedMs(
               span.start,
               nextStartIndex === undefined
                 ? turnEnd
@@ -1689,7 +1689,7 @@ function deriveTurnFolds(input: {
       const entries = group.entries.slice(startIndex, group.steerSegments[index + 1]?.startIndex);
       const anchorEntry = entries[0];
       if (anchorEntry === undefined || !hidesNonCompactionWork(entries)) continue;
-      const segmentMs = computeElapsedMs(
+      const segmentMs = workedMs(
         steer.createdAt,
         entries
           .filter((entry) => !lateSubagentIds.has(entry.id))
@@ -2066,6 +2066,8 @@ export function deriveMessagesTimelineRows(
     /** Native subagent work has no app run; runless entries form the live response. */
     runlessWorkActive?: boolean;
     activeTurnStartedAt?: string | null;
+    activeTurnPausedAt?: string | null;
+    userWaits?: ReadonlyArray<OrchestrationV2UserWait>;
     turnDiffSummaries: ReadonlyArray<TurnDiffSummary>;
     supportsConversationRollback: boolean;
     threadStartCheckpointAvailable?: boolean;
@@ -2179,6 +2181,7 @@ export function deriveMessagesTimelineRows(
           replies,
           foldBackgroundUpdates: input.foldBackgroundUpdates === true,
           resolve,
+          userWaits: input.userWaits,
         });
   const standaloneTrailingWorkEntryIds =
     turnGroups === null
@@ -2483,15 +2486,18 @@ export function deriveMessagesTimelineRows(
     (runningCompactionRunId !== null && activeCompactionRunId === null);
   const appendWorkingRow = () => {
     if (workingRowSuppressed) return;
+    const compactionStartedAt = compactsOnReturn
+      ? undefined
+      : resumeCompactionEntry?.entry.createdAt;
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
       ...(workingAgents ? { agents: workingAgents } : {}),
-      createdAt:
-        (compactsOnReturn ? undefined : resumeCompactionEntry?.entry.createdAt) ??
-        input.activeTurnStartedAt ??
-        null,
+      createdAt: compactionStartedAt ?? input.activeTurnStartedAt ?? null,
       ...(activeCompactionRunId !== null ? { compacting: true as const } : {}),
+      ...(compactionStartedAt === undefined && input.activeTurnPausedAt
+        ? { pausedAt: input.activeTurnPausedAt }
+        : {}),
     });
   };
   let hasActivityRow = false;
@@ -3553,6 +3559,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
       return (
         a.createdAt === (b as typeof a).createdAt &&
         a.compacting === (b as typeof a).compacting &&
+        a.pausedAt === (b as typeof a).pausedAt &&
         shallow(a.agents, (b as typeof a).agents)
       );
     case "thinking": {
