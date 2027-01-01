@@ -1,4 +1,5 @@
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
+import { isPathOnlyAttachment } from "@t3tools/contracts/chatAttachment";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -4439,7 +4440,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       if (
         input.pdfReservation.budget.remainingPages <= 0 ||
         attachment.mimeType.toLowerCase().split(";", 1)[0]?.trim() !== "application/pdf" ||
-        ("source" in attachment && attachment.source?._tag === "pasted-text")
+        isPathOnlyAttachment(attachment)
       )
         continue;
       const attachmentPath = resolveAttachmentPath({
