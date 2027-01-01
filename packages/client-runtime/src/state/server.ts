@@ -1079,6 +1079,15 @@ function hiddenTagsOf(settings: ThreadListSettings): ReadonlyArray<string> | nul
   return tags.length > 0 ? tags : null;
 }
 
+/** Whether a saved year says all this app shows. An older or partly read one is asked for again. */
+export const isCompleteWrappedHistory = (history: WrappedHistory) =>
+  history.fromThreads !== 1 &&
+  history.namesRetired === 1 &&
+  history.countsPaths === 1 &&
+  history.programs === 1 &&
+  history.spend?.byDay !== undefined &&
+  history.spend.items.every(({ d }) => d !== undefined);
+
 /**
  * The config subscription's options come from `EnvironmentServers.layer`, which takes the
  * session's own options so only one config subscription opens per environment.
@@ -2017,15 +2026,7 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetWrappedHistory,
       persistence: persistQuery(WrappedHistory),
       execute: (input, _emit, saved) => {
-        const complete = Option.filter(
-          saved,
-          ({ fromThreads, namesRetired, countsPaths, spend }) =>
-            fromThreads !== 1 &&
-            namesRetired === 1 &&
-            countsPaths === 1 &&
-            spend?.byDay !== undefined &&
-            spend.items.every(({ d }) => d !== undefined),
-        );
+        const complete = Option.filter(saved, isCompleteWrappedHistory);
         return Option.isSome(complete) && complete.value.spend?.byQuarterHour !== undefined
           ? Effect.succeed(complete.value)
           : request(WS_METHODS.serverGetWrappedHistory, input).pipe(
@@ -2050,7 +2051,9 @@ export function createServerEnvironmentAtoms<R, E>(
                   );
                   if (Option.isNone(saved)) return rebuilt;
                   const old = saved.value;
-                  if (old.fromThreads !== 1 || old.namesRetired === 1) return Effect.succeed(old);
+                  if (old.fromThreads !== 1 || (old.namesRetired === 1 && old.programs === 1)) {
+                    return Effect.succeed(old);
+                  }
                   // Threads that cannot be read now may have been when this year was saved.
                   return rebuilt.pipe(
                     Effect.map((history) => (history.namesRetired === 1 ? history : old)),

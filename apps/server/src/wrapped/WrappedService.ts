@@ -6,7 +6,7 @@ import {
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import { COMPARED_FROM, WRAPPED_FROM, WRAPPED_UNTIL } from "@t3tools/shared/wrappedEveryone";
-import { QUARTER_HOUR_MS, wrappedFamilyOf } from "@t3tools/shared/wrappedReport";
+import { QUARTER_HOUR_MS } from "@t3tools/shared/wrappedReport";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -20,6 +20,8 @@ import { modelIdCandidates } from "../telemetry/ProviderDimensions.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { resolveModelAliases } from "../usage/usageAggregation.ts";
 import { lookupRate, type RateTable } from "../usage/usagePricing.ts";
+import * as ChildWork from "./ChildWork.ts";
+import type { TokenCounts } from "./ChildWork.ts";
 import { makeModelResolver } from "./modelNames.ts";
 
 const readFailed = (cause: unknown) => new WrappedReadError({ cause });
@@ -30,7 +32,10 @@ const LIVE_CACHE_TTL_MS = 60_000;
 export class WrappedService extends Context.Service<
   WrappedService,
   {
-    /** This machine's year, from T3 Code's own history. Reads no provider files. */
+    /**
+     * This machine's year, from T3 Code's own history. The only provider files read are Droid's and
+     * Prime's, for what their own children ran.
+     */
     readonly read: () => Effect.Effect<WrappedHistory, WrappedReadError>;
   }
 >()("t3/wrapped/WrappedService") {}
@@ -43,6 +48,7 @@ interface PromptRow {
   readonly opening: string | null;
   readonly runId: string | null;
   readonly driver: string | null;
+  readonly ranBy: string | null;
   readonly model: string | null;
 }
 
@@ -56,6 +62,8 @@ interface TaskRow {
 }
 
 interface TurnAndSpendRow {
+  readonly turnId: string;
+  readonly status: string;
   readonly threadId: string;
   readonly startedAt: string | null;
   readonly endedAt: string;
@@ -76,6 +84,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const usage = yield* UsageService.UsageService;
+  const childWork = yield* ChildWork.ChildWork;
 
   // Threads from before runs were stored have none. Their model is the last one the thread used.
   // Omit ORDER BY here: buildWrappedReport sorts prompts by sentAt, avoiding a SQLite temp B-tree.
@@ -89,11 +98,14 @@ const make = Effect.gen(function* () {
       substr(ltrim(json_extract(message.payload_json, '$.text')), 1, 300) AS "opening",
       run.run_id AS "runId",
       COALESCE(run.provider, thread.default_provider) AS "driver",
+      COALESCE(ran.driver, run.provider, thread.default_provider) AS "ranBy",
       json_extract(COALESCE(run.payload_json, thread.payload_json), '$.modelSelection.model')
         AS "model"
     FROM orchestration_v2_projection_messages AS message
     JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = message.thread_id
     LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = message.run_id
+    LEFT JOIN orchestration_v2_projection_provider_threads AS ran
+      ON ran.provider_thread_id = run.provider_thread_id
     WHERE message.role = 'user'
       AND message.created_at >= ${WRAPPED_FROM}
       AND message.created_at < ${WRAPPED_UNTIL}
@@ -118,6 +130,8 @@ const make = Effect.gen(function* () {
   // Joining threads with deleted_at IS NULL is far faster than a NOT IN subquery on large DBs.
   const readTurnsAndSpend = sql<TurnAndSpendRow>`
     SELECT
+      turn.provider_turn_id AS "turnId",
+      turn.status AS "status",
       turn.thread_id AS "threadId",
       turn.started_at AS "startedAt",
       turn.completed_at AS "endedAt",
@@ -158,6 +172,12 @@ const make = Effect.gen(function* () {
       AND task.completed_at < ${WRAPPED_UNTIL}
   `;
 
+  const readDeletedThreads = sql<{ readonly threadId: string }>`
+    SELECT thread_id AS "threadId"
+    FROM orchestration_v2_projection_threads
+    WHERE deleted_at IS NOT NULL
+  `;
+
   let cached: {
     readonly key: string;
     readonly computedAtMs: number;
@@ -171,13 +191,25 @@ const make = Effect.gen(function* () {
   const compute = Effect.fn("WrappedService.compute")(function* (
     aliases: ReadonlyMap<string, string>,
   ) {
-    const resolveModel = makeModelResolver(aliases, yield* providers.getProviders);
-    const [promptRows, settledRows, turnRows, taskRows, rateTable] = yield* Effect.all([
+    const resolver = makeModelResolver(aliases, yield* providers.getProviders);
+    const [
+      promptRows,
+      settledRows,
+      turnRows,
+      taskRows,
+      rateTable,
+      childWorkRead,
+      recovered,
+      deleted,
+    ] = yield* Effect.all([
       readPrompts.pipe(readOnly, Effect.mapError(readFailed)),
       readSettledThreads.pipe(readOnly, Effect.mapError(readFailed)),
       readTurnsAndSpend.pipe(readOnly, Effect.mapError(readFailed)),
       readTasks.pipe(readOnly, Effect.mapError(readFailed)),
       usage.readRates.pipe(Effect.catchCause(() => Effect.succeed<RateTable | null>(null))),
+      childWork.children(),
+      childWork.turnUsage(),
+      readDeletedThreads.pipe(readOnly, Effect.mapError(readFailed)),
     ]);
 
     const threads = new Map<string, number>();
@@ -189,12 +221,12 @@ const make = Effect.gen(function* () {
     const models: WrappedModel[] = [];
     const modelIndexes = new Map<string, number>();
     const model = (driver: string | null, id: string | null) => {
-      const named = id === null ? null : resolveModel(id, driver);
+      const named = id === null ? null : resolver.name(id, driver);
       if (!named) return undefined;
       const known = modelIndexes.get(named.name);
       if (known !== undefined) return known;
       modelIndexes.set(named.name, models.length);
-      return models.push({ name: named.name, family: wrappedFamilyOf(driver, named.slug) }) - 1;
+      return models.push({ name: named.name, family: resolver.maker(driver, named.slug) }) - 1;
     };
 
     const rateCache = new Map<string, ReturnType<typeof lookupRate>>();
@@ -226,24 +258,25 @@ const make = Effect.gen(function* () {
     const quarterTotals = new Map<string, { t: number; at: number; usd: number }>();
     let earliestAt = Infinity;
 
-    for (const row of turnRows) {
-      const endedAt = Date.parse(row.endedAt);
-      if (row.startedAt !== null && endedAt >= COMPARED_FROM_MS) {
-        turns.push([thread(row.threadId), Date.parse(row.startedAt), endedAt]);
-      }
-      if (rateTable === null || row.usageStatus !== "complete") continue;
-      if (row.localCommand === 1 || row.model === null) continue;
-      const inputTokens = row.inputTokens ?? 0;
-      const outputTokens = row.outputTokens ?? 0;
-      if (inputTokens <= 0 && outputTokens <= 0) continue;
-      const named = resolveModel(row.model);
-      const rate = rateFor(rateTable, row.model, named?.slug);
-      if (rate === null) continue;
+    const addSpend = (
+      threadId: string,
+      endedAt: number,
+      rawModel: string,
+      ranBy: string | null,
+      tokens: TokenCounts,
+    ) => {
+      if (rateTable === null) return;
+      const inputTokens = tokens.input;
+      const outputTokens = tokens.output;
+      if (inputTokens <= 0 && outputTokens <= 0) return;
+      const named = resolver.name(rawModel);
+      const rate = rateFor(rateTable, rawModel, named?.slug);
+      if (rate === null) return;
       // Stored counts are per-turn totals (not per-request), so use base rates to avoid overcharging.
-      const cachedTokens = Math.min(inputTokens, Math.max(0, row.cachedInputTokens ?? 0));
+      const cachedTokens = Math.min(inputTokens, Math.max(0, tokens.cachedInput));
       const cacheWrite = Math.min(
         Math.max(0, inputTokens - cachedTokens),
-        Math.max(0, row.cacheCreationTokens ?? 0),
+        Math.max(0, tokens.cacheCreation),
       );
       const uncached = Math.max(0, inputTokens - cachedTokens - cacheWrite);
       const usd =
@@ -251,14 +284,14 @@ const make = Effect.gen(function* () {
         cachedTokens * (rate.cacheReadCostPerToken ?? rate.inputCostPerToken) +
         cacheWrite * rate.cacheCreationCostPerToken +
         outputTokens * rate.outputCostPerToken;
-      if (!(usd > 0) || !Number.isFinite(usd)) continue;
+      if (!(usd > 0) || !Number.isFinite(usd)) return;
       if (Number.isFinite(endedAt) && endedAt < earliestAt) earliestAt = endedAt;
-      const t = thread(row.threadId);
-      const m = model(row.ranBy, row.model);
-      const key = `${t}:${m ?? ""}:${row.ranBy ?? ""}`;
+      const t = thread(threadId);
+      const m = model(ranBy, rawModel);
+      const key = `${t}:${m ?? ""}:${ranBy ?? ""}`;
       const existing = spendTotals.get(key);
       if (existing) existing.usd += usd;
-      else spendTotals.set(key, { t, m, d: row.ranBy ?? "", usd });
+      else spendTotals.set(key, { t, m, d: ranBy ?? "", usd });
       if (Number.isFinite(endedAt)) {
         const dayMs = Math.floor(endedAt / 86_400_000) * 86_400_000;
         const dayKey = `${t}:${dayMs}`;
@@ -271,6 +304,35 @@ const make = Effect.gen(function* () {
         if (existingQuarter) existingQuarter.usd += usd;
         else quarterTotals.set(quarterKey, { t, at, usd });
       }
+    };
+
+    for (const row of turnRows) {
+      const endedAt = Date.parse(row.endedAt);
+      if (row.startedAt !== null && endedAt >= COMPARED_FROM_MS) {
+        turns.push([thread(row.threadId), Date.parse(row.startedAt), endedAt]);
+      }
+      if (row.localCommand === 1 || row.model === null) continue;
+      const unrecorded = row.inputTokens === null ? recovered.usage.get(row.turnId) : undefined;
+      if (unrecorded) {
+        // As a turn that recorded its usage, only a finished one counts.
+        if (row.status === "completed") {
+          addSpend(row.threadId, endedAt, row.model, row.ranBy, unrecorded);
+        }
+        continue;
+      }
+      if (row.usageStatus !== "complete") continue;
+      addSpend(row.threadId, endedAt, row.model, row.ranBy, {
+        input: row.inputTokens ?? 0,
+        cachedInput: row.cachedInputTokens ?? 0,
+        cacheCreation: row.cacheCreationTokens ?? 0,
+        output: row.outputTokens ?? 0,
+      });
+    }
+    const deletedThreads = new Set(deleted.map((row) => row.threadId));
+    for (const child of childWorkRead.children) {
+      if (child.model === null || child.usage === null) continue;
+      if (deletedThreads.has(child.threadId)) continue;
+      addSpend(child.threadId, child.endedAt, child.model, child.driver, child.usage);
     }
 
     const spend: WrappedHistory["spend"] =
@@ -302,13 +364,12 @@ const make = Effect.gen(function* () {
           !isSlashCommand({ text: row.opening ?? "", attachments: [] }) &&
           !row.messageId.startsWith("async-answer:") &&
           (row.source !== "server" || row.runId === null);
+        const maker = named === undefined ? "other" : models[named]!.family;
         return {
           t: thread(row.threadId),
           at: Date.parse(row.sentAt),
-          f:
-            named === undefined
-              ? wrappedFamilyOf(row.driver, row.model ?? "")
-              : models[named]!.family,
+          f: maker === "other" ? resolver.family(row.driver, row.model ?? "") : maker,
+          p: resolver.driver(row.ranBy),
           // A thread without stored runs only knows the last model it used.
           ...(row.runId === null || named === undefined ? {} : { m: named }),
           ...(row.source === "mobile" ? { phone: 1 } : {}),
@@ -321,21 +382,37 @@ const make = Effect.gen(function* () {
       prompts,
       settled: settledRows.map((row) => [thread(row.threadId), Date.parse(row.settledAt)] as const),
       turns,
-      tasks: taskRows.map((row) => {
-        const from = model(row.fromDriver, row.fromModel);
-        const to = model(row.toDriver, row.toModel);
-        return {
-          t: thread(row.threadId),
-          at: Date.parse(row.endedAt),
-          ...(from === undefined ? {} : { from }),
-          ...(to === undefined ? {} : { to }),
-        };
-      }),
+      tasks: [
+        ...taskRows.map((row) => {
+          const from = model(row.fromDriver, row.fromModel);
+          const to = model(row.toDriver, row.toModel);
+          return {
+            t: thread(row.threadId),
+            at: Date.parse(row.endedAt),
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+          };
+        }),
+        ...childWorkRead.children.map((child) => {
+          const from = model(child.driver, child.parentModel);
+          const to = model(child.driver, child.model);
+          return {
+            t: thread(child.threadId),
+            at: child.endedAt,
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            native: 1 as const,
+          };
+        }),
+      ],
       ...(spend === undefined ? {} : { spend }),
       threads: Array.from(threads.keys()),
       models,
       namesRetired: 1,
       countsPaths: 1,
+      namesByProvider: 1,
+      // Left off a partial read, so neither this cache nor a client's keeps it as the year.
+      ...(childWorkRead.complete && recovered.complete ? { programs: 1 as const } : {}),
     } satisfies WrappedHistory;
   });
 
@@ -365,7 +442,7 @@ const make = Effect.gen(function* () {
         yield* compute(aliases).pipe(
           Effect.tap((value) =>
             Effect.gen(function* () {
-              if (value.spend === undefined) return;
+              if (value.spend === undefined || value.programs === undefined) return;
               cached = { key, computedAtMs: yield* Clock.currentTimeMillis, value };
             }),
           ),
@@ -385,4 +462,4 @@ const make = Effect.gen(function* () {
   return WrappedService.of({ read });
 });
 
-export const layer = Layer.effect(WrappedService, make);
+export const layer = Layer.effect(WrappedService, make).pipe(Layer.provide(ChildWork.layer));
