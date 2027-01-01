@@ -8522,6 +8522,8 @@
   "9ea1c61ee470a5d0": "Bis ihre Limits zurückgesetzt werden",
   "64f91061df466ddd": "Gemergte Threads",
   "9ec4c5788463d501": "Wenn der Pull Request gemergt wird",
+  "cf095d64865e20dd": "Settle agent-launched threads when they finish",
+  "bfcfcffc106d3154": "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
   "8c5f6263e3458e35": "Inaktive Threads",
   "8c7d0167b103bc16": "Nach Tagen ohne Aktivität",
   "388f38e8ab00ab3f": "Threads mit PR behalten",

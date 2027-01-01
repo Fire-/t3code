@@ -138,6 +138,7 @@ export function planMobileScopedSettingsClear(
 // Only servers with thread auto-settlement store these, so other targets get the rest of a patch.
 const AUTO_SETTLE_SETTING_KEYS: ReadonlySet<string> = new Set([
   "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleAgentThreads",
   "sidebarAutoSettleAfterDays",
   "sidebarAutoSettleKeepPullRequests",
   "autoResumeLimitedThreads",

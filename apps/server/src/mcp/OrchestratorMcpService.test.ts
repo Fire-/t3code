@@ -3399,7 +3399,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           });
           const here = { projectId, environmentId: scope.environmentId };
           const request = {
-            threads: [{ target: { driverKind: driver, model, ...here } }],
+            threads: [{ target: { driverKind: driver, model, ...here }, settleWhenDone: false }],
             clientRequestId: "create-retry",
           };
           // A batch naming another project or machine is refused whole, never created here.
@@ -3449,6 +3449,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           const before = yield* orchestrator.getThreadProjection(child.threadId);
           assert.deepEqual(before.runs[0]?.modelSelection, savedSelection);
           assert.deepEqual(before.thread.launchedFrom, { threadId: scope.thread!.threadId });
+          assert.isFalse(before.thread.settleWhenDone);
           assert.equal(before.messages.length, 1);
           const emptyRequest = { ...request, clientRequestId: "empty" };
           const empty = yield* service.createThreads(scope, emptyRequest);

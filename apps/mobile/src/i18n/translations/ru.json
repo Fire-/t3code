@@ -8824,6 +8824,8 @@
   "9ea1c61ee470a5d0": "До сброса лимитов",
   "64f91061df466ddd": "Слитые треды",
   "9ec4c5788463d501": "После слияния pull request",
+  "cf095d64865e20dd": "Settle agent-launched threads when they finish",
+  "bfcfcffc106d3154": "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
   "8c5f6263e3458e35": "Неактивные треды",
   "8c7d0167b103bc16": "После дней без активности",
   "388f38e8ab00ab3f": "Сохранять треды с PR",
