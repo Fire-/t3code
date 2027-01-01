@@ -157,7 +157,7 @@ describe("tool parsers", () => {
       ["WebSearch", "search"],
       ["FetchUrl", "fetch"],
       ["Task", "task"],
-      ["mini___slow_count", "unknown"],
+      ["mini__slow_count", "unknown"],
     ];
     for (const [name, kind] of table) {
       assert.deepStrictEqual([name, droidToolKind(name)], [name, kind]);

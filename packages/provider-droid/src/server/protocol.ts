@@ -225,11 +225,12 @@ export function droidScriptTitle(script: string): string {
 }
 
 /**
- * Droid names an MCP tool `<server>___<tool>`. Clients recognize T3's own tools, and show other
- * servers' tools as integrations, in the `mcp__<server>__<tool>` form Claude uses.
+ * Droid names an MCP tool `<server>__<tool>`, and some sessions record `<server>___<tool>`.
+ * Clients recognize T3's own tools, and show other servers' tools as integrations, in the
+ * `mcp__<server>__<tool>` form Claude uses.
  */
 export function droidMcpToolName(name: string): string {
-  const match = /^(.+?)___(.+)$/.exec(name);
+  const match = name.startsWith("mcp__") ? null : /^(.+?)___?(.+)$/.exec(name);
   return match === null ? name : `mcp__${match[1]}__${match[2]}`;
 }
 

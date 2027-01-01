@@ -94,7 +94,7 @@ describe("DroidAdapterV2 html_render pages", () => {
         const { opened, process } = yield* beginTurn(fake, { runtimeMode: "auto" });
 
         yield* process.emit(toolCall("script-1", "Script", { script: SCRIPT }));
-        yield* process.emit(scriptCall("script-1", "inner-1", "t3-code___html_render", PAGE_INPUT));
+        yield* process.emit(scriptCall("script-1", "inner-1", "t3-code__html_render", PAGE_INPUT));
         yield* publish(pageReference("page-1"));
         yield* process.emit(
           toolResult(
@@ -126,7 +126,7 @@ describe("DroidAdapterV2 html_render pages", () => {
       const fake = yield* makeFakeDroid();
       const { opened, process } = yield* beginTurn(fake, { runtimeMode: "auto" });
 
-      yield* process.emit(toolCall("render-1", "t3-code___html_render", PAGE_INPUT));
+      yield* process.emit(toolCall("render-1", "t3-code__html_render", PAGE_INPUT));
       yield* publish(pageReference("page-1"));
       yield* process.emit(
         toolResult(

@@ -681,7 +681,7 @@ describe("DroidAdapterV2", () => {
         const append = String(systemPrompt["append"]);
         assert.isTrue(append.startsWith(buildRuntimeInstructions({ harness: "Droid" })));
         assert.include(append, T3_CODE_ORCHESTRATION_INSTRUCTIONS);
-        assert.include(append, "`t3-code___delegate_task`");
+        assert.include(append, "`t3-code__delegate_task`");
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 

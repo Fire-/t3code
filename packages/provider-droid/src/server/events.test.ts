@@ -792,12 +792,14 @@ describe("tool calls and results [VAL-TURN-008]", () => {
       return item?.type === "dynamic_tool" ? item : undefined;
     };
 
-    const t3 = final("t3-code___task_status");
+    const t3 = final("t3-code__task_status");
     assert.strictEqual(t3?.toolName, "mcp__t3-code__task_status");
     assert.strictEqual(t3?.title, "mcp__t3-code__task_status");
     assert.isUndefined(t3?.toolSource, "the client renders T3 tools itself");
+    assert.strictEqual(final("t3-code___task_status")?.toolName, "mcp__t3-code__task_status");
+    assert.strictEqual(final("mcp__mini__slow_count")?.toolName, "mcp__mini__slow_count");
 
-    const other = final("mini___slow_count");
+    const other = final("mini__slow_count");
     assert.strictEqual(other?.toolName, "mcp__mini__slow_count");
     assert.strictEqual(other?.title, "slow count");
     assert.deepStrictEqual(other?.toolSource, {
@@ -866,7 +868,7 @@ describe("tool calls and results [VAL-TURN-008]", () => {
       toolResult("hi\n\n\n[Process exited with code 0]", false, "inner-1"),
       scriptCall("Create", { file_path: "/tmp/project/p.txt", content: "p\n" }, "inner-2"),
       toolResult('{"success":true,"file_path":"/tmp/project/p.txt"}', false, "inner-2"),
-      scriptCall("t3-code___ping", {}, "inner-3"),
+      scriptCall("t3-code__ping", {}, "inner-3"),
       toolResult("pong", false, "inner-3"),
       toolResult([
         { type: "text", text: "hi\npong" },

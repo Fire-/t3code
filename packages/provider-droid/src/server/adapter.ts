@@ -616,7 +616,7 @@ const DROID_T3_TOOL_INSTRUCTIONS = `
 
 ### T3 tools in Droid
 
-Droid names the T3 tools \`t3-code___<tool>\`, for example \`t3-code___delegate_task\`, and may list them as deferred tools to load first. Droid cancels any T3 tool call after 3 minutes, so pass \`timeoutMs\` of at most 150000 to \`request_secret\`, \`t3_thread_wait\`, and \`delegate_task\` with mode "wait", and call again when the wait times out. For long work prefer \`delegate_task\` with mode "async": the child's completion wakes this thread.`;
+Droid names the T3 tools \`t3-code__<tool>\`, for example \`t3-code__delegate_task\`, and may list them as deferred tools to load first. Droid cancels any T3 tool call after 3 minutes, so pass \`timeoutMs\` of at most 150000 to \`request_secret\`, \`t3_thread_wait\`, and \`delegate_task\` with mode "wait", and call again when the wait times out. For long work prefer \`delegate_task\` with mode "async": the child's completion wakes this thread.`;
 
 /**
  * Droid keeps session MCP servers out of its config files, so `initialize_session` and every
