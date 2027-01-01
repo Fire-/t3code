@@ -79,6 +79,8 @@ When switching providers or resuming a fork without native history, repeat essen
 
 Expand a step to inspect commands and output or **Open diff**. Under **Settings → Chat → Tool calls in chat** (**Appearance** on mobile), hide successful calls or select **Zen** to hide intermediate messages too. Approvals, questions and errors remain visible.
 
+When a turn ends, its work folds under a **Worked for** summary. If you have scrolled up to read it, it stays open until you scroll back to the bottom, fold it yourself, or the next turn starts.
+
 On web and desktop, **Settings → Chat → Screen reader announcements** reads progress. **Screen reader window title** exposes thread and project names on shared screens.
 
 ## Read replies aloud
