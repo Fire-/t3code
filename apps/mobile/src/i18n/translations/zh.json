@@ -7458,6 +7458,8 @@
   "9ea1c61ee470a5d0": "直到其限额重置",
   "64f91061df466ddd": "已合并的会话",
   "9ec4c5788463d501": "拉取请求合并后",
+  "cf095d64865e20dd": "Settle agent-launched threads when they finish",
+  "bfcfcffc106d3154": "Threads your agents start settle when a run completes with nothing waiting on you. Failed and stopped runs stay in the sidebar, and a new message brings a thread back.",
   "8c5f6263e3458e35": "不活跃的会话",
   "8c7d0167b103bc16": "数天无活动后",
   "388f38e8ab00ab3f": "保留有关联 PR 的会话",

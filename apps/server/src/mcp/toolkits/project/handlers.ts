@@ -681,6 +681,7 @@ const launchesThread = McpToolAccess.startsThreads(
           ? { delegatedFrom: input.delegatedFrom }
           : {}),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
+        ...(input.settleWhenDone === undefined ? {} : { settleWhenDone: input.settleWhenDone }),
         ...(fromLink && input.workflowRun !== undefined ? { workflowRun: input.workflowRun } : {}),
         ...(caller === undefined || input.supervise === false
           ? {}
