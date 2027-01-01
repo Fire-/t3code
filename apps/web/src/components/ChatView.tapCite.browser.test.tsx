@@ -165,7 +165,7 @@ it("long-press selection on the user's own message cites it with the Cite chip",
     window.getSelection()?.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, 8);
     document.dispatchEvent(new Event("selectionchange"));
   });
-  await userEvent.click(page.getByRole("button", { name: "Cite selection" }));
+  await userEvent.click(page.getByRole("button", { name: "Cite selection in composer" }));
 
   await expect.element(thread.commentBox).toBeVisible();
   expect(thread.citationChips()).toEqual([expect.stringMatching(/^You.*tap-cite/)]);

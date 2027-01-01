@@ -208,7 +208,7 @@ it("a reply cite comment being typed stays open and focused when the running tur
     window.getSelection()?.setBaseAndExtent(text.firstChild!, 0, text.firstChild!, 6);
     document.dispatchEvent(new Event("selectionchange"));
   });
-  await userEvent.click(page.getByRole("button", { name: "Cite selection" }));
+  await userEvent.click(page.getByRole("button", { name: "Cite selection in composer" }));
   const commentBox = page.getByRole("textbox", { name: "Comment on selected text" });
   // Docked above the composer on a coarse pointer, the box waits for a tap before it takes
   // focus, so the soft keyboard only opens when the user asks for it.
