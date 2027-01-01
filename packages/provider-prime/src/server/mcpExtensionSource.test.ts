@@ -7,7 +7,11 @@ import * as NodeVM from "node:vm";
 import { assert, describe, expect, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
-import { PRIME_RUNTIME_MODE_COMMAND, PRIME_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
+import {
+  PRIME_RUNTIME_MODE_COMMAND,
+  PRIME_T3_INLINE_CONTEXT_COMMAND,
+  PRIME_T3_MCP_EXTENSION_SOURCE,
+} from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
@@ -20,6 +24,8 @@ interface SkillCommand {
   readonly source: string;
   readonly sourceInfo: { readonly path: string };
 }
+
+type CommandHandler = (args: string) => Promise<void>;
 
 type InputHook = (
   event: { text: string; images?: ReadonlyArray<unknown> },
@@ -45,7 +51,8 @@ async function loadHooks(
     stripFrontmatter: (content: string) => content,
     pi: {
       on: (name: string, handler: unknown) => handlers.set(name, handler),
-      registerCommand: () => undefined,
+      registerCommand: (name: string, options: { handler: CommandHandler }) =>
+        handlers.set(`/${name}`, options.handler),
       getCommands: () => commands,
     },
   });
@@ -656,7 +663,9 @@ async function loadInputHook(commands: ReadonlyArray<SkillCommand>) {
   const handlers = await loadHooks(commands);
   const hook = handlers.get("input");
   assert.isDefined(hook);
-  return hook as InputHook;
+  return Object.assign(hook as InputHook, {
+    setInlineContext: handlers.get(`/${PRIME_T3_INLINE_CONTEXT_COMMAND}`) as CommandHandler,
+  });
 }
 
 describe("Prime skill references", () => {
@@ -692,6 +701,43 @@ describe("Prime skill references", () => {
         const loaded = await hook({ text: mention }, { ui: { notify: assert.fail } });
         assert.include(loaded?.text ?? "", "BETA_INSTRUCTIONS", mention);
       }
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true });
+    }
+  });
+
+  it("does not load a skill named only in handed-off history or code", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "prime-skill-handoff-"));
+    try {
+      const skills = ["deploy", "review"].map((name) => ({
+        name: `skill:${name}`,
+        source: "skill",
+        sourceInfo: { path: NodePath.join(directory, `${name}.md`) },
+      }));
+      for (const { name, sourceInfo } of skills)
+        await NodeFSP.writeFile(sourceInfo.path, `Instructions for ${name}`);
+      const hook = await loadInputHook(skills);
+      const ctx = { ui: { notify: assert.fail } };
+      const history = "Earlier conversation:\nUser: $deploy the release\n\nUser message:\n";
+      const text = history + "$review this";
+
+      await hook.setInlineContext(`${history.length} ${text.length}`);
+      const result = await hook({ text }, ctx);
+      assert.isTrue(result?.text.startsWith(text + "\n\n"));
+      assert.include(result?.text, "Instructions for skill:review");
+      assert.notInclude(result?.text, "Instructions for skill:deploy");
+
+      // Another extension changed the announced prompt, so its boundary applies to no message.
+      await hook.setInlineContext(`${history.length} ${text.length}`);
+      const changed = await hook({ text: `${text}!` }, ctx);
+      assert.include(changed?.text, "Instructions for skill:review");
+      const withCode = "$review `echo $deploy now`";
+      await hook.setInlineContext(`0 ${withCode.length} 8 26`);
+      const own = await hook({ text: withCode }, ctx);
+      assert.include(own?.text, "Instructions for skill:review");
+      assert.notInclude(own?.text, "Instructions for skill:deploy");
+      const later = await hook({ text: "$review ".padEnd(text.length, "a") }, ctx);
+      assert.include(later?.text, "Instructions for skill:review");
     } finally {
       await NodeFSP.rm(directory, { recursive: true });
     }

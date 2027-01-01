@@ -1,5 +1,6 @@
 import { LISTENER_OWNER_ENV, listenerOwner } from "@t3tools/provider-core/server/listenerOwner";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
+import { markdownCodeRanges } from "@t3tools/shared/markdownLinks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
@@ -22,6 +23,7 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type OrchestrationV2ProviderTurnTokenUsage,
+  TOOL_STOPPED_AWAITING_APPROVAL,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
@@ -126,6 +128,7 @@ import {
 import {
   PRIME_FILE_CHANGE_TOOLS,
   PRIME_RUNTIME_MODE_COMMAND,
+  PRIME_T3_INLINE_CONTEXT_COMMAND,
   type PrimeRuntimeMode,
   primeRuntimeMode,
   T3_WORKSPACE_ENV_PREFIX,
@@ -435,6 +438,10 @@ interface ActivePrimeTurn {
   readonly openToolCalls: Map<string, string>;
   /** Calls shown while the model writes them, until Prime starts them. */
   readonly streamedToolCalls: Map<string, string>;
+  /** Calls that Stop caught before Prime ran them, while a batch waited for approval. */
+  stoppedAwaitingApproval?: Set<string>;
+  /** Names of calls another tool made, such as from a nested tool call. */
+  readonly nestedToolCalls: Map<string, string>;
   readonly streamToolBlocks: Map<
     number,
     { readonly toolCallId: string; readonly toolName: string; partialJson: string }
@@ -506,6 +513,7 @@ interface PendingPrimePrompt {
   readonly method: "select" | "confirm" | "input" | "editor";
   readonly questionId: string;
   readonly approvalKey: string;
+  readonly toolCallId: string | undefined;
   readonly expiresAt: number | null;
   expirationFiber: Fiber.Fiber<void> | null;
   runtimeRequest: OrchestrationV2RuntimeRequest;
@@ -519,6 +527,27 @@ function primeApprovalRequestKind(title: string): "command" | "file-change" {
     (PRIME_FILE_CHANGE_TOOLS as ReadonlyArray<string>).includes(toolName)
     ? "file-change"
     : "command";
+}
+
+function primeConfirmIsForTool(approvalKey: string, toolName: string, input: unknown): boolean {
+  const title = `Allow ${toolName}?`;
+  const sourceKey = toolName === "ipython" ? "code" : toolName === "bash" ? "command" : undefined;
+  let text: string | undefined;
+  if (sourceKey !== undefined && typeof input === "object" && input !== null) {
+    const source = (input as Record<string, unknown>)[sourceKey];
+    if (typeof source === "string") text = source;
+  }
+  if (text === undefined) {
+    try {
+      text = JSON.stringify(input, null, 2) ?? String(input);
+    } catch {
+      text = String(input);
+    }
+  }
+  const prefix = `${title.length}:${title}`;
+  return text.length <= 4_000
+    ? approvalKey === `${prefix}${text}`
+    : approvalKey.startsWith(`${prefix}${text.slice(0, 4_000)}\n... `);
 }
 
 interface PrimeThreadState {
@@ -682,6 +711,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       >();
       const pendingPrompts = new Map<string, PendingPrimePrompt>();
       const sessionApprovals = new Set<string>();
+      // Prime confirm dialogs name no call. A call starts immediately before its dialog;
+      // nested calls also start immediately before their own dialog.
+      let lastStartedTool:
+        | { readonly toolCallId: string; readonly toolName: string; readonly nested: boolean }
+        | undefined;
       // Answering a dialog and terminalizing a turn both publish lifecycle
       // events. Prime can settle immediately after `extension_ui_response`, so
       // serialize the two paths to stop `turn.terminal` from overtaking the
@@ -746,10 +780,11 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
       // owner so a late ack from a settled turn cannot affect the next turn.
       const pendingPromptResponses: Array<{
         readonly providerTurnId: OrchestrationV2ProviderTurn["id"] | null;
-        readonly kind: "turn_start" | "steer" | "runtime_mode";
+        readonly kind: "turn_start" | "steer" | "runtime_mode" | "inline_context";
         readonly messageId?: MessageId;
         readonly sessionCommand?: string | undefined;
       }> = [];
+      let nextPromptId = 0;
       // A recovered Prime worker restarts from its launch environment, so a
       // mode that differs from the launch mode is re-sent before every turn.
       // `null` means a change was rejected and what Prime holds is unknown.
@@ -765,6 +800,41 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
             }),
           ),
         );
+      const sendPrompt = Effect.fnUntraced(function* (
+        record: PrimeRpcRecord,
+        inlineContextLength?: number,
+      ) {
+        const message = String(record["message"]);
+        const ownText = message.slice(inlineContextLength ?? 0);
+        const code = /\p{Sc}/u.test(ownText)
+          ? markdownCodeRanges(ownText).filter(({ start, end }) =>
+              /\p{Sc}/u.test(ownText.slice(start, end)),
+            )
+          : [];
+        if (inlineContextLength !== undefined || code.length > 0) {
+          const args = [
+            inlineContextLength ?? 0,
+            message.length,
+            ...code.flatMap(({ start, end }) => [start, end]),
+          ];
+          // Prime runs an extension command before the next prompt. Its ack is id-less,
+          // so keep a separate queue entry rather than associating it with the user turn.
+          yield* connection
+            .send({
+              type: "prompt",
+              id: `t3-inline-context-${nextPromptId++}`,
+              message: `/${PRIME_T3_INLINE_CONTEXT_COMMAND} ${args.join(" ")}`,
+            })
+            .pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  pendingPromptResponses.push({ providerTurnId: null, kind: "inline_context" });
+                }),
+              ),
+            );
+        }
+        yield* connection.send(record);
+      });
       const emit = (event: ProviderAdapter.ProviderAdapterEvent) =>
         Queue.offer(events, event).pipe(Effect.asVoid);
 
@@ -1432,12 +1502,16 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
         const toolCallId = recordString(event, "toolCallId");
         const toolName = recordString(event, "toolName") ?? "tool";
         if (toolCallId === undefined) return;
+        const parentToolCallId = recordString(event, "parentToolCallId");
         if (phase === "stream") {
           turn.toolArgs.set(toolCallId, event["args"]);
+          if (parentToolCallId !== undefined) turn.nestedToolCalls.set(toolCallId, toolName);
         } else if (phase === "start") {
           turn.toolArgs.set(toolCallId, event["args"]);
           turn.streamedToolCalls.delete(toolCallId);
           turn.openToolCalls.set(toolCallId, toolName);
+          lastStartedTool = { toolCallId, toolName, nested: parentToolCallId !== undefined };
+          if (parentToolCallId !== undefined) turn.nestedToolCalls.set(toolCallId, toolName);
         } else if (phase === "end") {
           turn.streamedToolCalls.delete(toolCallId);
           turn.openToolCalls.delete(toolCallId);
@@ -1496,6 +1570,9 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           status,
           completedAt: completed ? emittedAt : null,
           title: toolName,
+          ...(status === "interrupted" && turn.stoppedAwaitingApproval?.has(toolCallId)
+            ? { toolNonExecutionKind: TOOL_STOPPED_AWAITING_APPROVAL }
+            : {}),
         } as const;
         if (mapped?.type === "command_execution") {
           const { status: _status, ...item } = mapped;
@@ -1824,6 +1901,15 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
           method,
           questionId: nativeRequestId,
           approvalKey,
+          toolCallId:
+            method === "confirm" &&
+            lastStartedTool !== undefined &&
+            !lastStartedTool.nested &&
+            approvalTitle === `Allow ${lastStartedTool.toolName}?` &&
+            turn !== null &&
+            turn.openToolCalls.has(lastStartedTool.toolCallId)
+              ? lastStartedTool.toolCallId
+              : undefined,
           expiresAt,
           expirationFiber: null,
           runtimeRequest,
@@ -2872,6 +2958,12 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               return;
             }
             if (event["success"] !== false) return;
+            if (pendingPrompt?.kind === "inline_context") {
+              yield* Effect.logWarning("Prime rejected inline prompt context.", {
+                errorLength: recordString(event, "error")?.length,
+              });
+              return;
+            }
             if (pendingPrompt?.kind === "runtime_mode") {
               heldRuntimeMode = null;
               yield* Effect.logWarning("Prime rejected a runtime mode change.", {
@@ -3618,6 +3710,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               toolStartedAt: new Map(),
               openToolCalls: new Map(),
               streamedToolCalls: new Map(),
+              nestedToolCalls: new Map(),
               streamToolBlocks: new Map(),
               interrupted: false,
               nativeAborted: false,
@@ -3681,12 +3774,15 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                 if (runtimeMode !== heldRuntimeMode || runtimeMode !== launchedRuntimeMode) {
                   yield* sendRuntimeMode(runtimeMode);
                 }
-                yield* connection.send({
-                  type: "prompt",
-                  message: payload.message,
-                  streamingBehavior: "steer",
-                  ...(payload.images.length === 0 ? {} : { images: payload.images }),
-                });
+                yield* sendPrompt(
+                  {
+                    type: "prompt",
+                    message: payload.message,
+                    streamingBehavior: "steer",
+                    ...(payload.images.length === 0 ? {} : { images: payload.images }),
+                  },
+                  turnInput.inlineContextLength,
+                );
                 activeTurn.awaitingPromptEcho = true;
                 pendingPromptResponses.push({
                   providerTurnId: providerTurn.id,
@@ -3770,7 +3866,7 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
                     `Prime turn ${steerInput.providerTurnId} is not active`,
                   );
                 }
-                yield* connection.send({
+                yield* sendPrompt({
                   type: "prompt",
                   message: payload.message,
                   streamingBehavior: "steer",
@@ -3838,6 +3934,32 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               );
             }
             turn.interrupted = true;
+            const awaitingApproval = new Set<string>();
+            for (const prompt of pendingPrompts.values()) {
+              if (
+                prompt.method !== "confirm" ||
+                prompt.runtimeRequest.providerTurnId !== turn.providerTurn.id
+              )
+                continue;
+              if (prompt.toolCallId !== undefined) {
+                if (!turn.openToolCalls.has(prompt.toolCallId)) continue;
+                // Prime asks about every call in a batch before it runs the first one.
+                for (const id of turn.openToolCalls.keys()) {
+                  if (!turn.nestedToolCalls.has(id)) awaitingApproval.add(id);
+                }
+                continue;
+              }
+              // Nested calls can start before an earlier one asks, so the dialog's text names
+              // the call. Of equal calls the later one is waiting: the earlier was answered first.
+              const nested = Array.from(turn.nestedToolCalls).findLast(
+                ([id, toolName]) =>
+                  turn.openToolCalls.has(id) &&
+                  !awaitingApproval.has(id) &&
+                  primeConfirmIsForTool(prompt.approvalKey, toolName, turn.toolArgs.get(id)),
+              );
+              if (nested !== undefined) awaitingApproval.add(nested[0]);
+            }
+            if (awaitingApproval.size > 0) turn.stoppedAwaitingApproval = awaitingApproval;
             yield* clearNativeQueue(turn);
             if (
               interruptInput.requestRuntimeRestart === true ||
@@ -3866,7 +3988,12 @@ export const makePrimeAdapterV2 = Effect.fn("makePrimeAdapterV2")(function* (
               return;
             }
             yield* request({ type: "abort" }).pipe(
-              Effect.tapError(() => Effect.sync(() => (turn.interrupted = false))),
+              Effect.tapError(() =>
+                Effect.sync(() => {
+                  turn.interrupted = false;
+                  delete turn.stoppedAwaitingApproval;
+                }),
+              ),
             );
           },
           (effect, interruptInput) =>

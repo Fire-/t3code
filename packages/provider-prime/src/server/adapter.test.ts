@@ -18,7 +18,9 @@ import {
   type OrchestrationV2AppThread,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
+  type OrchestrationV2TurnItem,
   OrchestrationV2UserInputQuestion,
+  TOOL_STOPPED_AWAITING_APPROVAL,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
@@ -73,6 +75,7 @@ import {
   type PrimeTurnLead,
 } from "./events.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
+import { PRIME_T3_INLINE_CONTEXT_COMMAND } from "./mcpExtensionSource.ts";
 import { turnItemOutputText } from "../../../client-runtime/src/work-log/itemDetail.ts";
 
 const layerTest = Layer.mergeAll(
@@ -789,6 +792,7 @@ const startTurn = Effect.fnUntraced(function* (
   continuation = false,
   title?: string,
   policy = runtimePolicy,
+  inlineContextLength?: number,
 ) {
   const appThread = yield* makeAppThread(model, threadId, title);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -810,6 +814,7 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy: policy,
+    ...(inlineContextLength === undefined ? {} : { inlineContextLength }),
   });
 });
 
@@ -2438,6 +2443,42 @@ describe("PrimeAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("tells Prime where handed-off history ends and code is before the prompt", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePrime;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const history = "Earlier conversation:\nUser: $deploy the release\n\nUser message:\n";
+      const text = `${history}$review \`echo $deploy now\``;
+      yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        text,
+        undefined,
+        1,
+        THREAD_ID,
+        false,
+        undefined,
+        runtimePolicy,
+        history.length,
+      );
+      yield* fake.takeRequest("prompt");
+      assert.deepEqual(
+        fake
+          .allRequests()
+          .filter((request) => request["type"] === "prompt")
+          .map((request) => request["message"]),
+        [`/${PRIME_T3_INLINE_CONTEXT_COMMAND} ${history.length} ${text.length} 8 26`, text],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("tracks the session file a user extension switches to during a turn", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePrime;
@@ -3282,6 +3323,107 @@ describe("PrimeAdapterV2", () => {
           failedEdit.turnItem.diffStr === "Could not find the text in c.ts.",
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect.each(["second prompt", "after approval", "nested prompt"] as const)(
+    "marks Prime edits stopped while their batch waits for approval as never run: %s",
+    (stop) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePrime;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "response", command: "prompt", success: true });
+        yield* fake.emit({ type: "agent_start" });
+        const running = yield* takeEvent((event) => event.type === "provider_turn.updated");
+        if (running.type !== "provider_turn.updated") return yield* Effect.die("Missing turn");
+        const parent = stop === "nested prompt" ? { parentToolCallId: "edit-1" } : undefined;
+        for (const id of ["edit-1", "edit-2"] as const) {
+          const args = { path: `${id}.ts` };
+          yield* fake.emit({
+            type: "tool_execution_start",
+            toolCallId: id,
+            toolName: "edit",
+            args,
+            ...(id === "edit-2" ? parent : {}),
+          });
+          yield* fake.emit({
+            type: "extension_ui_request",
+            id: `ui-${id}`,
+            method: "confirm",
+            title: "Allow edit?",
+            message: JSON.stringify(args, null, 2),
+          });
+          const dialog = yield* takeEvent(
+            (event) =>
+              event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending",
+          );
+          assert.isTrue(dialog.type === "runtime_request.updated");
+          if (dialog.type !== "runtime_request.updated") return;
+          assert.isNotNull(dialog.runtimeRequest.providerTurnId);
+          if (id === "edit-1" || stop === "after approval") {
+            yield* runtime.respondToRuntimeRequest({
+              requestId: dialog.runtimeRequest.id,
+              decision: "accept",
+            });
+            yield* fake.takeRequest("extension_ui_response");
+          }
+        }
+        yield* runtime.interruptTurn({
+          providerThread,
+          providerTurnId: running.providerTurn.id,
+        });
+        const aborted = { content: [{ type: "text", text: "Operation aborted" }] };
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "edit-2",
+          toolName: "edit",
+          isError: true,
+          result: aborted,
+          ...parent,
+        });
+        yield* fake.emit({
+          type: "tool_execution_end",
+          toolCallId: "edit-1",
+          toolName: "edit",
+          isError: true,
+          result: aborted,
+        });
+        yield* fake.emit(agentEnd(true));
+        const edits: Array<Extract<OrchestrationV2TurnItem, { type: "file_change" }>> = [];
+        const terminal = yield* takeEvent((event) => {
+          if (
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "file_change" &&
+            event.turnItem.status === "interrupted"
+          )
+            edits.push(event.turnItem);
+          return event.type === "turn.terminal";
+        });
+        assert.equal(
+          terminal.type === "turn.terminal" ? terminal.status : undefined,
+          "interrupted",
+        );
+        edits.sort((a, b) => String(a.fileName).localeCompare(String(b.fileName)));
+        const stopped = [
+          stop === "after approval" || stop === "nested prompt"
+            ? undefined
+            : TOOL_STOPPED_AWAITING_APPROVAL,
+          stop === "after approval" ? undefined : TOOL_STOPPED_AWAITING_APPROVAL,
+        ];
+        assert.deepEqual(
+          edits.map((item) => [item.fileName, item.status, item.toolNonExecutionKind]),
+          [
+            ["edit-1.ts", "interrupted", stopped[0]],
+            ["edit-2.ts", "interrupted", stopped[1]],
+          ],
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   // Prime's deltas name the call only inside the message (core daemon/compact-session-stream.ts).

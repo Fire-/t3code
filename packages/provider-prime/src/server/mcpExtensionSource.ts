@@ -21,6 +21,8 @@ export const T3_PRIME_MCP_EXTENSION_PATH_ENV = "T3_PRIME_MCP_EXTENSION_PATH";
 export const T3_WORKSPACE_ENV_PREFIX = "T3_WORKSPACE_ENV_";
 /** Hidden bridge command that switches a live session's runtime mode. */
 export const PRIME_RUNTIME_MODE_COMMAND = "t3-runtime-mode";
+/** Tells the extension which parts of the next prompt name no skill. */
+export const PRIME_T3_INLINE_CONTEXT_COMMAND = "t3-inline-context";
 
 export type PrimeRuntimeMode = "approval-required" | "auto-accept-edits" | "full-access";
 
@@ -46,6 +48,7 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PRIME_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PRIME_MCP_EXTENSION_PATH_ENV)};
 const RUNTIME_MODE_COMMAND = ${JSON.stringify(PRIME_RUNTIME_MODE_COMMAND)};
+const INLINE_CONTEXT_COMMAND = ${JSON.stringify(PRIME_T3_INLINE_CONTEXT_COMMAND)};
 const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
 const WORKSPACE_ENV_PREFIX = ${JSON.stringify(T3_WORKSPACE_ENV_PREFIX)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
@@ -298,15 +301,35 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     process.env[name.slice(WORKSPACE_ENV_PREFIX.length)] = value;
     delete process.env[name];
   }
+  // Mentions in inline handoff history are history, not this turn's skill, and a dollar-name in
+  // code is a variable. T3 parses the code, as start and end offsets after the history. Both are for the next
+  // input only, and only if no other extension changed its length, or they could hide a skill.
+  let inlineContext: { length: number; promptLength: number; code: number[] } | undefined;
+  pi.registerCommand(INLINE_CONTEXT_COMMAND, {
+    description: "Tell T3 Code's skill loader which parts of the next prompt name no skill",
+    handler: async (args) => {
+      const [length = 0, promptLength = 0, ...code] = args.trim().split(" ").map(Number);
+      inlineContext = { length, promptLength, code };
+    },
+  });
+
   // Keep skill chips in the request. Prime expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!/\\p{Sc}/u.test(event.text)) return;
+    const context = inlineContext?.promptLength === event.text.length ? inlineContext : undefined;
+    inlineContext = undefined;
+    const ownText = event.text.slice(context?.length ?? 0);
+    const code = context?.code ?? [];
+    if (!/\\p{Sc}/u.test(ownText)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
     const blocks: string[] = [];
-    for (const match of event.text.matchAll(SKILL_MENTION_PATTERN)) {
+    let passed = 0;
+    for (const match of ownText.matchAll(SKILL_MENTION_PATTERN)) {
+      // Inside a range, an odd number of its sorted boundaries has passed.
+      while (code[passed] !== undefined && code[passed]! <= match.index) passed++;
+      if (passed % 2 === 1) continue;
       // Trim prose punctuation in one pass; a regex boundary here rescans long punctuation runs.
       const token = match[1] ?? "";
       let end = token.length;
