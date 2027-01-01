@@ -1757,13 +1757,15 @@ const make = Effect.gen(function* () {
       const messagesByRun = Map.groupBy(laterMessages, (message) => message.runId);
       const runsById = new Map(all.runs.map((run) => [run.id, run]));
       const dropped = new Set<RunId>();
+      const continuedRunId = (run: OrchestrationV2Run | undefined) =>
+        run?.restartContinuationOfRunId ?? run?.autoRetryContinuationOfRunId;
       const continuesKeptWork = (source: OrchestrationV2Run) =>
         restartContinuedRunIds(source).some((runId) => !dropped.has(runId));
       // Work an earlier run left open is that run's, unless the answering run continues it.
       if (input.runId !== undefined) {
         const continued = new Set([anchorRun.id]);
         for (const runId of continued) {
-          const sourceId = runsById.get(runId)?.restartContinuationOfRunId;
+          const sourceId = continuedRunId(runsById.get(runId));
           const source = sourceId === undefined ? undefined : runsById.get(sourceId);
           if (source === undefined) continue;
           for (const ownerId of restartContinuedRunIds(source)) continued.add(ownerId);
@@ -1776,12 +1778,11 @@ const make = Effect.gen(function* () {
       // report that work until a run of this wait starts more.
       let wakesAreOthers = false;
       for (const run of laterRuns) {
-        if (run.restartContinuationOfRunId !== undefined) {
-          const source = runsById.get(run.restartContinuationOfRunId);
+        const sourceId = continuedRunId(run);
+        if (sourceId !== undefined) {
+          const source = runsById.get(sourceId);
           wakesAreOthers =
-            source === undefined
-              ? dropped.has(run.restartContinuationOfRunId)
-              : !continuesKeptWork(source);
+            source === undefined ? dropped.has(sourceId) : !continuesKeptWork(source);
           if (wakesAreOthers) dropped.add(run.id);
           continue;
         }
@@ -1860,7 +1861,10 @@ const make = Effect.gen(function* () {
       const { limitedRunIds, subagents } = yield* orchestrator
         .delegatedWaitState(input.threadId, { runs: all.runs, subagents: records.subagents })
         .pipe(Effect.mapError(loadError));
-      const progress = delegatedTaskProgress({ ...records, subagents }, { limitedRunIds });
+      const progress = delegatedTaskProgress(
+        { ...records, subagents, autoRetry: records.thread.autoRetry ?? null },
+        { limitedRunIds },
+      );
       // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
       if (
         progress.resultRun === undefined &&
@@ -2010,8 +2014,8 @@ const make = Effect.gen(function* () {
               ? []
               : (["runtime-request.updated"] as const)),
             ...(input.untilOutput === true ? (["run.output-submitted"] as const) : []),
-            // A newly queued delivery or a change to its parent's resume choice
-            // can settle a delegated wait without a run status change.
+            // A newly queued delivery, a parent's resume choice, or a pending automatic
+            // retry can settle a delegated wait without a run status change.
             ...(untilDelegatedWorkSettled
               ? ([
                   "run.created",
@@ -2350,6 +2354,27 @@ const make = Effect.gen(function* () {
         run: { ...result.run, status: result.run.status },
       } as const;
     }
+    const records = yield* getProjectThreadRecords(input, ["runs"]);
+    const interruptibleRun = latestActiveRun(records);
+    const pendingAutoRetry = records.thread.autoRetry ?? null;
+    if (
+      interruptibleRun === undefined &&
+      pendingAutoRetry !== null &&
+      (input.runId === undefined || pendingAutoRetry.sourceRunId === input.runId)
+    ) {
+      const sourceRun = records.runs.find((run) => run.id === pendingAutoRetry.sourceRunId);
+      if (sourceRun !== undefined) {
+        const dispatch = yield* orchestrator.dispatch({
+          type: "run.interrupt",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: sourceRun.id,
+          ...(input.reason === undefined ? {} : { reason: input.reason }),
+          ...(input.stoppedBy === undefined ? {} : { stoppedBy: input.stoppedBy }),
+        });
+        return { type: "interrupt_requested", run: sourceRun, dispatch } as const;
+      }
+    }
     if (explicitRun !== undefined && isTerminalRunStatus(explicitRun.status)) {
       return {
         type: "already_terminal",
@@ -2385,9 +2410,6 @@ const make = Effect.gen(function* () {
         runId: explicitRun.id,
       });
     }
-    const interruptibleRun = latestActiveRun(
-      yield* getProjectThreadRecords(input, ["runs"], { runStatuses: ACTIVE_RUN_STATUSES }),
-    );
     if (explicitRun !== undefined && interruptibleRun?.id !== explicitRun.id) {
       // The named run may have finished between the two reads.
       const { runs } = yield* getProjectThreadRecords(input, ["runs"], {
@@ -2402,7 +2424,15 @@ const make = Effect.gen(function* () {
         runId: explicitRun.id,
       });
     }
-    if (interruptibleRun === undefined) return { type: "no_active_run" } as const;
+    if (interruptibleRun === undefined) {
+      if (input.runId === undefined) {
+        return { type: "no_active_run" } as const;
+      }
+      return yield* new ThreadManagementThreadNotInterruptibleError({
+        threadId: input.threadId,
+        runId: input.runId,
+      });
+    }
     return yield* requestStop(interruptibleRun, {
       type: "run.interrupt",
       commandId: input.commandId,
@@ -2824,6 +2854,7 @@ const make = Effect.gen(function* () {
     return (
       hasStoppableRun ||
       hasPendingRecovery ||
+      child.thread.autoRetry != null ||
       child.thread.limitRecovery?.autoResume === true ||
       (child.thread.pullRequests ?? []).some((link) => link.watch !== undefined) ||
       derivePendingBackgroundWork({

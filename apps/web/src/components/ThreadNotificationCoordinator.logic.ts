@@ -10,6 +10,12 @@ export interface ThreadNotificationObservation {
   readonly attention: string | null;
   /** The pending request's id, when it has one; null whenever attention is. */
   readonly requestId: string | null;
+  /**
+   * "confirm" holds the attention for the grace, since a failure commits just before its automatic
+   * retry is scheduled. "muted" records it without notifying, so the same failure stays silent
+   * when the user cancels that retry.
+   */
+  readonly attentionHold?: "confirm" | "muted" | undefined;
   /** The thread is idle and its latest run completed. */
   readonly settled: boolean;
   /** When the latest run completed, if it did. */
@@ -61,6 +67,22 @@ export function createThreadNotificationGate<Key>(
     clearTimeout(releases.get(key)?.timer);
     releases.delete(key);
   };
+  // Attention waiting out the same grace; no timer while paused.
+  const confirming = new Map<
+    Key,
+    { readonly attention: string; readonly timer: ReturnType<typeof setTimeout> | undefined }
+  >();
+  const confirm = (key: Key, attention: string) => {
+    const timer = setTimeout(() => {
+      confirming.delete(key);
+      notify(key, "input");
+    }, RELEASED_COMPLETION_GRACE_MS);
+    confirming.set(key, { attention, timer });
+  };
+  const drop = (key: Key) => {
+    clearTimeout(confirming.get(key)?.timer);
+    confirming.delete(key);
+  };
   // Attention keys with a request id seen since the thread last stopped needing attention.
   const attended = new Map<Key, Set<string>>();
   const attend = (
@@ -97,9 +119,24 @@ export function createThreadNotificationGate<Key>(
       // The first sighting, archived or snoozed threads, and stopped or silent runs never notify completion.
       if (!prior || silenced) skip(key, next.completedAt);
       const fresh = attend(key, prior, next);
+      const held = confirming.get(key);
+      if (
+        held !== undefined &&
+        held.attention === next.attention &&
+        next.attentionHold === "confirm" &&
+        !options.archived
+      ) {
+        if (held.timer === undefined) confirm(key, held.attention);
+        return;
+      }
+      drop(key);
       if (!prior || options.archived) return;
-      if (fresh) {
-        notify(key, "input");
+      if (fresh && next.attentionHold !== "muted") {
+        if (next.attentionHold === "confirm" && next.attention !== null) {
+          confirm(key, next.attention);
+        } else {
+          notify(key, "input");
+        }
         return;
       }
       const at = next.completedAt;
@@ -117,15 +154,21 @@ export function createThreadNotificationGate<Key>(
         clearTimeout(timer);
         releases.set(key, { at, timer: undefined });
       }
+      for (const [key, { attention, timer }] of confirming) {
+        clearTimeout(timer);
+        confirming.set(key, { attention, timer: undefined });
+      }
     },
     /** Forgets threads that left the snapshot. */
     retain(keys: ReadonlySet<Key>): void {
       for (const key of handled.keys()) if (!keys.has(key)) handled.delete(key);
       for (const key of releases.keys()) if (!keys.has(key)) cancel(key);
+      for (const key of confirming.keys()) if (!keys.has(key)) drop(key);
       for (const key of attended.keys()) if (!keys.has(key)) attended.delete(key);
     },
     clear(): void {
       for (const key of releases.keys()) cancel(key);
+      for (const key of confirming.keys()) drop(key);
       handled.clear();
       attended.clear();
     },

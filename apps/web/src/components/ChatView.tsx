@@ -49,7 +49,10 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
-import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import {
+  useAutoRetryBannerItem,
+  useUsageLimitRecoveryBannerItem,
+} from "./chat/UsageLimitRecoveryBanner";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -150,6 +153,7 @@ import {
   limitRecoveryOwnsSnooze,
   threadLimitNoticeResetAt,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { threadPendingAutoRetry } from "@t3tools/client-runtime/state/thread-status";
 import {
   resolveWorkflowOpening,
   workflowOpeningParentThreadId,
@@ -1286,8 +1290,11 @@ export default function ChatView(props: ChatViewProps) {
     recovery: activeThreadShell?.limitRecovery,
     snoozedUntil: activeThreadShell?.snoozedUntil,
   });
+  const pendingAutoRetry = activeThreadShell ? threadPendingAutoRetry(activeThreadShell) : null;
+  // The recovery and retry banners replace the error they recover from.
   const timelineThreadError =
-    limitRecoveryRun !== null && visibleThreadError === serverRuntime?.lastError
+    (limitRecoveryRun !== null || pendingAutoRetry !== null) &&
+    visibleThreadError === serverRuntime?.lastError
       ? null
       : visibleThreadError;
 
@@ -3226,6 +3233,18 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const autoRetryBanner = useAutoRetryBannerItem({
+    retry: pendingAutoRetry,
+    timestampFormat,
+    onCancel: async (cancelAutoRetryOfRunId) => {
+      if (activeThreadShell === null) return;
+      const result = await updateThreadMetadata({
+        environmentId,
+        input: { threadId: activeThreadShell.id, cancelAutoRetryOfRunId },
+      });
+      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    },
+  });
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const codexCliNotice = useCodexCliNotice({
     environmentId,
@@ -3284,7 +3303,9 @@ export default function ChatView(props: ChatViewProps) {
             ),
           ]
         : [];
-    const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const limitRecoveryItems = [limitRecoveryBanner, autoRetryBanner].filter(
+      (item) => item !== null,
+    );
     const codexCliItems =
       codexCliNotice === null || limitRecoveryBanner !== null || activePendingApproval !== null
         ? []

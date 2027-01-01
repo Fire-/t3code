@@ -72,6 +72,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
+import { providerAutoRetryEligibility } from "./providerAutoRetry.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
 import {
@@ -300,6 +301,78 @@ const addSideChatCommands = Effect.fn("addSideChatCommands")(function* (
   }
   return source;
 });
+
+it.effect("awareness retry eligibility matches planProviderAutoRetry's shared predicate", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("thread:awareness-auto-retry");
+    const runId = RunId.make("run:awareness-auto-retry");
+    const rootNodeId = NodeId.make("node:awareness-auto-retry");
+    const run = makeRun(threadId, runId, now, {
+      rootNodeId,
+      status: "failed",
+      startedAt: now,
+      completedAt: now,
+    });
+    yield* store.apply(
+      threadCreatedEvent(`event:awareness-auto-retry:thread`, makeThread(threadId, now)),
+    );
+    yield* store.apply(runEvent(`event:awareness-auto-retry:run`, "run.created", run));
+    yield* store.apply(
+      turnItemUpdatedEvent(
+        `event:awareness-auto-retry:error`,
+        makeTurnItem(threadId, TurnItemId.make("item:awareness-auto-retry:error"), now, {
+          type: "error",
+          runId,
+          nodeId: rootNodeId,
+          status: "failed",
+          failure: {
+            class: "provider_error",
+            message: "Provider overloaded upstream.",
+            code: null,
+            retryable: true,
+          },
+        }),
+      ),
+    );
+
+    const decision = Effect.gen(function* () {
+      const projection = yield* store.getThreadRecords(
+        threadId,
+        ["runs", "providerTurns", "providerThreads", "turnItems", "runtimeRequests"],
+        {
+          turnItemTypes: ["error"],
+          turnItemRunIds: [runId],
+          runtimeRequestStatuses: ["pending"],
+        },
+      );
+      return providerAutoRetryEligibility({
+        projection,
+        runId,
+        nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+        hasRunInterruptRequest: yield* store.hasRunInterruptRequest(threadId, runId),
+      });
+    });
+    const assertMatches = Effect.fnUntraced(function* () {
+      const expected = yield* decision;
+      const snapshot = yield* store.getAgentAwarenessSnapshot(threadId);
+      assert.equal(snapshot.threads[0]?.autoRetryEligible, expected !== null);
+      return expected;
+    });
+
+    assert.isNotNull(yield* assertMatches());
+    yield* store.apply(
+      runEvent(
+        `event:awareness-auto-retry:exhausted`,
+        "run.updated",
+        { ...run, autoRetryAttempt: 3 },
+        DateTime.add(now, { seconds: 1 }),
+      ),
+    );
+    assert.isNull(yield* assertMatches());
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("reads the side chat digest without loading parent history past the cap", () =>
   Effect.gen(function* () {
