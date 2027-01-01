@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { SHARE_LINK_APP_URL } from "@t3tools/shared/connectAuth";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { IssueTrackerKind } from "@t3tools/contracts/issue";
@@ -9,7 +10,6 @@ import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { type M, mSource, useMessages } from "gt-react";
 import { useContext } from "react";
 
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { selectThreadDiffPanelSelection, useDiffPanelStore } from "../diffPanelStore";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -162,7 +162,7 @@ function readActiveCopyReferenceTarget(
       sideThreadTitle,
       panelEnvironmentId,
       thread,
-      hostedAppUrl: configuredHostedAppUrl(),
+      hostedAppUrl: SHARE_LINK_APP_URL,
     },
     resolve,
   );
@@ -260,7 +260,7 @@ export function useActiveCopyReferenceTarget(
       sideThreadTitle: sideThreadShell?.title ?? null,
       panelEnvironmentId,
       thread,
-      hostedAppUrl: configuredHostedAppUrl(),
+      hostedAppUrl: SHARE_LINK_APP_URL,
     },
     messages,
   );
