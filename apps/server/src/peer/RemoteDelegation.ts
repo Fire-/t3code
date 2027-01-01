@@ -23,7 +23,6 @@ import {
   OrchestratorMcpDelegationClaimsResult,
   OrchestratorMcpFailure,
   type OrchestratorMcpDelegationClaim,
-  type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpTaskCancelResult,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadSendInput,
@@ -53,6 +52,7 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { assertSameLink } from "../mcp/linkOrigin.ts";
 import { assertTargetWithinLimits, MAX_WAIT_TIMEOUT_MS, unavailable } from "../mcp/threadAccess.ts";
 import { type ProjectListRow, ProjectToolkit } from "../mcp/toolkits/project/tools.ts";
+import type { DelegateTaskInput } from "../mcp/threadIdentityMcp.ts";
 import {
   providerOptionDescriptors,
   resolveInteractionMode,
@@ -146,8 +146,8 @@ export class RemoteDelegation extends Context.Service<
   {
     readonly delegate: (
       scope: ThreadScope,
-      input: OrchestratorMcpDelegateTaskInput & {
-        readonly target: NonNullable<OrchestratorMcpDelegateTaskInput["target"]> & {
+      input: DelegateTaskInput & {
+        readonly target: NonNullable<DelegateTaskInput["target"]> & {
           readonly environmentId: EnvironmentId;
         };
       },
@@ -443,6 +443,7 @@ const make = Effect.gen(function* () {
               ? { type: "worktree" as const, startFromOrigin: true }
               : { type: "root" as const },
           message: task,
+          ...(input.identity === undefined ? {} : { identity: input.identity }),
           clientRequestId: `delegate:${scope.thread.threadId}:${key}`,
           // The thread there shows it is this thread's subagent, with a way back.
           delegatedFrom: {

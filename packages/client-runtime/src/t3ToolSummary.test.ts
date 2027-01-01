@@ -52,4 +52,26 @@ describe("summarizeT3ToolCalls", () => {
       failedCount: 0,
     });
   });
+
+  it("summarizes thread identity reads and updates", () => {
+    expect(
+      summarizeT3ToolCalls("thread-identity-read", [
+        completed(
+          { action: "get", threadId: "thread-1" },
+          { threadId: "thread-1", identity: null },
+        ),
+      ]).label,
+    ).toBe("Checked thread identity 1 time");
+    expect(
+      summarizeT3ToolCalls("thread-identity-update", [
+        completed({ action: "set", threadId: "thread-1", name: "Lark" }, { threadId: "thread-1" }),
+      ]).label,
+    ).toBe("Updated 1 thread identity");
+    expect(
+      summarizeT3ToolCalls("thread-identity-update", [
+        completed({ action: "set", threadId: "thread-1", name: "Lark" }, { threadId: "thread-1" }),
+        completed({ action: "clear", threadId: "thread-2" }, { threadId: "thread-2" }),
+      ]).label,
+    ).toBe("Updated 2 thread identities");
+  });
 });

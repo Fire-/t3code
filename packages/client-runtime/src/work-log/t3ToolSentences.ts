@@ -1550,6 +1550,74 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Manage\nManaging\nManaged\nthread identity",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Managing thread identity",
+            completed: "Managed thread identity",
+            failed: "Failed to manage thread identity",
+            declined: "Declined to manage thread identity",
+            stopped: "Stopped managing thread identity",
+            other: "Managing thread identity",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Read\nReading\nRead\nthread identity",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Reading thread identity",
+            completed: "Read thread identity",
+            failed: "Failed to read thread identity",
+            declined: "Declined to read thread identity",
+            stopped: "Stopped reading thread identity",
+            other: "Reading thread identity",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Set\nSetting\nSet\nthread identity",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Setting thread identity",
+            completed: "Set thread identity",
+            failed: "Failed to set thread identity",
+            declined: "Declined to set thread identity",
+            stopped: "Stopped setting thread identity",
+            other: "Setting thread identity",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Clear\nClearing\nCleared\nthread identity",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Clearing thread identity",
+            completed: "Cleared thread identity",
+            failed: "Failed to clear thread identity",
+            declined: "Declined to clear thread identity",
+            stopped: "Stopped clearing thread identity",
+            other: "Clearing thread identity",
+          },
+        )}`,
+    },
+  ],
+  [
     "List\nListing\nListed\nworkspace branches",
     {
       detail: ({ status }: { status: string }) =>
