@@ -1,5 +1,7 @@
 import {
+  createDictationHeartbeat,
   postProcessEnvironmentTranscript,
+  sendDictationHeartbeat,
   VoiceInputController,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
@@ -7,6 +9,7 @@ import {
   type VoiceInputControllerDependencies,
   type VoiceInputFailure,
   type VoiceInputState,
+  VoiceConnection,
 } from "@t3tools/client-runtime/voice-input";
 import {
   type AttachmentAddition,
@@ -31,6 +34,8 @@ import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
+import { chunkLoadState } from "../lib/chunkReloadGuard";
+import { randomUUID } from "../lib/utils";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
   createAppleSpeechVoiceInputPlatform,
@@ -93,6 +98,8 @@ export type VoiceInputSessionSnapshot = {
   /** The draft already held text when this recording began, so its meter must not cover it. */
   readonly draftHadText: boolean;
   readonly sendPending: boolean;
+  /** The dictation goes on while its destination is away, and is transcribed once it returns. */
+  readonly reconnecting: boolean;
 };
 
 export type VoiceInputSessionActivity = {
@@ -102,9 +109,10 @@ export type VoiceInputSessionActivity = {
   readonly preview: SpeechStreamText | null;
 };
 
+/** Names the destination, not a connection to it, so a recording outlives a server restart. */
 type SessionKey = {
   /** Apple Speech and attachment-only sessions don't need an environment. */
-  readonly prepared: PreparedConnection | null;
+  readonly environmentId: EnvironmentId | null;
   readonly grantId: string | null;
   readonly cloudProvider: CloudSpeechProvider | undefined;
   readonly cloudModel: CloudSpeechModelId | undefined;
@@ -133,6 +141,7 @@ function cleanupContext({ text, selection }: DraftInput): DraftInput {
  */
 export class VoiceInputSession {
   readonly key: SessionKey;
+  private readonly connection = new VoiceConnection();
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
   private pendingSubmission: {
@@ -146,6 +155,7 @@ export class VoiceInputSession {
     recordingStartedAt: null,
     draftHadText: false,
     sendPending: false,
+    reconnecting: false,
   };
   private activity = SILENT_ACTIVITY;
   // Kept here, not in a meter, so a meter that remounts (a thread switch) draws the same recording.
@@ -153,6 +163,11 @@ export class VoiceInputSession {
   private readonly listeners = new Set<() => void>();
   private readonly activityListeners = new Set<() => void>();
   private readonly levelListeners = new Set<() => void>();
+  private readonly heartbeat = createDictationHeartbeat({
+    createId: randomUUID,
+    send: (prepared, payload) =>
+      void runEnvironmentSpeech(sendDictationHeartbeat(prepared, payload)).catch(() => undefined),
+  });
   private disposed = false;
   private onSpeechStatus: ((status: EnvironmentSpeechStatus) => void) | undefined;
 
@@ -212,15 +227,18 @@ export class VoiceInputSession {
         this.levelHistory[VOICE_LEVEL_HISTORY - 1] = level;
         for (const listener of this.levelListeners) listener();
         this.publishActivity({ ...this.activity, level, levels: this.activity.levels + 1 });
+        // A raw recording never reaches the destination, so its restart cannot hurt one.
+        if (this.controller.currentState.phase === "recording" && !this.target?.attachRecording)
+          this.heartbeat.beat(this.connection.current);
       },
       onError: (failure: VoiceInputFailure) => {
         if (!this.disposed) void this.controller.interruptRecording(failure);
       },
     };
-    const platform = key.prepared
+    const platform = key.environmentId
       ? createBrowserVoiceInputPlatform({
           ...platformInput,
-          prepared: key.prepared,
+          connection: this.connection,
           cloudProvider: key.cloudProvider,
           cloudModel: key.cloudModel,
           onText: (preview) => {
@@ -240,13 +258,16 @@ export class VoiceInputSession {
         this.target?.ownerKey !== options.draft.ownerKey
       )
         return null;
-      if (!preferences.cleanupPrepared)
+      // A restart during the recording replaces the connection it started with.
+      const cleanupPrepared =
+        this.target.readContext().cleanupPrepared ?? preferences.cleanupPrepared;
+      if (!cleanupPrepared)
         return Promise.reject(
           translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
       return runEnvironmentSpeech(
         postProcessEnvironmentTranscript(
-          preferences.cleanupPrepared,
+          cleanupPrepared,
           transcript,
           cleanupContext(options.draft),
           preferences.cleanup,
@@ -322,6 +343,7 @@ export class VoiceInputSession {
         }
       },
       onStateChange: (state) => {
+        if (state.phase !== "recording") this.heartbeat.end();
         if (this.disposed) return;
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
@@ -377,6 +399,12 @@ export class VoiceInputSession {
 
   /** The recording's levels so far, mutated in place as each one arrives. */
   readonly getLevelHistory = (): Float32Array => this.levelHistory;
+
+  connect(prepared: PreparedConnection | null): void {
+    if (this.disposed || this.connection.current === prepared) return;
+    this.connection.set(prepared);
+    if (this.snapshot.reconnecting !== this.isReconnecting()) this.publish(this.snapshot);
+  }
 
   /** Starts recording into `target`, or does nothing while another draft holds the microphone. */
   start(
@@ -452,8 +480,18 @@ export class VoiceInputSession {
     this.activityListeners.clear();
   }
 
+  private isReconnecting(): boolean {
+    const { phase } = this.controller.currentState;
+    return (
+      (phase === "recording" || phase === "transcribing") &&
+      this.key.environmentId !== null &&
+      !this.target?.attachRecording &&
+      this.connection.current === null
+    );
+  }
+
   private publish(snapshot: VoiceInputSessionSnapshot): void {
-    this.snapshot = snapshot;
+    this.snapshot = { ...snapshot, reconnecting: this.isReconnecting() };
     for (const listener of this.listeners) listener();
   }
 
@@ -494,7 +532,7 @@ export function hasActiveVoiceInputMatching(predicate: (ownerKey: string) => boo
 
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (
-    session.key.prepared === key.prepared &&
+    session.key.environmentId === key.environmentId &&
     session.key.grantId === key.grantId &&
     session.key.cloudProvider === key.cloudProvider &&
     session.key.cloudModel === key.cloudModel
@@ -526,6 +564,14 @@ function retainVoiceInputSession(key: SessionKey): () => void {
   };
 }
 
+// A deploy that restarts the server also replaces its chunks, and this audio is only in memory.
+chunkLoadState.holdsReload = () => {
+  for (const { state } of sessions.keys())
+    if (voiceInputBlocksSubmission(state) || state.errorCode === "transcription-failed")
+      return true;
+  return false;
+};
+
 function subscribeRegistry(listener: () => void): () => void {
   registryListeners.add(listener);
   return () => registryListeners.delete(listener);
@@ -550,6 +596,7 @@ export function cancelRawRecordingMatching(matches: (ownerKey: string) => boolea
 }
 
 export function useRetainedVoiceInputSession(input: {
+  readonly environmentId: EnvironmentId | null;
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
   readonly onDevice?: boolean | undefined;
@@ -560,18 +607,20 @@ export function useRetainedVoiceInputSession(input: {
   const recording = useSyncExternalStore(subscribeRegistry, activeRecording);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retain raw capture independently of changes to the transcription destination
   useEffect(() => (recording ? retainVoiceInputSession(recording.key) : undefined), [recording]);
-  const { cloudProvider, cloudModel } = input;
-  const prepared = input.onDevice ? null : input.prepared;
-  const grantId = input.onDevice || prepared ? input.grantId : null;
+  const { cloudProvider, cloudModel, prepared } = input;
+  const environmentId = input.onDevice ? null : input.environmentId;
+  const grantId = input.onDevice || environmentId ? input.grantId : null;
   const ready = grantId !== null || rawAudio === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
   useEffect(() => {
     if (!ready || typeof navigator === "undefined") return;
-    return retainVoiceInputSession({ prepared, grantId, cloudProvider, cloudModel });
-  }, [ready, prepared, grantId, cloudProvider, cloudModel]);
+    return retainVoiceInputSession({ environmentId, grantId, cloudProvider, cloudModel });
+  }, [ready, environmentId, grantId, cloudProvider, cloudModel]);
   const destinationSession = useSyncExternalStore(subscribeRegistry, () =>
-    ready ? findSession({ prepared, grantId, cloudProvider, cloudModel }) : null,
+    ready ? findSession({ environmentId, grantId, cloudProvider, cloudModel }) : null,
   );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the shared session each new connection to its destination
+  useEffect(() => destinationSession?.connect(prepared), [destinationSession, prepared]);
   return { session: recording ?? destinationSession, destinationSession };
 }
 
@@ -581,6 +630,7 @@ const IDLE_SNAPSHOT: VoiceInputSessionSnapshot = {
   recordingStartedAt: null,
   draftHadText: false,
   sendPending: false,
+  reconnecting: false,
 };
 const noSubscription = () => () => {};
 

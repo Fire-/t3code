@@ -34,6 +34,7 @@ import {
 import * as SpeechPostProcessing from "./postProcessing.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as DictationLog from "./DictationLog.ts";
+import * as DictationLease from "./DictationLease.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
@@ -154,6 +155,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
   "voice",
   Effect.fnUntraced(function* (handlers) {
     const speech = yield* SpeechService.SpeechService;
+    const dictationLease = yield* DictationLease.DictationLease;
     const cloud = yield* CloudSpeech.CloudSpeech;
     const openRouter = yield* OpenRouterSignIn.OpenRouterSignIn;
     const environment = yield* ServerEnvironment.ServerEnvironment;
@@ -529,6 +531,13 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
               mapSpeechError,
             );
           return { text };
+        }),
+      )
+      .handle(
+        "dictationHeartbeat",
+        Effect.fn("environment.voice.dictationHeartbeat")(function* (args) {
+          yield* guard(args.endpoint.identifier);
+          yield* dictationLease.heartbeat(args.payload);
         }),
       )
       .handle(
