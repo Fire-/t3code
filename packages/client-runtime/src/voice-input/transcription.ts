@@ -33,6 +33,8 @@ const VoiceTranscriptionErrorCode = Schema.Literals([
   "unsupported-locale",
   "preparation-failed",
   "transcription-failed",
+  /** The environment went away; the audio may still be transcribed once it returns. */
+  "connection-lost",
   "cancelled",
 ]);
 export type VoiceTranscriptionErrorCode = typeof VoiceTranscriptionErrorCode.Type;
