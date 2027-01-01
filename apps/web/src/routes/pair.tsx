@@ -5,6 +5,7 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { takePathAfterPairing } from "../sharing/shareAfterPairing";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
@@ -18,7 +19,7 @@ export const Route = createFileRoute("/pair")({
     // "guest" gets here only when a link on the guest page is preloaded. Sending it to "/" would
     // loop, because "/" sends it back here and a preload follows redirects without a limit.
     if (authGateState.status === "authenticated" || authGateState.status === "hosted-static") {
-      throw redirect({ to: "/", replace: true });
+      throw redirect({ href: takePathAfterPairing(), replace: true });
     }
     return {
       authGateState,
@@ -45,7 +46,7 @@ function PairRouteView() {
       auth={authGateState.auth}
       onAuthenticated={() => {
         // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
-        router.history.replace("/");
+        router.history.replace(takePathAfterPairing());
         router.history.flush();
         window.location.reload();
       }}

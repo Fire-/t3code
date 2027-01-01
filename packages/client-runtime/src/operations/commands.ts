@@ -21,6 +21,7 @@ import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/ch
 import type { ThreadEnvMode } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts/orchestrationDispatch";
+import type { ThreadSymbol } from "@t3tools/contracts/threadSymbol";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
@@ -167,6 +168,7 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly worktreePath?: string | null;
   readonly regenerateTitle?: boolean;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null;
+  readonly symbol?: ThreadSymbol | null;
   readonly expectedBranch?: string | null | undefined;
   readonly expectedEmpty?: boolean;
 }
@@ -906,6 +908,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
+      input.symbol !== undefined ||
       input.limitRecovery !== undefined
     ) {
       result = yield* dispatch({
@@ -922,6 +925,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
         ...(input.linkedPullRequest === undefined
           ? {}
           : { linkedPullRequest: input.linkedPullRequest }),
+        ...(input.symbol === undefined ? {} : { symbol: input.symbol }),
       });
     }
     if (input.modelSelection !== undefined) {

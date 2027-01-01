@@ -172,6 +172,7 @@ import {
   useServerConfigEnvironmentIds,
   useQuietThreadShells,
   readEnvironmentThreadGroupsEnabled,
+  readEnvironmentSupportsThreadSymbols,
 } from "../state/entities";
 import { usePagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
@@ -189,6 +190,7 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
+import { openThreadSymbolDialog } from "./threadSymbolDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
@@ -209,6 +211,8 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { canFollowThread } from "@t3tools/client-runtime/state/thread-follows";
+import { isThreadFollowed, setThreadFollowed } from "../threadFollows";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -3513,10 +3517,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {
                 canOperate,
                 canTriage: threadTriagePermitted(threadRef.environmentId),
+                canSetSymbol: readEnvironmentSupportsThreadSymbols(thread.environmentId),
                 ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
                   ? { grouped: !!thread.group }
                   : {}),
                 branch: thread.branch ?? null,
+                ...(canFollowThread(thread) ? { isFollowed: isThreadFollowed(threadRef) } : {}),
                 isPinned,
                 isSettled,
                 isSnoozed,
@@ -3631,6 +3637,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "share-guest":
             openGuestShareDialog(threadRef);
             return;
+          case "notification-icon":
+            openThreadSymbolDialog(threadRef);
+            return;
           case "move-workspace":
             openThreadWorkspaceDialog(threadRef, "project");
             return;
@@ -3653,6 +3662,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           }
           case "mark-unread":
             markThreadUnread(threadRef);
+            return;
+          case "follow":
+          case "unfollow":
+            void setThreadFollowed(threadRef, clicked.value === "follow");
             return;
           case "copy-path":
             if (!threadWorkspacePath) {

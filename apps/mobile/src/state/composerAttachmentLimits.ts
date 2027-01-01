@@ -1,7 +1,7 @@
 import { serverFileAttachmentLimit } from "@t3tools/client-runtime/state/attachments";
 import type { M } from "gt-react-native";
 
-import { selectIncomingShareAttachments } from "../features/sharing/incoming-share-model";
+import { selectIncomingShareAttachments } from "@t3tools/client-runtime/incoming-share";
 import { composerDraftEnvironmentId } from "../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { appAtomRegistry } from "./atom-registry";

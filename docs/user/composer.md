@@ -11,6 +11,8 @@ Drag, paste or pick up to 100 files. Mobile also accepts shares from other apps.
 
 Open a file chip to preview. **Unlock** uses the password on your device. Save a copy before the host file moves or disappears. Right-click media or long-press on mobile for save options. Pause a video for **Copy video frame**.
 
+- **Web app installed on Android**: Share a link, text or files into T3 Code from any app. Pick a recent thread, a project or a new scratch thread, add a message if you like, then choose **Send**, or **Open in composer** to edit first. A link is sent with the page's title and description, which your T3 Code server fetches. This needs an HTTPS address, and you must have opened T3 Code once. If T3 Code is missing from the share sheet after an update, reinstall the web app. Shares you haven't used wait at `/share` for 7 days (the newest 10), and each shared file can be up to 50 MB.
+
 ## Reference work
 
 - Select reply or plan text and choose **Cite**. Select the quote to add a comment. Change live formatting in **Settings → Chat → Rich text composer**.
