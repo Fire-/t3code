@@ -84,10 +84,11 @@ In **Settings → Providers**, select the machine running your agents. Choose **
 | **GitHub Copilot** | Install the [Copilot CLI](./providers-copilot.md) (`npm install -g @github/copilot`), then sign in from the Welcome page or Settings.          | [GitHub Copilot](./providers-copilot.md)  |
 | **ACP Registry**   | Add other agents in **Settings → Providers → Add provider → More agents**.                                                                     | [ACP](./providers-acp.md)                 |
 | **Droid**          | Install [Droid](./providers-droid.md#set-up-droid), then run `droid` and sign in, or set `FACTORY_API_KEY`. Enable it in Settings → Providers. | [Droid](./providers-droid.md)             |
+| **Prime**          | Install [Prime](./providers-prime.md#set-up-prime), then run `prime-agent` and `/login`, or set `PRIME_API_KEY`.                               | [Prime](./providers-prime.md)             |
 
 ### Provider check timeouts
 
-If a working CLI times out, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` on the server or in [`service.env`](./background-service.md#configure-the-service-environment) and restart. Replace `CODEX` with `CLAUDE`, `CURSOR` (Grok Build), `ANTIGRAVITY`, `KIRO`, `FX`, `PI`, `MUSE`, `OPENCODE`, `COPILOT` or `ACP_REGISTRY`.
+If a working CLI times out, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` on the server or in [`service.env`](./background-service.md#configure-the-service-environment) and restart. Replace `CODEX` with `CLAUDE`, `CURSOR` (Grok Build), `ANTIGRAVITY`, `KIRO`, `FX`, `PI`, `PRIME`, `MUSE`, `OPENCODE`, `COPILOT` or `ACP_REGISTRY`.
 
 ## Import projects and conversations
 

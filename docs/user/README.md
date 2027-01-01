@@ -59,6 +59,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [OpenCode](./providers-opencode.md)
 - [Kiro](./providers-kiro.md)
 - [Pi](./providers-pi.md)
+- [Prime](./providers-prime.md)
 - [Muse Code](./providers-muse.md)
 - [fx](./providers-fx.md)
 - [GitHub Copilot](./providers-copilot.md)
