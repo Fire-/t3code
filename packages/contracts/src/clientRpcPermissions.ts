@@ -90,6 +90,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
+  // Like the thread's Stop, which ends the same jobs.
+  [WS_METHODS.backgroundJobsStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.homeWidgetsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.homeWidgetsApplyEdits]: AuthOrchestrationOperateScope,
   [WS_METHODS.memorySaveFact]: AuthOrchestrationOperateScope,

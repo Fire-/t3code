@@ -2855,6 +2855,7 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
     pullRequests: projection.thread.pullRequests,
+    backgroundJobs: projection.thread.backgroundJobs,
   });
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun,
@@ -15119,6 +15120,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             activeProviderThreadId: thread.activeProviderThreadId,
             hasActiveRun: row.active_run_id !== null,
             pullRequests: thread.pullRequests,
+            backgroundJobs: thread.backgroundJobs,
           }),
         ];
         const runningSubagentCount = deriveRunningSubagentCount({
