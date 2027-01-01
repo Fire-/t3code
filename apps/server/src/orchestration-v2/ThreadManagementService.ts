@@ -162,6 +162,7 @@ export function withCreationProvenance(
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
+        supervisorThreadId: _supervisorThreadId,
         ...rest
       } = command;
       return { ...rest, ...provenance };
