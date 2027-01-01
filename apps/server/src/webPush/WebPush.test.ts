@@ -232,7 +232,9 @@ const setup = Effect.fnUntraced(function* () {
       getAgentAwarenessSnapshot: (threadId) =>
         Effect.sync(() => {
           const thread = threadId === undefined ? undefined : shells.get(threadId);
-          return { threads: thread === undefined ? [] : [thread] };
+          const awareness =
+            thread === undefined ? undefined : { ...thread, autoRetryEligible: false };
+          return { threads: awareness === undefined ? [] : [awareness] };
         }),
       streamReactorEvents: () =>
         Stream.fromQueue(events).pipe(
