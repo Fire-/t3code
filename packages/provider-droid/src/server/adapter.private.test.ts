@@ -5,15 +5,18 @@ import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   ensure,
+  issueT3Mcp,
   layerTest,
   makeProviderThread,
   MODEL,
   openRuntime,
   providerThreadUpdates,
   runTurn,
+  THREAD_ID,
 } from "./adapterHarness.testkit.ts";
 import { FAKE_DROID_DEFAULT_SETTINGS, makeFakeDroid, type FakeDroid } from "./fakeDroid.testkit.ts";
 import { DROID_PRIVATE_RUN_FLAGS } from "./rpc.ts";
@@ -58,6 +61,29 @@ describe("DroidAdapterV2 private models", () => {
       assert.strictEqual(launches.length, 1);
       assert.isTrue(privateRun(launches[0]));
       assert.strictEqual(providerThreadUpdates(opened.all).at(-1)?.isPrivate, true);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("a restart for T3's tools keeps both privacy flags", () =>
+    Effect.gen(function* () {
+      yield* issueT3Mcp(
+        THREAD_ID,
+        "test-token",
+        Effect.sync(() => ({})),
+      );
+      const fake = yield* makeFakeDroid();
+      const { spawner, launches } = recordLaunches(fake);
+      const opened = yield* openRuntime(fake, {
+        spawner,
+        privateModels: PRIVATE_MODELS,
+        openModel: LOCAL_MODEL,
+      });
+      const thread = yield* ensure(opened, { model: LOCAL_MODEL });
+      yield* TestClock.adjust("1 minute");
+      yield* runTurn(opened, fake, thread, { model: LOCAL_MODEL });
+
+      assert.strictEqual(launches.length, 2);
+      assert.isTrue(privateRun(launches[1]));
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

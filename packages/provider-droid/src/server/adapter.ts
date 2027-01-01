@@ -788,6 +788,11 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             readonly providerSessionId: string;
             readonly at: number;
             answeredAt?: number;
+            /**
+             * Why a restart found this process without tools. A replacement shares the credential,
+             * so its listing would otherwise count for this process too.
+             */
+            failed?: string;
           };
         } = {};
         return { scope: processScope, rpc, privateRun, t3Mcp };
@@ -926,19 +931,21 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         ) {
           return undefined;
         }
-        const { initializedAt, toolsListedAt } = yield* session.clientConnection;
-        if (toolsListedAt !== undefined && toolsListedAt >= given.at) {
-          t3McpRestart = "unused";
-          return undefined;
-        }
-        const now = yield* Clock.currentTimeMillis;
-        let failure: string | undefined;
-        if (initializedAt !== undefined && initializedAt >= given.at) {
-          if (now - initializedAt >= T3_MCP_CONNECT_DEADLINE_MILLIS) {
-            failure = `asked to connect ${Math.round((now - initializedAt) / 1000)} s ago and never listed them`;
+        let { failed: failure } = given;
+        if (failure === undefined) {
+          const { initializedAt, toolsListedAt } = yield* session.clientConnection;
+          if (toolsListedAt !== undefined && toolsListedAt >= given.at) {
+            t3McpRestart = "unused";
+            return undefined;
           }
-        } else if (now - (given.answeredAt ?? given.at) >= T3_MCP_SILENT_LIMIT_MILLIS) {
-          failure = "never asked to connect";
+          const now = yield* Clock.currentTimeMillis;
+          if (initializedAt !== undefined && initializedAt >= given.at) {
+            if (now - initializedAt >= T3_MCP_CONNECT_DEADLINE_MILLIS) {
+              failure = `asked to connect ${Math.round((now - initializedAt) / 1000)} s ago and never listed them`;
+            }
+          } else if (now - (given.answeredAt ?? given.at) >= T3_MCP_SILENT_LIMIT_MILLIS) {
+            failure = "never asked to connect";
+          }
         }
         if (failure === undefined || t3McpRestart === "unused") return failure;
         if (t3McpRestart === "tried") {
@@ -2577,6 +2584,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
                   Effect.tap(() => noteSessionOpened(next)),
                   Effect.map((result) => ({ next, result })),
                   Effect.onError(() => Scope.close(next.scope, Exit.void)),
+                  // A Stop is not a try, so the next turn may restart again.
+                  Effect.onInterrupt(() =>
+                    Effect.sync(() => {
+                      t3McpRestart = "unused";
+                    }),
+                  ),
                 ),
               ),
               Effect.catch((error) =>
@@ -2646,10 +2659,18 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           // Nobody asked for this restart, so it must not take the agent's dev server with it.
           if (
             host.hasAgentServerForThreads !== undefined &&
-            (yield* host.hasAgentServerForThreads(new Set([input.threadId])))
+            (yield* host
+              .hasAgentServerForThreads(new Set([input.threadId]))
+              .pipe(
+                Effect.catchDefect((defect) =>
+                  logWarning(
+                    `Droid could not check for servers it started: ${describeFailure(defect)}`,
+                  ).pipe(Effect.as(true)),
+                ),
+              ))
           ) {
             return yield* logDebug(
-              `Droid has no T3 tools (it ${mcpFailure}), but a server it started is running, so its process is kept.`,
+              `Droid has no T3 tools (it ${mcpFailure}), but a server it started may be running, so its process is kept.`,
             );
           }
         }
@@ -2659,6 +2680,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             if (ended || closing) return;
             if (mcpFailure !== undefined) {
               t3McpRestart = "tried";
+              if (process.t3Mcp.given !== undefined) process.t3Mcp.given.failed = mcpFailure;
               yield* logWarning(
                 `Droid has no T3 tools (it ${mcpFailure}), so this thread gets a new Droid process.`,
               );

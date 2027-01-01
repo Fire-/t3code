@@ -22,6 +22,7 @@ import {
 import { SecretProviderId, type SecretReference } from "@t3tools/contracts/secretReference";
 import type { ClaudeSettings, CodexSettings } from "@t3tools/contracts/settings";
 import { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -251,6 +252,23 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Layer.provideMerge(PortScanner.layerTest),
     Layer.provideMerge(layerBase),
   );
+
+  it.effect("hands providers the port scanner's dev-server check", () => {
+    const threadId = ThreadId.make("thread-with-server");
+    const layerPorts = PortScanner.layerTestWith({
+      hasAgentServerForThreads: (threadIds) => Effect.succeed(threadIds.has(threadId)),
+    });
+    return Effect.gen(function* () {
+      const host = yield* ProviderHost.ProviderHost;
+      const check = host.hasAgentServerForThreads;
+      expect(check).toBeDefined();
+      expect(yield* check!(new Set([threadId]))).toBe(true);
+    }).pipe(
+      Effect.provide(
+        ProviderHostLive.layer.pipe(Layer.provide(layerPorts), Layer.provideMerge(layerBaseDeps)),
+      ),
+    );
+  });
 
   it.effect.each(["replacement", "removal", "creation failure"] as const)(
     "detaches retired provider scopes after repeated %s",

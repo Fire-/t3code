@@ -820,22 +820,26 @@ describe("DroidAdapterV2", () => {
     it.effect("keeps a Droid without T3's tools while a server it started is running", () =>
       Effect.gen(function* () {
         yield* issueWatchedT3Mcp();
-        let serverRunning = true;
+        let server: "unknown" | "running" | "none" = "unknown";
         const fake = yield* makeFakeDroid();
         const opened = yield* openRuntime(fake).pipe(
           Effect.provideService(ProviderHost.ProviderHost, {
             ...(yield* ProviderHost.ProviderHost),
             hasAgentServerForThreads: (threadIds) =>
-              Effect.succeed(serverRunning && threadIds.has(THREAD_ID)),
+              server === "unknown"
+                ? Effect.die(new Error("port scan failed"))
+                : Effect.succeed(server === "running" && threadIds.has(THREAD_ID)),
           }),
         );
         const thread = yield* ensure(opened);
         yield* TestClock.adjust("1 minute");
         yield* runTurn(opened, fake, thread, { runOrdinal: 1 });
+        server = "running";
+        yield* runTurn(opened, fake, thread, { runOrdinal: 2 });
         assert.lengthOf(fake.processes(), 1);
 
-        serverRunning = false;
-        yield* runTurn(opened, fake, thread, { runOrdinal: 2 });
+        server = "none";
+        yield* runTurn(opened, fake, thread, { runOrdinal: 3 });
         assert.lengthOf(fake.processes(), 2);
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
@@ -844,16 +848,22 @@ describe("DroidAdapterV2", () => {
       const logs = captureLogs();
       return logs.provide(
         Effect.gen(function* () {
-          yield* issueWatchedT3Mcp();
+          const t3 = yield* issueWatchedT3Mcp();
+          let reloadedAt = 0;
           const fake = yield* makeFakeDroid({
             overrides: {
-              "droid.load_session": () => ({ error: { code: -32603, message: "no memory" } }),
+              "droid.load_session": () => {
+                // The replacement shares the credential, so its listing shows for the old one too.
+                t3.connection = { initializedAt: reloadedAt, toolsListedAt: reloadedAt };
+                return { error: { code: -32603, message: "no memory" } };
+              },
             },
           });
           yield* fake.deliverGroupSignals;
           const opened = yield* openRuntime(fake);
           const thread = yield* ensure(opened);
           yield* TestClock.adjust("1 minute");
+          reloadedAt = yield* Clock.currentTimeMillis;
 
           yield* startTurn(opened.runtime, thread, { runOrdinal: 1 });
           const [first, second] = fake.processes();
@@ -862,21 +872,29 @@ describe("DroidAdapterV2", () => {
           yield* opened.takeEvent(isTerminal);
           assert.strictEqual(first!.methods().at(-1), "droid.add_user_message");
           assert.notInclude(sessionStatuses(opened.all), "error");
-          assert.lengthOf(
-            logs.entries.filter((entry) => entry.text.includes("could not reload the session")),
-            1,
-          );
+          yield* startTurn(opened.runtime, thread, { runOrdinal: 2 });
+          yield* first!.emit(completed(2));
+          yield* opened.takeEvent(isTerminal);
+          assert.lengthOf(fake.processes(), 2);
+          const logged = (text: string) =>
+            logs.entries.filter((entry) => entry.text.includes(text));
+          assert.lengthOf(logged("could not reload the session"), 1);
+          assert.lengthOf(logged("still has no T3 tools after one restart attempt"), 1);
         }).pipe(Effect.scoped, Effect.provide(layerTest)),
       );
     });
 
-    it.effect("Stop ends a reload that hangs, and the old process takes the next turn", () =>
+    it.effect("Stop ends a reload that hangs, and the next turn tries again", () =>
       Effect.gen(function* () {
-        yield* issueWatchedT3Mcp();
+        const t3 = yield* issueWatchedT3Mcp();
         const loading = yield* Deferred.make<void>();
+        let loads = 0;
+        let reloadedAt = 0;
         const fake = yield* makeFakeDroid({
           overrides: {
             "droid.load_session": () => {
+              if (++loads > 1) return undefined;
+              t3.connection = { initializedAt: reloadedAt, toolsListedAt: reloadedAt };
               Deferred.doneUnsafe(loading, Effect.void);
               return "silent";
             },
@@ -886,6 +904,7 @@ describe("DroidAdapterV2", () => {
         const opened = yield* openRuntime(fake);
         const thread = yield* ensure(opened);
         yield* TestClock.adjust("1 minute");
+        reloadedAt = yield* Clock.currentTimeMillis;
 
         const starting = yield* startTurn(opened.runtime, thread, { runOrdinal: 1 }).pipe(
           Effect.forkScoped,
@@ -894,11 +913,11 @@ describe("DroidAdapterV2", () => {
         yield* Fiber.interrupt(starting);
         const [first, second] = fake.processes();
         assert.isFalse(second?.isAlive());
+        assert.isTrue(first?.isAlive());
 
-        yield* startTurn(opened.runtime, thread, { runOrdinal: 2 });
-        yield* first!.emit(completed(2));
-        yield* opened.takeEvent(isTerminal);
-        assert.lengthOf(fake.processes(), 2);
+        yield* runTurn(opened, fake, thread, { runOrdinal: 2 });
+        assert.lengthOf(fake.processes(), 3);
+        assert.isFalse(first?.isAlive());
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
 
@@ -983,6 +1002,45 @@ describe("DroidAdapterV2", () => {
         assert.lengthOf(fake.processes(), 2);
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
+    it.effect("counts a replacement's silence from its answer to the reload", () => {
+      const logs = captureLogs();
+      return logs.provide(
+        Effect.gen(function* () {
+          yield* issueWatchedT3Mcp();
+          const asked = yield* Deferred.make<void>();
+          const answer = yield* Deferred.make<void>();
+          const fake = yield* makeFakeDroid({
+            overrides: {
+              "droid.load_session": () => {
+                Deferred.doneUnsafe(asked, Effect.void);
+                return { after: Deferred.await(answer) };
+              },
+            },
+          });
+          const opened = yield* openRuntime(fake);
+          const thread = yield* ensure(opened);
+          yield* TestClock.adjust("1 minute");
+          const starting = yield* startTurn(opened.runtime, thread, { runOrdinal: 1 }).pipe(
+            Effect.forkScoped,
+          );
+          yield* Deferred.await(asked);
+          yield* TestClock.adjust("30 seconds");
+          yield* Deferred.succeed(answer, undefined);
+          yield* Fiber.join(starting);
+          yield* fake.current().emit(completed(1));
+          yield* opened.takeEvent(isTerminal);
+          const gaveUp = () =>
+            logs.entries.filter((entry) => entry.text.includes("after one restart attempt"));
+
+          yield* TestClock.adjust(60_000 - 1);
+          yield* runTurn(opened, fake, thread, { runOrdinal: 2 });
+          assert.lengthOf(gaveUp(), 0);
+          yield* TestClock.adjust(1);
+          yield* runTurn(opened, fake, thread, { runOrdinal: 3 });
+          assert.lengthOf(gaveUp(), 1);
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+      );
+    });
     it.effect("a Droid that listed T3's tools keeps its process", () =>
       Effect.gen(function* () {
         let connection: { initializedAt?: number; toolsListedAt?: number } = {};
