@@ -16,3 +16,6 @@ export const FILE_PREVIEW_SCROLL_METHOD = "t3/notifications/file-preview-scroll"
 export const FILE_PREVIEW_RESTORE_SCROLL_METHOD = "t3/file-preview/restore-scroll";
 export const FILE_PREVIEW_SCROLL_RESTORED_METHOD = "t3/notifications/file-preview-scroll-restored";
 export const SELECTION_METHOD = "t3/notifications/selection";
+export const CLEAR_SELECTION_METHOD = "t3/frame/clear-selection";
+export const TAP_CITE_MODE_METHOD = "t3/frame/tap-cite";
+export const TAP_CITE_METHOD = "t3/notifications/tap-cite";

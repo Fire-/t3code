@@ -1,5 +1,8 @@
 import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
 import { AssistantSelectionMenu } from "../chat/AssistantSelectionMenu";
+import { CiteButton } from "../chat/AssistantSelectionToolbar";
+import { settleCitationComments } from "../chat/citationCommentPresence";
+import { TAP_CITE_OUTLINE_CLASS_NAME } from "../chat/tapCiteOutline";
 import {
   frameCitationSourceAnchor,
   withCiteClick,
@@ -21,6 +24,9 @@ import {
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
+  frameClearSelectionMessage,
+  frameTapCiteModeMessage,
+  readFrameTapCite,
   isFilePreviewScrollRestored,
   isHtmlRenderSelectionScrolled,
   readFilePreviewScroll,
@@ -54,6 +60,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import { useGT } from "gt-react";
 import { isElectron } from "~/env";
 import { lazyPanel } from "~/lib/lazyPanel";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
@@ -275,6 +283,20 @@ function postMessageFrom(view: Window, target: Window, message: unknown) {
   else post(target, message);
 }
 
+/** Asks the page to drop its selection, as a cite does for selections in the app. */
+export function clearFrameSelection(frame: HTMLIFrameElement) {
+  const page = frame.contentWindow;
+  if (page === null) return;
+  postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameClearSelectionMessage());
+}
+
+/** Tells the page whether a tap on an item should report it. */
+export function setFrameTapCiteMode(frame: HTMLIFrameElement, on: boolean) {
+  const page = frame.contentWindow;
+  if (page === null) return;
+  postMessageFrom(frame.ownerDocument.defaultView ?? window, page, frameTapCiteModeMessage(on));
+}
+
 // URL renewals keep a revision's first URL, so they do not discard form input or scroll. A new
 // revision loads beneath the page on screen, takes its scroll position and replaces it once
 // painted, so no blank frame shows and the reader keeps their place.
@@ -376,8 +398,12 @@ export function HtmlRenderDocument(props: {
   readonly onSelectionHandled?: () => void;
   readonly onAskInSideChat?: ((text: string) => boolean) | undefined;
   readonly onCite?:
-    | ((text: string, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | ((text: string, sourceAnchorOrTouch?: AssistantCitationSourceAnchor | boolean) => boolean)
     | undefined;
+  /** Where Cite docks for a touch selection; Android's own menu covers the spot beside it. */
+  readonly touchCiteAnchor?: HTMLElement | null | undefined;
+  /** "Cite items" is on: a tap in the page cites the tapped item through `onCite`. */
+  readonly tapCiteOn?: boolean | undefined;
   readonly src: string;
   readonly title: string;
   readonly frameRef?: React.RefObject<HTMLIFrameElement | null>;
@@ -397,6 +423,7 @@ export function HtmlRenderDocument(props: {
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
+  const gt = useGT();
   const theme = useHtmlRenderTheme();
   const [selection, setSelection] = useState<ReturnType<typeof readHtmlRenderSelection>>(null);
   const tooLong = selection && selection.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
@@ -441,6 +468,12 @@ export function HtmlRenderDocument(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts the current theme to the sandboxed iframe's window
   useEffect(postTheme, [theme]);
+  const tapCiteOn = props.tapCiteOn === true && props.onCite !== undefined;
+  const postTapCiteMode = () => {
+    if (frameRef.current) setFrameTapCiteMode(frameRef.current, tapCiteOn);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the sandboxed iframe's window whether a tap cites
+  useEffect(postTapCiteMode, [frameRef, tapCiteOn]);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const environmentKeybindings = useAtomValue(
     serverEnvironment.configValueAtom(props.threadRef?.environmentId ?? null),
@@ -564,6 +597,12 @@ export function HtmlRenderDocument(props: {
     }
     const view = frame.ownerDocument.defaultView ?? window;
     if (view.navigator.userActivation?.isActive === false) return;
+    const tapped = tapCiteOn ? readFrameTapCite(event.data) : undefined;
+    if (tapped !== undefined) {
+      settleCitationComments();
+      if (props.onCite?.(tapped.text, true)) props.onSelectionHandled?.();
+      return;
+    }
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
       open(linkRequest.url, linkRequest);
@@ -628,12 +667,35 @@ export function HtmlRenderDocument(props: {
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();
+          postTapCiteMode();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", reveal, props.className)}
+        className={cn(
+          "border-0 scheme-light",
+          tapCiteOn && TAP_CITE_OUTLINE_CLASS_NAME,
+          reveal,
+          props.className,
+        )}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
-      {(props.onCite || props.onAskInSideChat) && selection ? (
+      {selection?.touch && props.onCite && props.touchCiteAnchor
+        ? createPortal(
+            <CiteButton
+              tooLong={!!tooLong}
+              onCite={() => {
+                if (!props.onCite?.(selection.text, true)) return;
+                setSelection(null);
+                if (frameRef.current) clearFrameSelection(frameRef.current);
+                props.onSelectionHandled?.();
+              }}
+              onDismiss={() => setSelection(null)}
+              aria-label={tooLong ? gt`Selection is too long to cite` : gt`Cite selection`}
+              className="pointer-events-auto"
+            />,
+            props.touchCiteAnchor,
+          )
+        : null}
+      {(props.onCite || props.onAskInSideChat) && selection && !selection.touch ? (
         <AssistantSelectionMenu
           ref={(menu) => {
             menuRef.current = menu;

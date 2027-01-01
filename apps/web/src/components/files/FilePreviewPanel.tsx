@@ -8,6 +8,7 @@ import {
   EyeIcon,
   QuoteIcon,
   Table2Icon,
+  TextQuoteIcon,
 } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { shortcutLabelForCommand } from "~/keybindings";
@@ -83,6 +84,7 @@ import { MediaActions, type MediaActionSource } from "~/components/media/MediaAc
 import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { useDiffThemeName } from "~/lib/diffRendering";
@@ -127,6 +129,12 @@ import { breadcrumbPathOf, retainedBreadcrumbTrail, trailChildOf } from "./fileP
 import { ChunkedMarkdown } from "./ChunkedMarkdown";
 import { markdownPieces } from "./markdownPieces";
 import { createPositionMemory, PreviewPositionKey, previewPositionKey } from "./previewPosition";
+import { FileFrameCite } from "./FileFrameCite";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { FileMarkdownCite } from "./FileMarkdownCite";
+import { FileSourceTapCite } from "./FileSourceTapCite";
+import { TAP_CITE_OUTLINE_CLASS_NAME } from "../chat/tapCiteOutline";
+import { setTapCiteMode, useTapCiteMode } from "~/tapCiteStore";
 import {
   type FileCommentAnnotationEntry,
   type FileCommentAnnotationGroup,
@@ -209,6 +217,8 @@ interface FilePreviewPanelProps {
   dialog?: boolean;
   savePosition?: RefObject<(() => void) | null>;
   composerDraftTarget: ScopedThreadRef | DraftId;
+  /** The composer's touch dock, when it is visible beside the panel. */
+  citeChipAnchor?: HTMLElement | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -360,8 +370,20 @@ export function WorkspaceBrowserPreview(props: {
   readonly workspaceMutationId: string | null;
   readonly refreshRevision?: number;
   readonly hideSave?: boolean;
+  /** Offers Cite over text selected in an HTML page; PDFs bring their own viewer. */
+  readonly cite?: {
+    readonly filePath: string;
+    readonly composerDraftTarget: ScopedThreadRef | DraftId;
+    readonly projectId?: ProjectId | undefined;
+    /** The composer's touch dock, when it is visible beside the panel. */
+    readonly chipAnchor: HTMLElement | null;
+    /** "Cite items" is on: a tap in the page cites the tapped item. */
+    readonly tapCiteOn: boolean;
+  };
 }) {
   const messages = useMessages();
+  const [citeHost, setCiteHost] = useState<HTMLDivElement | null>(null);
+  const [citeDock, setCiteDock] = useState<HTMLDivElement | null>(null);
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const pdf = isPdfPreviewFile(props.absolutePath);
   const resource = workspaceAssetResource({
@@ -445,7 +467,7 @@ export function WorkspaceBrowserPreview(props: {
     );
   }
   const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
-  return (
+  const preview = (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}:${frame?.reconnects}`}`}
@@ -465,6 +487,32 @@ export function WorkspaceBrowserPreview(props: {
         )
       }
     />
+  );
+  if (pdf || props.cite === undefined) return preview;
+  return (
+    <div ref={setCiteHost} className="relative flex min-h-0 flex-1 flex-col">
+      {preview}
+      {props.cite.tapCiteOn ? (
+        <div className={cn("pointer-events-none absolute inset-0", TAP_CITE_OUTLINE_CLASS_NAME)} />
+      ) : null}
+      {/* The touch Cite chip and its comment form dock here when the composer is not visible. */}
+      <div
+        data-file-cite-dock="true"
+        className="@container pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-2"
+      >
+        <div ref={setCiteDock} />
+      </div>
+      <FileFrameCite
+        host={citeHost}
+        anchor={props.cite.chipAnchor ?? citeDock}
+        raiseTouchChip={props.cite.chipAnchor === null}
+        tapCiteOn={props.cite.tapCiteOn}
+        filePath={props.cite.filePath}
+        composerDraftTarget={props.cite.composerDraftTarget}
+        environmentId={props.environmentId}
+        projectId={props.cite.projectId}
+      />
+    </div>
   );
 }
 
@@ -1678,8 +1726,12 @@ function EditableFileSurface({
 
 function RenderedMarkdownSurface({
   environmentId,
+  projectId,
   cwd,
   relativePath,
+  composerDraftTarget,
+  citeChipAnchor,
+  tapCiteOn,
   contents,
   threadRef,
   workspaceMutationId,
@@ -1688,7 +1740,6 @@ function RenderedMarkdownSurface({
 }: Omit<
   EditableFileSurfaceProps,
   | "resolvedTheme"
-  | "composerDraftTarget"
   | "revealLine"
   | "revealRequestId"
   | "wordWrap"
@@ -1698,6 +1749,9 @@ function RenderedMarkdownSurface({
   threadRef: ScopedThreadRef;
   readOnly: boolean;
   workspaceMutationId: string | null;
+  /** The composer's touch dock, when it is visible beside the panel. */
+  citeChipAnchor: HTMLElement | null;
+  tapCiteOn: boolean;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
   useFileSaveSession(saveTarget, onPendingChange);
@@ -1712,17 +1766,62 @@ function RenderedMarkdownSurface({
         setProjectFileQueryData(environmentId, cwd, relativePath, nextContents, currentContents);
         changeFileSaveSession(saveTarget, nextContents);
       };
+  const [markdownElement, setMarkdownElement] = useState<HTMLDivElement | null>(null);
+  const [citeDockElement, setCiteDockElement] = useState<HTMLDivElement | null>(null);
+  // The list's scroller is the element that scrolls, so the cite observer watches it.
+  const scrollViewport =
+    markdownElement?.firstElementChild instanceof HTMLElement
+      ? markdownElement.firstElementChild
+      : null;
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  // Chrome's Touch to Search bar covers the bottom of the screen while text is selected, so the
+  // last lines need room to scroll above it when the file surface reaches the screen's bottom.
+  const roomForSearchBar = coarsePointer && citeChipAnchor == null;
 
   return (
-    <ChunkedMarkdown
-      text={contents}
-      pieces={markdownPieces(contents, math)}
-      cwd={cwd}
-      relativePath={relativePath}
-      threadRef={threadRef}
-      workspaceMutationId={workspaceMutationId}
-      onTaskListChange={onTaskListChange}
-    />
+    <div
+      data-file-tap-cite={tapCiteOn ? "true" : undefined}
+      className={cn(
+        "relative flex min-h-0 flex-1 flex-col",
+        tapCiteOn && [
+          TAP_CITE_OUTLINE_CLASS_NAME,
+          "[&_:is(p,li,tr,h1,h2,h3,h4,h5,h6)]:cursor-pointer [&_:is(p,li,tr,h1,h2,h3,h4,h5,h6):active]:bg-primary/10",
+        ],
+      )}
+    >
+      <ChunkedMarkdown
+        text={contents}
+        pieces={markdownPieces(contents, math)}
+        cwd={cwd}
+        relativePath={relativePath}
+        threadRef={threadRef}
+        workspaceMutationId={workspaceMutationId}
+        onTaskListChange={onTaskListChange}
+        rootRef={setMarkdownElement}
+        contentClassName={roomForSearchBar ? "pb-28" : undefined}
+      />
+      {/* The touch Cite chip and its comment form dock here when the composer is not visible. */}
+      <div
+        data-file-cite-dock="true"
+        className="@container pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-2"
+      >
+        <div ref={setCiteDockElement} />
+      </div>
+      {markdownElement && scrollViewport ? (
+        <FileMarkdownCite
+          viewport={scrollViewport}
+          content={markdownElement}
+          anchor={citeChipAnchor ?? citeDockElement}
+          raiseTouchChip={citeChipAnchor == null}
+          tapCiteOn={tapCiteOn}
+          filePath={relativePath}
+          sourceText={contents}
+          composerDraftTarget={composerDraftTarget}
+          environmentId={environmentId}
+          projectId={projectId}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -1777,6 +1876,7 @@ function FilePreviewPanelContent({
   dialog = false,
   savePosition,
   composerDraftTarget,
+  citeChipAnchor,
   keybindings,
   availableEditors,
   openInShortcutEnabled,
@@ -1988,6 +2088,41 @@ function FilePreviewPanelContent({
     !isDocument &&
     !renderMermaid &&
     file.data?.truncated === true;
+  const coarsePointer = useMediaQuery({ pointer: "coarse" });
+  const tapCiteKey = scopedThreadKey(threadRef);
+  const tapCiteMode = useTapCiteMode(tapCiteKey);
+  // The previews whose text a selection can cite.
+  const canTapCite =
+    coarsePointer &&
+    previewPath !== null &&
+    attachment === undefined &&
+    !isPdf &&
+    !isMedia &&
+    (renderBrowserFile ||
+      (!isDocument &&
+        !renderMermaid &&
+        !renderTable &&
+        file.data !== null &&
+        (!showsLargeText || (!renderMarkdown && file.data.byteLength <= FULL_TEXT_MAX_BYTES))));
+  const tapCiteOn = canTapCite && tapCiteMode;
+  const sourceTapCite = (
+    render: (onTapLine?: (line: ReadOnlySourceQuoteSelection | null) => void) => ReactNode,
+  ) =>
+    canTapCite && relativePath !== null ? (
+      <FileSourceTapCite
+        key={`${tapCiteKey}:${relativePath}`}
+        tapCiteOn={tapCiteOn}
+        chipAnchor={citeChipAnchor ?? null}
+        filePath={relativePath}
+        composerDraftTarget={composerDraftTarget}
+        environmentId={environmentId}
+        projectId={projectId}
+      >
+        {render}
+      </FileSourceTapCite>
+    ) : (
+      render()
+    );
   const copyLargeText = useRef<(() => Promise<string>) | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const { copyToClipboard, isCopied: hasCopied } = useCopyToClipboard<string>({
@@ -2240,6 +2375,15 @@ function FilePreviewPanelContent({
               compact
               fileManagerAction={fileManagerAction}
             />
+          ) : null}
+          {canTapCite ? (
+            <FileSurfaceAction
+              label={gt`Cite items`}
+              pressed={tapCiteOn}
+              onPress={() => setTapCiteMode(tapCiteKey, !tapCiteOn)}
+            >
+              <TextQuoteIcon className="size-3.5" />
+            </FileSurfaceAction>
           ) : null}
           {showsRawText ? (
             <FileSurfaceAction
@@ -2516,28 +2660,38 @@ function FilePreviewPanelContent({
               workspaceMutationId={workspaceMutationId}
               refreshRevision={fileRefreshRevision}
               hideSave={savesSelection}
+              cite={{
+                filePath: relativePath,
+                composerDraftTarget,
+                projectId,
+                chipAnchor: citeChipAnchor ?? null,
+                tapCiteOn,
+              }}
             />
           ) : relativePath && absolutePath && showsLargeText ? (
-            <WorkspaceLargeTextPreview
-              key={`${threadRef.threadId}:${absolutePath}:${renderTable}:${renderMarkdown}:${fileRefreshRevision}`}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              absolutePath={absolutePath}
-              draftCwd={draft ? cwd : null}
-              name={relativePath}
-              delimiter={renderTable ? tableDelimiter : null}
-              markdownCwd={renderMarkdown ? cwd : null}
-              copyContents={copyLargeText}
-              preview={file.data?.contents ?? ""}
-              sizeBytes={file.data?.byteLength ?? 0}
-              onPostRender={(complete) => fileLineReveal("codeView", complete)}
-              workspaceMutationId={workspaceMutationId}
-              refreshRevision={fileRefreshRevision}
-              revealLine={revealLine}
-              revealRequestId={revealRequestId}
-              wordWrap={wordWrap}
-              onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
-            />
+            sourceTapCite((onTapLine) => (
+              <WorkspaceLargeTextPreview
+                key={`${threadRef.threadId}:${absolutePath}:${renderTable}:${renderMarkdown}:${fileRefreshRevision}`}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                absolutePath={absolutePath}
+                draftCwd={draft ? cwd : null}
+                name={relativePath}
+                delimiter={renderTable ? tableDelimiter : null}
+                markdownCwd={renderMarkdown ? cwd : null}
+                copyContents={copyLargeText}
+                preview={file.data?.contents ?? ""}
+                sizeBytes={file.data?.byteLength ?? 0}
+                onPostRender={(complete) => fileLineReveal("codeView", complete)}
+                workspaceMutationId={workspaceMutationId}
+                refreshRevision={fileRefreshRevision}
+                revealLine={revealLine}
+                revealRequestId={revealRequestId}
+                wordWrap={wordWrap}
+                onTapLine={onTapLine}
+                onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+              />
+            ))
           ) : relativePath &&
             absolutePath &&
             (isDocument || file.readError?.failure === "binary_file") ? (
@@ -2602,8 +2756,12 @@ function FilePreviewPanelContent({
               <RenderedMarkdownSurface
                 key={relativePath}
                 environmentId={environmentId}
+                projectId={projectId}
                 cwd={cwd}
                 relativePath={relativePath}
+                composerDraftTarget={composerDraftTarget}
+                citeChipAnchor={citeChipAnchor ?? null}
+                tapCiteOn={tapCiteOn}
                 threadRef={threadRef}
                 contents={file.data.contents}
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
@@ -2621,19 +2779,24 @@ function FilePreviewPanelContent({
                 truncated={file.data.truncated}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated ||
+            ) : // While taps cite, an editor would put its caret and the soft keyboard in the way.
+            tapCiteOn ||
+              file.data.truncated ||
               file.data.readOnly === true ||
               isHostFile ||
               !canWriteFiles ? (
-              <WorkspaceSourcePreview
-                key={`${threadRef.threadId}:${relativePath}`}
-                cwd={cwd}
-                name={relativePath}
-                text={file.data.contents}
-                onPostRender={fileLineReveal("codeView")}
-                wordWrap={wordWrap}
-                onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
-              />
+              sourceTapCite((onTapLine) => (
+                <WorkspaceSourcePreview
+                  key={`${threadRef.threadId}:${relativePath}`}
+                  cwd={cwd}
+                  name={relativePath}
+                  text={file.data?.contents ?? ""}
+                  onPostRender={fileLineReveal("codeView")}
+                  wordWrap={wordWrap}
+                  onQuoteSelection={(selection) => quoteReadOnlySelection(relativePath, selection)}
+                  onTapLine={onTapLine}
+                />
+              ))
             ) : (
               <DiffWorkerPoolProvider>
                 <EditableFileSurface
@@ -2800,6 +2963,7 @@ export function WorkspaceLargeTextPreview(props: {
   revealRequestId: number;
   wordWrap: boolean;
   onQuoteSelection?: (selection: ReadOnlySourceQuoteSelection) => void;
+  onTapLine?: ((line: ReadOnlySourceQuoteSelection | null) => void) | undefined;
 }) {
   const m = useMessages();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
@@ -2879,6 +3043,7 @@ export function WorkspaceLargeTextPreview(props: {
       revealLine={props.revealLine}
       revealRequestId={props.revealRequestId}
       wordWrap={props.wordWrap}
+      onTapLine={props.onTapLine}
       {...(props.onQuoteSelection ? { onQuoteSelection: props.onQuoteSelection } : {})}
     />
   );

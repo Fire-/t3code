@@ -129,7 +129,7 @@ import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { threadSymbolProblem } from "@t3tools/shared/notificationArt";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
-import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
+import { expandCitationsForProvider } from "@t3tools/shared/composerContextReferences";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   contextBoundaryOrdinal,
@@ -8805,7 +8805,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       >,
       text: string,
     ) {
-      const length = expandAssistantCitationsForProvider(text).length;
+      const length = expandCitationsForProvider(text).length;
       if (length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS) {
         return yield* new OrchestratorCommandRejectedError({
           commandId: command.commandId,
@@ -11138,8 +11138,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const combined = combineQueuedCheckNotice(projection, { text: dispatchText, notification });
         if (
           combined &&
-          expandAssistantCitationsForProvider(combined.text).length <=
-            PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+          expandCitationsForProvider(combined.text).length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
         ) {
           const now = yield* DateTime.now;
           yield* emit(
