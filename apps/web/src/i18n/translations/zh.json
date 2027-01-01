@@ -4816,6 +4816,8 @@
   "d4e09351930b6f94": ["'", ["name"], "' 为空或无法读取。"],
   "c6ccb0295c76cfbb": ["大段粘贴内容已作为 ", ["name"], " 附加"],
   "e21de5544877528d": [["size"], " · 按 ", ["shortcut"], " 可将大段内容直接粘贴到正文中。"],
+  "8ea3045370b2935f": "Only a smaller copy was attached",
+  "4fb3700092f71423": [["names"], " is over 50 MB, so the full-size original was not kept."],
   "019717b4c58809c6": ["“", ["name"], "”过大，即使压缩后也无法附加。"],
   "b4c06f27414e3b0e": ["'", ["name"], "' was skipped because a message holds up to ", ["max"], " files."],
   "d2039491ca11a606": "Share added to the draft",

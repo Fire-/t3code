@@ -5693,6 +5693,8 @@
   "d4e09351930b6f94": ["'", ["name"], "' está vazio ou não pôde ser lido."],
   "c6ccb0295c76cfbb": ["Colagem grande anexada como ", ["name"]],
   "e21de5544877528d": [["size"], " · Use ", ["shortcut"], " para manter uma colagem grande no texto."],
+  "8ea3045370b2935f": "Only a smaller copy was attached",
+  "4fb3700092f71423": [["names"], " is over 50 MB, so the full-size original was not kept."],
   "019717b4c58809c6": ["'", ["name"], "' é grande demais para anexar, mesmo após a compressão."],
   "b4c06f27414e3b0e": ["'", ["name"], "' was skipped because a message holds up to ", ["max"], " files."],
   "d2039491ca11a606": "Share added to the draft",

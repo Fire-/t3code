@@ -172,6 +172,8 @@ const chatFileAttachmentFields = (maxBytes: number) => ({
   ),
   /** Keep path-only so agents inspect selectively without consuming the context folding preserves. */
   source: Schema.optional(PastedTextAttachmentSource),
+  /** The image attachment, in the same message, that the browser shrank from this file. */
+  originalOf: Schema.optional(ChatAttachmentId),
 });
 
 /** Files an agent tool may name stay within the usual cap. */
@@ -240,6 +242,21 @@ export const ChatAttachment = Schema.Union([
   ChatUnknownAttachment,
 ]);
 export type ChatAttachment = typeof ChatAttachment.Type;
+
+/** The unshrunk file kept beside an image the browser re-encoded; never sent to a model inline. */
+export function isImageOriginalAttachment(attachment: { readonly type: string }): boolean {
+  return imageOriginalOf(attachment) !== undefined;
+}
+
+/** The id of the image a kept original belongs to. */
+export function imageOriginalOf(attachment: { readonly type: string }): string | undefined {
+  return attachment.type === "file" &&
+    "originalOf" in attachment &&
+    typeof attachment.originalOf === "string" &&
+    attachment.originalOf.length > 0
+    ? attachment.originalOf
+    : undefined;
+}
 
 export function getProviderAttachmentLimitError(
   attachments: ReadonlyArray<Pick<ChatAttachment, "type" | "sizeBytes">>,
