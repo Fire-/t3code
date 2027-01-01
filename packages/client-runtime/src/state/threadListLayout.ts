@@ -61,7 +61,11 @@ import {
   threadWokeAt,
   type SnoozePreset,
 } from "./threadSettled.ts";
-import { resolveSettledThreadTimestamp, resolveThreadActivityTimestamp } from "./threadSort.ts";
+import {
+  isLeadingPinTierKeyForThread,
+  resolveSettledThreadTimestamp,
+  resolveThreadActivityTimestamp,
+} from "./threadSort.ts";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -812,6 +816,8 @@ export interface ThreadListItem {
   readonly variant: ThreadListVariant;
   readonly snoozed: boolean;
   readonly pinned: boolean;
+  /** Renders the pin-tier hairline above the first standard-tier pin. */
+  readonly pinTierDivider: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
 }
@@ -1016,6 +1022,7 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
+        previous.item.pinTierDivider === item.item.pinTierDivider &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
         previous.timeLabel === item.timeLabel &&
@@ -1378,6 +1385,7 @@ export function buildThreadListItems(input: {
         snoozed: snoozedThreads.has(thread),
         // A pinned group brings its unpinned members into Pinned.
         pinned: pinnedThreads.has(thread) && thread.pinnedAt != null,
+        pinTierDivider: false,
         wokeAt: slim.has(thread) ? null : resolveThreadListWokeAt(thread, { now }),
         isLast: index === results.length - 1,
       })),
@@ -1452,11 +1460,18 @@ export function buildThreadListItems(input: {
         ...shape,
         // A pinned group brings its unpinned members into Pinned.
         pinned: shape.pinned && thread.pinnedAt != null,
+        pinTierDivider: thread === pinTierDividerThread,
         wokeAt: shape.variant !== "slim" ? resolveThreadListWokeAt(thread, { now }) : null,
         isLast: false,
       });
     }
   };
+  const pinTierDividerThread =
+    orderedPinned.length < 2
+      ? null
+      : orderedPinned.some(isLeadingPinTierKeyForThread)
+        ? (orderedPinned.find((thread) => !isLeadingPinTierKeyForThread(thread)) ?? null)
+        : null;
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   let folders: ThreadListProjectFolder[] | null = null;
   if (projectFolders !== null) {
