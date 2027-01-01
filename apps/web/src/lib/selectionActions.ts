@@ -1,4 +1,6 @@
 import { isElectron } from "~/env";
+import { isEditableFocused } from "./editableFocus";
+import { isHTMLElementOfAnyWindow } from "./ownerWindow";
 
 export const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const SELECTION_SCROLL_SETTLE_MS = 150;
@@ -173,6 +175,17 @@ export function observeSelectionActions({
     // Android Chrome sends another one when a handle is let go. A new press or key would have
     // cleared touchClearance first.
     const handleReleased = touchClearance > 0;
+    if (!handleReleased && event.pointerType === "touch") {
+      const active = document.activeElement;
+      if (
+        isHTMLElementOfAnyWindow(active) &&
+        document.getSelection()?.isCollapsed === false &&
+        isEditableFocused(active)
+      ) {
+        // Keep a focused composer from writing its caret over the reply selection.
+        active.blur();
+      }
+    }
     cancel();
     onDismiss("interaction");
     if (
