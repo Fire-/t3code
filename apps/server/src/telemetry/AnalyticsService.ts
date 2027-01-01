@@ -368,7 +368,7 @@ export const make = Effect.gen(function* () {
           uuid: event.uuid,
           event: event.event,
           timestamp: event.capturedAt,
-          properties: event.properties,
+          properties: { ...event.properties, fork: "fire-/t3code" },
         })),
       }),
       Effect.flatMap(httpClient.execute),
