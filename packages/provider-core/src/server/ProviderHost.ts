@@ -63,6 +63,13 @@ export class ProviderHost extends Context.Service<
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    /**
+     * Whether any of `threadIds` owns a listening local server started by an agent, which
+     * restarting that agent's process could kill.
+     */
+    readonly hasAgentServerForThreads?: (
+      threadIds: ReadonlySet<ThreadId>,
+    ) => Effect.Effect<boolean>;
     readonly credentials: (
       namespace: string,
       bindingId: string,

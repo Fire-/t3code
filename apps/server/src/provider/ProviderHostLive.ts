@@ -71,7 +71,10 @@ export const layer = Layer.effect(
       }),
       ...Option.match(portDiscovery, {
         onNone: () => ({}),
-        onSome: (discovery) => ({ trackAgent: discovery.trackAgent }),
+        onSome: (discovery) => ({
+          trackAgent: discovery.trackAgent,
+          hasAgentServerForThreads: discovery.hasAgentServerForThreads,
+        }),
       }),
       resolveAttachmentPath: (attachment) =>
         resolveAttachmentPath({ attachmentsDir: config.attachmentsDir, attachment }),

@@ -271,6 +271,8 @@ const normalizeMcpHttpResponse = (
 // The first protocol is the fallback for clients that offer an unknown version.
 const mcpProtocols = [McpProtocol.v2025_06_18, McpProtocol.v2026_07_28] as const;
 
+const MAX_CLIENT_METHOD_BODY_BYTES = 64 * 1024;
+
 /**
  * Effect answers 400 to a notification a sessionless protocol does not define, because it requires
  * `_meta` before it checks the method. The Go MCP SDK still sends `notifications/roots/list_changed`
@@ -598,6 +600,22 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const admitted = yield* authenticateRequest(request);
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
+    // Droid reports a failed connect nowhere, so its adapter learns it from what reached here.
+    // The two methods it looks for are small, so a large tool call is not parsed a second time.
+    if (
+      request.method === "POST" &&
+      admitted.client === undefined &&
+      admitted.thread !== undefined &&
+      !(Number(request.headers["content-length"]) > MAX_CLIENT_METHOD_BODY_BYTES)
+    ) {
+      const message = yield* Effect.orElseSucceed(request.json, () => undefined);
+      if (
+        Predicate.isReadonlyObject(message) &&
+        (message.method === "initialize" || message.method === "tools/list")
+      ) {
+        yield* registry.noteClientMethod(admitted.thread.providerSessionId, message.method);
+      }
+    }
     const linkExpiresAt = admitted.client?.linkExpiresAt;
     const requestScope = yield* Effect.scope;
     const pending = new Set<McpSchema.RequestId>();
