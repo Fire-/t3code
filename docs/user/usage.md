@@ -4,6 +4,14 @@ Open **Usage** (`mod+u`) and enable **Show in Usage** for each provider you want
 
 Scanned history defaults to 92 days. Change `usageHistoryRetentionDays` in `userdata/settings.json`. Views cover up to 90 days.
 
+## Dictation
+
+The **Cost** and **Tokens** views end with a **Dictation** section: how many times you dictated, how
+many minutes of audio and words that was, and which transcription and cleanup models did the work,
+for the period you picked. Tap or hover a bar to read that day.
+
+Each environment keeps its own log of these counts. It holds no audio and no text.
+
 ## Read usage from the CLI
 
 Run these commands on the machine hosting your T3 Code server. Each prints one JSON object for the running local environment. Use `--base-dir /path/to/t3-home` or `T3CODE_HOME` to select another local server.
