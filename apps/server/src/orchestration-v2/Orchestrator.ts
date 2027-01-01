@@ -8548,6 +8548,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
     readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
+    readonly timeZone?: OrchestrationV2ConversationMessage["timeZone"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly askingProviderThreadId?: OrchestrationV2ConversationMessage["askingProviderThreadId"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
@@ -8719,6 +8720,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
+          ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
           streaming: false,
           createdAt: now,
           updatedAt: now,
@@ -10495,6 +10497,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...(command.timeZone === undefined ? {} : { timeZone: command.timeZone }),
         forceRestart: dispatchMode.type === "restart_active",
         stopRuledOut: dispatchMode.targetRunId === runWithoutStop,
       });
@@ -10862,6 +10865,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         streaming: false,
         createdAt: now,
         updatedAt: now,
+        ...(command.timeZone === undefined ? {} : { timeZone: command.timeZone }),
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(askingProviderThreadId === undefined ? {} : { askingProviderThreadId }),
         ...(notification === undefined ? {} : { notification }),
@@ -11310,6 +11314,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         streaming: false,
         createdAt: now,
         updatedAt: now,
+        ...(command.timeZone === undefined ? {} : { timeZone: command.timeZone }),
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(askingProviderThreadId === undefined ? {} : { askingProviderThreadId }),
         ...(notification === undefined ? {} : { notification }),
@@ -12195,6 +12200,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       streaming: false,
       createdAt: now,
       updatedAt: now,
+      ...(command.timeZone === undefined ? {} : { timeZone: command.timeZone }),
       ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
       ...(askingProviderThreadId === undefined ? {} : { askingProviderThreadId }),
       ...(notification === undefined ? {} : { notification }),
@@ -15135,6 +15141,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource:
             command.createdBy === "user" ? (command.creationSource ?? "server") : "server",
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
+          ...(command.timeZone === undefined ? {} : { timeZone: command.timeZone }),
           dispatchMode,
         };
         yield* dispatchMessage(answer, events, effects, {
@@ -15721,6 +15728,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
       ...(askingSession === undefined ? {} : { askingProviderThreadId: askingSession.id }),
+      ...(queuedMessage.timeZone === undefined ? {} : { timeZone: queuedMessage.timeZone }),
       forceRestart: false,
     });
   });
