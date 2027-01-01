@@ -227,7 +227,8 @@
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
-    "./turnTimeLine": "./src/turnTimeLine.ts"
+    "./turnTimeLine": "./src/turnTimeLine.ts",
+    "./notificationArt": "./src/notificationArt.ts"
   },
   "dependencies": {
     "@lezer/markdown": "1.8.3",
@@ -240,6 +241,7 @@
     "gt-i18n": "12.0.0",
     "hast-util-sanitize": "^5.0.2",
     "jszip": "catalog:",
+    "lucide": "0.564.0",
     "mdast-util-directive": "catalog:",
     "mdast-util-to-hast": "^13.2.1",
     "micromark": "catalog:",

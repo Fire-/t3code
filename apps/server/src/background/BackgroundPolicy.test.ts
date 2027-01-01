@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import type { HostPowerSnapshot, ClientActivityReportInput } from "@t3tools/contracts/background";
-import { AuthSessionId, RpcClientId } from "@t3tools/contracts/baseSchemas";
+import { AuthSessionId, RpcClientId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -83,6 +83,40 @@ describe("BackgroundPolicy", () => {
     }).pipe(Effect.provide(layerFor(nominalHostPower))),
   );
 
+  it.effect("counts a thread as watched only while a window showing it has recent input", () =>
+    Effect.gen(function* () {
+      const policy = yield* BackgroundPolicy.BackgroundPolicy;
+      const session = AuthSessionId.make("session-1");
+      const threadA = ThreadId.make("thread-a");
+      const watched = (threadId: ThreadId) => policy.isThreadWatched([threadId]);
+      yield* policy.reportClientActivity(
+        session,
+        RpcClientId.make(1),
+        makeReport({
+          // A pop-out has focus, so the main window does not.
+          focused: false,
+          watching: { threadIds: [threadA], inputAgeMs: 30_000 },
+          ttlMs: 120_000,
+        }),
+      );
+      assert.isTrue(yield* watched(threadA));
+      assert.isFalse(yield* watched(ThreadId.make("thread-b")));
+
+      yield* TestClock.adjust("89 seconds");
+      assert.isTrue(yield* watched(threadA));
+      yield* TestClock.adjust("1 second");
+      assert.isFalse(yield* watched(threadA));
+
+      yield* policy.reportClientActivity(
+        session,
+        RpcClientId.make(1),
+        makeReport({ watching: { threadIds: [threadA], inputAgeMs: 0 } }),
+      );
+      assert.isTrue(yield* watched(threadA));
+      yield* policy.removeRpcClient(session, RpcClientId.make(1));
+      assert.isFalse(yield* watched(threadA));
+    }).pipe(Effect.provide(layerFor(nominalHostPower))),
+  );
   it.effect("keeps leases from another session when rpc client ids are reused", () =>
     Effect.gen(function* () {
       const policy = yield* BackgroundPolicy.BackgroundPolicy;

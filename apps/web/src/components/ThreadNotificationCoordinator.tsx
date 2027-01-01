@@ -6,6 +6,7 @@ import {
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { resolveThreadAlertKinds } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import { threadAlertsClient } from "@t3tools/client-runtime/state/thread-follows";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
@@ -35,6 +36,8 @@ import {
 import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform, randomUUID } from "../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
+import { readProject } from "../state/entities";
+import { showSystemNotification } from "../systemNotification";
 import { environmentSummaries, environmentUnreachableAtom } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { childThreadApprovalsAtom, environmentThreadShells } from "../state/threads";
@@ -68,6 +71,7 @@ import {
   resolveSidebarProjectScope,
 } from "../sidebarProjectGrouping";
 import { useUiStateStore } from "../uiStateStore";
+import { isWebPushActive } from "../webPush";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
@@ -76,6 +80,8 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  /** The service worker shows this alert, with its own sound, from the server's push. */
+  readonly pushed?: boolean;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -90,6 +96,15 @@ const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new 
   "interrupted",
   "cancelled",
   "rolled_back",
+]);
+
+// What the server pushes too. A usage limit reaches the phone as a failed thread.
+const PUSHED_STATUSES: ReadonlySet<ThreadListStatus> = new Set([
+  "approval",
+  "input",
+  "action",
+  "failed",
+  "limited",
 ]);
 
 /** No run is working or queued, and no background work holds the last run's completion. */
@@ -408,6 +423,7 @@ export function startThreadNotifications(
     const status = escalationBody === undefined ? state.status : "approval";
     const body = escalationBody ?? thread.title;
     if (
+      !threadAlertsClient(getClientSettings(), environmentId, thread) ||
       !inSidebarScope(environmentId, thread) ||
       registry
         .get(environmentThreadShells.hiddenThreadKeysAtom)
@@ -434,7 +450,7 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode)) {
+    if (hasNotificationSound(mode) && state.pushed !== true) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
@@ -442,11 +458,12 @@ export function startThreadNotifications(
     const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
-    const openThread = () =>
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: resolveThreadOpenRoute(threadRef, thread, false),
-      });
+    const threadLocation = () => ({
+      to: "/$environmentId/$threadId",
+      params: resolveThreadOpenRoute(threadRef, thread, false),
+    });
+    const openThread = (options?: { readonly replace: boolean }) =>
+      void router.navigate({ ...threadLocation(), ...options });
     if (
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
@@ -502,7 +519,52 @@ export function startThreadNotifications(
       visitedAtMs: thread.lastVisitedAt ? visitedAtMs(thread) : null,
       completion: kind === "completion",
     };
-    if (!nativeNotifications) return presentBrowserNotification(input);
+    if (!nativeNotifications) {
+      if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+      if (state.pushed === true) {
+        // The tab still counts it until the thread is read.
+        trackNotification(input, { close: () => undefined });
+        return;
+      }
+      const windows = isWindowsPlatform(navigator.platform);
+      const tag = input.tag;
+      const notification = showSystemNotification({
+        title: input.title,
+        body: input.body,
+        art: {
+          status:
+            kind === "completion"
+              ? "completed"
+              : status === "approval"
+                ? "approval"
+                : status === "failed" || status === "limited"
+                  ? "failed"
+                  : "input",
+          symbol: thread.symbol,
+          projectIcon: readProject({ environmentId, projectId: thread.projectId })?.projectIcon,
+        },
+        // Closing the previous banner must not withdraw its replacement with the same native ID.
+        tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
+        path: () => router.buildLocation(threadLocation()).href,
+        // Windows drops clicks after a toast moves into Notification Center.
+        requireInteraction: input.completion && windows,
+        onClick: (options) => {
+          if (notification) {
+            notification.close();
+            forgetNotification(tag, notification);
+          }
+          if (revealThreadPopout(threadRef)) return;
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+          openThread(options);
+        },
+        onClose: () => {
+          if (macDesktop && notification) forgetNotification(tag, notification);
+        },
+      });
+      if (notification) trackNotification(input, notification);
+      return;
+    }
     const native = { ...input, id: randomUUID(), body: input.body.slice(0, 1024) };
     trackNotification(native, nativeHandle(native.id));
     void nativeNotifications
@@ -701,7 +763,12 @@ export function startThreadNotifications(
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
           if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
+            // Only these alerts have a server counterpart, and it shows while no window is visible.
+            const pushed =
+              document.visibilityState === "hidden" &&
+              isWebPushActive(environmentId) &&
+              (kind === "completion" || PUSHED_STATUSES.has(state.status));
+            present(environmentId, { ...state, pushed }, kind, m);
           }
         });
       }),
