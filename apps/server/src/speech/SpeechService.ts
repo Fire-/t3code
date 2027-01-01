@@ -47,6 +47,7 @@ import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import * as SpeechRecordings from "./SpeechRecordings.ts";
 
 const PREPARED_MODEL_IDLE_MS = 5 * 60_000;
 
@@ -240,6 +241,28 @@ const make = Effect.gen(function* () {
   const dictations = yield* DictationLog.DictationLog;
   const decodeVoice = yield* makeVoiceDecoder;
   const scope = yield* Effect.scope;
+  const recordings = yield* Effect.serviceOption(SpeechRecordings.SpeechRecordings);
+  const keepingRecordings = Option.match(recordings, {
+    onNone: () => Effect.succeed(false),
+    onSome: (archive) => archive.enabled,
+  });
+  const keepRecording = (audio: Float32Array, details: SpeechRecordings.SpeechRecordingDetails) =>
+    Option.match(recordings, {
+      onNone: () => Effect.void,
+      onSome: (archive) =>
+        archive.keepRecording(audio, details).pipe(Effect.forkIn(scope), Effect.asVoid),
+    });
+  const recordingOptions = (
+    options: SpeechTranscriptionOptions,
+    recognitionWords: ReadonlyArray<string>,
+  ) => ({
+    speechLanguage: options.speechLanguage,
+    speechSilenceFiltering: options.speechSilenceFiltering,
+    speechRemoveFillerWords: options.speechRemoveFillerWords,
+    speechCorrectionWord: options.speechCorrectionWord ?? null,
+    speechHints: options.speechHints ?? [],
+    recognitionWords,
+  });
   const clock = yield* Clock.Clock;
   const now = () => clock.currentTimeMillisUnsafe();
   const libc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
@@ -838,13 +861,22 @@ const make = Effect.gen(function* () {
               vocabularyFor(inference).length > 0 ? [] : customWords,
               options.speechCustomWords,
             );
-            return yield* finalizeTranscript(
-              correct(result.text),
+            const corrected = correct(result.text);
+            const transcript = yield* finalizeTranscript(
+              corrected,
               options,
               translateToEnglish ? "en" : language === "auto" ? undefined : language,
               definition.id,
               customWords,
             );
+            yield* keepRecording(pcm, {
+              kind: "batch",
+              modelId: definition.id,
+              language,
+              stages: { recognized: result.text, corrected, transcript },
+              options: recordingOptions(options, vocabularyFor(inference)),
+            });
+            return transcript;
           }).pipe(
             Effect.tap((transcript) =>
               dictations.transcribed({
@@ -970,6 +1002,10 @@ const make = Effect.gen(function* () {
     };
     // Audio already fed is kept only for the final pass or while a CPU restart is still possible.
     const received: Float32Array[] = [];
+    const keep = yield* keepingRecordings;
+    const kept: Float32Array[] = [];
+    let streamedText = "";
+    let finalPassText: string | undefined;
     let retriedOnCpu = false;
     const shouldRetainForRetry = () =>
       !retriedOnCpu && canRetryOnCpu(settings.speechAcceleration, streamModel);
@@ -1028,6 +1064,7 @@ const make = Effect.gen(function* () {
             });
           const pcm = decodeSpeechPcm(bytes, wire.audioEncoding);
           if (finalPass() || shouldRetainForRetry()) received.push(pcm);
+          if (keep) kept.push(pcm);
           let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
           try {
             update = await streamModel.feed(pcm);
@@ -1069,6 +1106,7 @@ const make = Effect.gen(function* () {
           started = false;
           throw cause;
         }
+        streamedText = text;
         if (text && finalPass()) {
           const recording = new Float32Array(
             received.reduce((sum, chunk) => sum + chunk.length, 0),
@@ -1089,17 +1127,40 @@ const make = Effect.gen(function* () {
                 return text;
               },
             );
+          finalPassText = text;
         }
         finished = true;
         return correct(text);
       }).pipe(
-        Effect.flatMap((text) =>
+        Effect.flatMap((corrected) =>
           finalizeTranscript(
-            text,
+            corrected,
             options,
             translateToEnglish ? "en" : language === "auto" ? undefined : language,
             definition.id,
             customWords,
+          ).pipe(
+            Effect.tap((transcript) => {
+              if (!keep) return Effect.void;
+              const audio = new Float32Array(kept.reduce((sum, chunk) => sum + chunk.length, 0));
+              let offset = 0;
+              for (const chunk of kept.splice(0, kept.length)) {
+                audio.set(chunk, offset);
+                offset += chunk.length;
+              }
+              return keepRecording(audio, {
+                kind: "stream",
+                modelId: definition.id,
+                language,
+                stages: {
+                  streamed: streamedText,
+                  ...(finalPassText === undefined ? {} : { finalPass: finalPassText }),
+                  corrected,
+                  transcript,
+                },
+                options: recordingOptions(options, nativeOptions.vocabulary ?? []),
+              });
+            }),
           ),
         ),
         Effect.tap((transcript) =>

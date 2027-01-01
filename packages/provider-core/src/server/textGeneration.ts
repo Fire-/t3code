@@ -136,6 +136,8 @@ export interface TranscriptionPostProcessingInput {
 
 export interface TranscriptionPostProcessingResult {
   transcription: string;
+  /** The model that wrote the transcription after any fallback, as reported by the server. */
+  modelSelection?: ModelSelection;
 }
 
 export interface ProviderTextGeneration {
