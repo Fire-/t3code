@@ -1521,6 +1521,11 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
         }
       }
       messages.length = 0;
+      const ping = yield* httpClient.execute(HttpClientRequest.make("OPTIONS")("/mcp"));
+      expect(ping.status).toBe(204);
+      expect(ping.headers.allow).toBe("POST, DELETE");
+      expect(yield* ping.text).toBe("");
+      expect(messages).toEqual([]);
       for (const [authorization, reason] of [
         [undefined, "missing_authorization_header"],
         [`Basic ${providerToken}`, "unsupported_scheme"],
