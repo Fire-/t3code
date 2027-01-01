@@ -234,6 +234,8 @@ const run = Effect.fn("Story.run")(function* (
     }
   });
 
+  const scope = yield* Effect.scope;
+  let bootFiber: Fiber.Fiber<void> | undefined;
   let lastOutcome: StepOutcome | undefined;
   let unasserted: { readonly step: number; readonly error: string } | undefined;
 
@@ -483,6 +485,17 @@ const run = Effect.fn("Story.run")(function* (
           .reconcile(step.trigger)
           .pipe(Effect.mapError((cause) => new StepFailed({ message: cause.message })));
         if (step.trigger === "startup") yield* orchestrator.recoverDelegatedTasks;
+        if (step.boot !== undefined) {
+          bootFiber = yield* step.boot.run.pipe(Effect.provide(runtime), Effect.forkIn(scope));
+          yield* Effect.raceFirst(Fiber.await(bootFiber), step.boot.parked ?? Effect.never);
+        }
+        return yield* settle;
+      }
+      case "BootFinishes": {
+        if (bootFiber === undefined) {
+          return yield* new StepFailed({ message: "no restart started boot work" });
+        }
+        yield* Fiber.join(bootFiber);
         return yield* settle;
       }
       case "RestartWhileLocked": {

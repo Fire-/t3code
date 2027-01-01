@@ -68,6 +68,8 @@ export const describeStep = (step: Step): string => {
       return step.abortInFlightCalls ? `${step.trigger} (abort in-flight calls)` : step.trigger;
     case "RestartWhileLocked":
       return `restart with ${step.events.length} provider events waiting for the database`;
+    case "BootFinishes":
+      return "bootFinishes";
   }
 };
 

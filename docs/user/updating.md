@@ -18,6 +18,10 @@ In the desktop app, change **Settings → About → Update track** to switch con
 - Threads waiting for your approval/answer/secret—or archived, snoozed, or settled—are not auto-resumed.
 - After 3 consecutive crash recoveries of an unfinished turn, the thread waits for your next message.
 
+### Wake a thread at the next start
+
+A thread whose turn has already ended is not resumed after a restart. If an agent has to continue once T3 Code is back, such as to check a deploy, ask it to wake itself at the next start. It arms the wake before it ends its turn, and T3 Code sends its note back to the thread once, after any interrupted turn has resumed. The wake fires on the next start for any reason, including a crash, and is dropped if the thread is archived or deleted first.
+
 ## Update a connected server manually
 
 | Situation                           | Action                                                                                                |
