@@ -2002,7 +2002,9 @@ it("offers Cite after a touch long press and follows selection handle changes", 
   await expect.element(cite).toBeVisible();
   await userEvent.click(cite);
   await expect.element(page.getByLabelText("Comment on selected text")).toHaveFocus();
-  await expect.element(page.getByText("Answer 0 for", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByTestId("composer-editor").getByText("Answer 0 for", { exact: true }))
+    .toBeVisible();
 });
 
 it("the Cite shortcut quotes HTML preview text when the last input in the chat was a click", async () => {
