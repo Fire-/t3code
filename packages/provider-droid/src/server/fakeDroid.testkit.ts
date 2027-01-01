@@ -36,7 +36,9 @@ export type FakeDroidReply =
   | { readonly result: unknown }
   | { readonly error: { readonly code: number; readonly message: string } }
   /** The request is never answered. */
-  | "silent";
+  | "silent"
+  /** The default answer, sent once this completes. */
+  | { readonly after: Effect.Effect<unknown> };
 
 export interface FakeDroidSession {
   readonly settings: FakeDroidSettings;
@@ -203,7 +205,7 @@ const makeFakeProcess = Effect.fnUntraced(function* (
     exitNow(signal === "SIGKILL" ? 137 : 143);
   };
 
-  const respond = (id: string, reply: FakeDroidReply) => {
+  const respond = (id: string, reply: Exclude<FakeDroidReply, { readonly after: unknown }>) => {
     if (reply === "silent") return Effect.void;
     return send(
       envelope({
@@ -231,7 +233,9 @@ const makeFakeProcess = Effect.fnUntraced(function* (
   const handle = Effect.fnUntraced(function* (request: FakeDroidRequest) {
     const { id, method, params } = request;
     const override = options.overrides?.[method]?.(params);
-    if (override !== undefined) {
+    if (typeof override === "object" && "after" in override) {
+      yield* override.after;
+    } else if (override !== undefined) {
       yield* respond(id, override);
       return;
     }

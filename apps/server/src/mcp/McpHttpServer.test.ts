@@ -1039,6 +1039,9 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
       expect(tools.result.tools).toEqual(
         expect.arrayContaining([expect.objectContaining({ name: "probe" })]),
       );
+      expect(yield* issued.config.clientConnection!).toEqual({
+        toolsListedAt: expect.any(Number),
+      });
 
       // The Go MCP SDK sends this without request metadata, though 2026-07-28 does not define it.
       const rootsChanged = (
@@ -1072,21 +1075,35 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
         403,
       );
 
-      const initializeResponse = yield* httpClient.post("/mcp", {
-        headers: { accept: "application/json, text/event-stream" },
-        body: HttpBody.text(
-          `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0"}}}`,
-          "application/json",
-        ),
+      const fresh = yield* registry.issue({
+        threadId: ThreadId.make("thread-provider-initialize"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        capabilities: new Set(["orchestration"]),
       });
+      const freshClient = (yield* HttpClient.HttpClient).pipe(
+        HttpClient.mapRequest(
+          HttpClientRequest.bearerToken(fresh.config.authorizationHeader.slice("Bearer ".length)),
+        ),
+      );
+      const initialize = (padding: string) =>
+        freshClient.post("/mcp", {
+          headers: { accept: "application/json, text/event-stream" },
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0${padding}"}}}`,
+            "application/json",
+          ),
+        });
+      // A large body is served but not parsed for its method.
+      expect((yield* initialize("x".repeat(70_000))).status).toBe(200);
+      expect(yield* fresh.config.clientConnection!).toEqual({});
+      const initializeResponse = yield* initialize("");
       expect(initializeResponse.status).toBe(200);
       const initialized = (yield* initializeResponse.json) as {
         result: { protocolVersion: string };
       };
       expect(initialized.result.protocolVersion).toBe("2025-06-18");
-      expect(yield* issued.config.clientConnection!).toEqual({
+      expect(yield* fresh.config.clientConnection!).toEqual({
         initializedAt: expect.any(Number),
-        toolsListedAt: expect.any(Number),
       });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),

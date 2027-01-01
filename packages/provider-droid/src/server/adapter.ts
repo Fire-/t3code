@@ -779,12 +779,21 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           Scope.provide(processScope),
           Effect.onError(() => Scope.close(processScope, Exit.void)),
         );
-        /** The T3 MCP credential this process was handed, and when. */
-        const t3Mcp: { given?: { readonly providerSessionId: string; readonly at: number } } = {};
+        /**
+         * The T3 MCP credential this process was handed, when, and when Droid last answered a load
+         * or initialize: a slow answer is not yet time Droid spent not connecting.
+         */
+        const t3Mcp: {
+          given?: {
+            readonly providerSessionId: string;
+            readonly at: number;
+            answeredAt?: number;
+          };
+        } = {};
         return { scope: processScope, rpc, privateRun, t3Mcp };
       });
-      /** Set by a restart for T3's tools and cleared once a process lists them, so it never loops. */
-      let restartedForT3Mcp = false;
+      /** One restart for T3's tools until a process lists them, so it never loops. */
+      let t3McpRestart: "unused" | "tried" | "gave-up" = "unused";
       let process = yield* openProcess(
         threadPrivate || (yield* modelIsPrivate(input.modelSelection)),
       );
@@ -809,7 +818,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       // Event handling and the start of a turn exclude each other, so a terminal cannot overtake
       // the events that open its turn and a turn is never installed while another settles.
       const permit = yield* Semaphore.make(1);
-      // Held only across an identity restart so setRuntimeMode waits for the new session without blocking on permit.
+      // Held across a process restart so setRuntimeMode waits for the new session without blocking on permit.
       const restartGate = yield* Semaphore.make(1);
 
       let threadState: DroidThreadState | null = null;
@@ -870,25 +879,36 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         ended = true;
         yield* Effect.uninterruptible(rpc.kill);
       });
+      const noteSessionOpened = (target: typeof process) =>
+        Effect.map(Clock.currentTimeMillis, (now) => {
+          if (target.t3Mcp.given !== undefined) target.t3Mcp.given.answeredAt = now;
+        });
       const request = (method: string, params: object = {}) =>
-        rpc
-          .request(method, params)
-          .pipe(
-            Effect.tapError((error) =>
-              error._tag === "DroidRpcTimeoutError" && SESSION_SWITCHING_METHODS.has(method)
-                ? abandonProcess(method)
-                : Effect.void,
-            ),
-          );
+        rpc.request(method, params).pipe(
+          Effect.tap(() =>
+            method === "droid.initialize_session" || method === "droid.load_session"
+              ? noteSessionOpened(process)
+              : Effect.void,
+          ),
+          Effect.tapError((error) =>
+            error._tag === "DroidRpcTimeoutError" && SESSION_SWITCHING_METHODS.has(method)
+              ? abandonProcess(method)
+              : Effect.void,
+          ),
+        );
       /** `threadId` is the app thread the session will serve; its T3 tools act on that thread. */
-      const t3McpServers = Effect.fnUntraced(function* (threadId: ThreadId | null) {
+      const t3McpServers = Effect.fnUntraced(function* (
+        threadId: ThreadId | null,
+        target: typeof process = process,
+      ) {
         const session = yield* mcpSessions.read(threadId ?? input.threadId);
+        // Droid keeps its connection across later loads, so `at` moves only with the credential.
         if (
           session !== undefined &&
-          process.t3Mcp.given?.providerSessionId !== session.providerSessionId
+          target.t3Mcp.given?.providerSessionId !== session.providerSessionId
         ) {
           const at = yield* Clock.currentTimeMillis;
-          process.t3Mcp.given = { providerSessionId: session.providerSessionId, at };
+          target.t3Mcp.given = { providerSessionId: session.providerSessionId, at };
         }
         return droidT3McpServers(session);
       });
@@ -908,17 +928,26 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         }
         const { initializedAt, toolsListedAt } = yield* session.clientConnection;
         if (toolsListedAt !== undefined && toolsListedAt >= given.at) {
-          restartedForT3Mcp = false;
+          t3McpRestart = "unused";
           return undefined;
         }
-        if (restartedForT3Mcp) return undefined;
         const now = yield* Clock.currentTimeMillis;
+        let failure: string | undefined;
         if (initializedAt !== undefined && initializedAt >= given.at) {
-          return now - initializedAt >= T3_MCP_CONNECT_DEADLINE_MILLIS
-            ? `asked to connect ${Math.round((now - initializedAt) / 1000)} s ago and never listed them`
-            : undefined;
+          if (now - initializedAt >= T3_MCP_CONNECT_DEADLINE_MILLIS) {
+            failure = `asked to connect ${Math.round((now - initializedAt) / 1000)} s ago and never listed them`;
+          }
+        } else if (now - (given.answeredAt ?? given.at) >= T3_MCP_SILENT_LIMIT_MILLIS) {
+          failure = "never asked to connect";
         }
-        return now - given.at >= T3_MCP_SILENT_LIMIT_MILLIS ? "never asked to connect" : undefined;
+        if (failure === undefined || t3McpRestart === "unused") return failure;
+        if (t3McpRestart === "tried") {
+          t3McpRestart = "gave-up";
+          yield* logWarning(
+            `Droid still has no T3 tools after one restart attempt (it ${failure}), so its process is left running.`,
+          );
+        }
+        return undefined;
       });
       const loadSession = (sessionId: string, threadId: ThreadId | null) =>
         t3McpServers(threadId).pipe(
@@ -2345,8 +2374,42 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       /**
-       * Loads a stored session and makes it the thread's session. The thread keeps its provider
-       * thread id and takes `nativeId` as its ref, so this is how a resume and a rewind both land.
+       * Makes a session Droid has loaded the thread's session. The thread keeps its provider thread
+       * id and takes `nativeId` as its ref. `appliedIdentity` is what the load wrote into it.
+       */
+      const adoptLoadResult = Effect.fnUntraced(function* (
+        nativeId: string,
+        row: OrchestrationV2ProviderThread,
+        appThreadId: OrchestrationV2ProviderThread["appThreadId"],
+        result: unknown,
+        appliedIdentity?: string,
+      ) {
+        const at = yield* DateTime.now;
+        const providerThread = privateMark(bindThread(nativeId, row, appThreadId, at));
+        const state: DroidThreadState = {
+          providerThread,
+          identity: appliedIdentity ?? loadedIdentity(result),
+          activeTurn: null,
+          history: visibleDroidHistory(field(field(result, "session"), "messages")),
+          latestPlan: undefined,
+          latestTodoList: undefined,
+          subagents: new Map(),
+          backgroundCommands: new Map(),
+        };
+        noteLoadedSession(result);
+        yield* measureContextLimits();
+        sessionUsage = undefined;
+        if (threadState !== null) yield* retireBackground(threadState, "interrupted");
+        threadState = state;
+        yield* emit({
+          type: "provider_thread.updated",
+          driver: DROID_PROVIDER,
+          providerThread,
+        });
+        return { state, result };
+      });
+      /**
+       * Loads a stored session and adopts it, so this is how a resume and a rewind both land.
        * The state is replaced only once the load has succeeded.
        */
       const adoptSessionLoaded = Effect.fnUntraced(function* (
@@ -2366,29 +2429,13 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             logWarning(`Droid could not load session ${nativeId}: ${describeFailure(error)}`),
           ),
         );
-        const at = yield* DateTime.now;
-        const providerThread = privateMark(bindThread(nativeId, row, appThreadId, at));
-        const state: DroidThreadState = {
-          providerThread,
-          identity: applied && identity !== undefined ? identity : loadedIdentity(result),
-          activeTurn: null,
-          history: visibleDroidHistory(field(field(result, "session"), "messages")),
-          latestPlan: undefined,
-          latestTodoList: undefined,
-          subagents: new Map(),
-          backgroundCommands: new Map(),
-        };
-        noteLoadedSession(result);
-        yield* measureContextLimits();
-        sessionUsage = undefined;
-        if (threadState !== null) yield* retireBackground(threadState, "interrupted");
-        threadState = state;
-        yield* emit({
-          type: "provider_thread.updated",
-          driver: DROID_PROVIDER,
-          providerThread,
-        });
-        return { state, result };
+        return yield* adoptLoadResult(
+          nativeId,
+          row,
+          appThreadId,
+          result,
+          applied ? identity : undefined,
+        );
       });
       const adoptSession = (
         ...args: Parameters<typeof adoptSessionLoaded>
@@ -2413,9 +2460,8 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         );
       });
 
-      /** Moves the runtime to a new process started with or without the privacy flags. */
-      const replaceProcess = Effect.fnUntraced(function* (privateRun: boolean) {
-        const next = yield* openProcess(privateRun);
+      /** Moves the runtime to `next` and closes the process it leaves. */
+      const switchProcess = Effect.fnUntraced(function* (next: typeof process) {
         const previous = process;
         process = next;
         rpc = process.rpc;
@@ -2423,6 +2469,9 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
         yield* Scope.close(previous.scope, Exit.void);
         yield* watchProcess(process);
       });
+      /** Moves the runtime to a new process started with or without the privacy flags. */
+      const replaceProcess = (privateRun: boolean) =>
+        openProcess(privateRun).pipe(Effect.flatMap(switchProcess));
 
       /** For a session about to be created or loaded while none is bound. */
       const matchProcessPrivacy = (privateRun: boolean) =>
@@ -2502,9 +2551,52 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
       });
 
       /**
-       * Restarts the process before a turn when the thread's identity changed or the turn needs the
-       * other privacy flags, and reloads the session there. A private turn never runs in a process
-       * started without the flags: when that restart cannot happen, the turn fails.
+       * A restart only for T3's tools must not cost the turn, so the new process loads the session
+       * before the old one is closed. The load stays interruptible: Stop has to end one that hangs.
+       */
+      const restartForT3Tools = Effect.fnUntraced(function* (
+        sessionId: string,
+        row: OrchestrationV2ProviderThread,
+        threadId: ThreadId,
+      ) {
+        yield* Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const loaded = yield* openProcess(process.privateRun).pipe(
+              Effect.flatMap((next) =>
+                restore(
+                  t3McpServers(threadId, next).pipe(
+                    Effect.flatMap((servers) =>
+                      next.rpc.request("droid.load_session", {
+                        sessionId,
+                        loadAllMessages: true,
+                        ...servers,
+                      }),
+                    ),
+                  ),
+                ).pipe(
+                  Effect.tap(() => noteSessionOpened(next)),
+                  Effect.map((result) => ({ next, result })),
+                  Effect.onError(() => Scope.close(next.scope, Exit.void)),
+                ),
+              ),
+              Effect.catch((error) =>
+                logWarning(
+                  `Droid could not reload the session in a new process, so this turn runs without T3 tools: ${describeFailure(error)}`,
+                ).pipe(Effect.as(undefined)),
+              ),
+            );
+            if (loaded === undefined) return;
+            yield* switchProcess(loaded.next);
+            yield* adoptLoadResult(sessionId, row, threadId, loaded.result);
+          }),
+        );
+      });
+
+      /**
+       * Restarts the process before a turn when the thread's identity changed, the turn needs the
+       * other privacy flags, or the process never got T3's tools, and reloads the session there. A
+       * private turn never runs in a process started without the flags: when that restart cannot
+       * happen, the turn fails.
        */
       const refreshProcess = Effect.fnUntraced(function* (
         turnInput: ProviderAdapter.ProviderAdapterTurnInput,
@@ -2548,46 +2640,63 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             ? desired.value
             : undefined;
         const mcpFailure = yield* failedT3McpConnection(turnInput.threadId);
-        if (!privacyChange && identity === undefined && mcpFailure === undefined) return;
+        const toolsOnly = !privacyChange && identity === undefined;
+        if (toolsOnly) {
+          if (mcpFailure === undefined) return;
+          // Nobody asked for this restart, so it must not take the agent's dev server with it.
+          if (
+            host.hasAgentServerForThreads !== undefined &&
+            (yield* host.hasAgentServerForThreads(new Set([input.threadId])))
+          ) {
+            return yield* logDebug(
+              `Droid has no T3 tools (it ${mcpFailure}), but a server it started is running, so its process is kept.`,
+            );
+          }
+        }
 
         yield* restartGate.withPermits(1)(
-          Effect.uninterruptible(
-            Effect.gen(function* () {
-              if (ended || closing) return;
-              if (mcpFailure !== undefined) {
-                restartedForT3Mcp = true;
-                yield* logWarning(
-                  `Droid has no T3 tools (it ${mcpFailure}), so this thread gets a new Droid process.`,
+          Effect.gen(function* () {
+            if (ended || closing) return;
+            if (mcpFailure !== undefined) {
+              t3McpRestart = "tried";
+              yield* logWarning(
+                `Droid has no T3 tools (it ${mcpFailure}), so this thread gets a new Droid process.`,
+              );
+            }
+            if (toolsOnly) {
+              return yield* restartForT3Tools(nativeId, current.providerThread, turnInput.threadId);
+            }
+            yield* Effect.uninterruptible(
+              Effect.gen(function* () {
+                const restarted = yield* replaceProcess(
+                  privacyChange ? privateRun : process.privateRun,
+                ).pipe(
+                  Effect.as(true),
+                  Effect.catch((error) =>
+                    mustAddFlags
+                      ? Effect.fail(error)
+                      : logWarning(
+                          `Droid could not start a new process before this turn: ${describeFailure(error)}`,
+                        ).pipe(Effect.as(false)),
+                  ),
                 );
-              }
-              const restarted = yield* replaceProcess(
-                privacyChange ? privateRun : process.privateRun,
-              ).pipe(
-                Effect.as(true),
-                Effect.catch((error) =>
-                  mustAddFlags
-                    ? Effect.fail(error)
-                    : logWarning(
-                        `Droid could not start a new process before this turn: ${describeFailure(error)}`,
-                      ).pipe(Effect.as(false)),
-                ),
-              );
-              if (!restarted) return;
-              yield* adoptSession(
-                nativeId,
-                current.providerThread,
-                turnInput.threadId,
-                identity,
-              ).pipe(
-                Effect.onError(() =>
-                  Effect.sync(() => {
-                    stopRequested = true;
-                    ended = true;
-                  }).pipe(Effect.andThen(Effect.suspend(() => rpc.close))),
-                ),
-              );
-            }),
-          ),
+                if (!restarted) return;
+                yield* adoptSession(
+                  nativeId,
+                  current.providerThread,
+                  turnInput.threadId,
+                  identity,
+                ).pipe(
+                  Effect.onError(() =>
+                    Effect.sync(() => {
+                      stopRequested = true;
+                      ended = true;
+                    }).pipe(Effect.andThen(Effect.suspend(() => rpc.close))),
+                  ),
+                );
+              }),
+            );
+          }),
         );
       }, permit.withPermits(1));
 
