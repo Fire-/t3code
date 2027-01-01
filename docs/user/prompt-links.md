@@ -40,4 +40,4 @@ T3 Code strips invisible characters (such as zero-width and hidden tag character
 
 ## Share a thread
 
-**Copy thread** copies a link (`https://app.t3.codes/threads/<environment>/<thread>`) that opens in T3 Code on desktop, web, or mobile and pastes into any composer as a thread chip. Only someone connected to the machine running that thread can view it.
+In the web app, **Copy thread** copies a link (`https://go.fire.ad/threads/<environment>/<thread>`) that opens in a browser on the home network. The mobile app copies an `https://app.t3.codes` link. Both paste into any composer as a thread chip. Only someone connected to the machine running that thread can view it.
