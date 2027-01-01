@@ -690,6 +690,7 @@ export const layerExecutor: Layer.Layer<
               [
                 resourceCleanup.cleanupTerminals(effect.threadId),
                 resourceCleanup.cleanupDevices(effect.threadId),
+                resourceCleanup.stopBackgroundJobs(effect.threadId),
               ],
               (cleanup) => cleanup,
             ).pipe(
@@ -705,6 +706,8 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "background-jobs.stop":
+            return resourceCleanup.stopBackgroundJobs(effect.threadId);
           case "preview.cleanup":
             return resourceCleanup.cleanupPreviews(effect.threadId).pipe(
               Effect.mapError(
