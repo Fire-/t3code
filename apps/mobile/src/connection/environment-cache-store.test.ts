@@ -516,6 +516,7 @@ describe("mobile SQLite environment cache store", () => {
       );
       const thread = {
         ...SHELL_SNAPSHOT.threads[0]!,
+        activityRunPausedAt: NOW,
         activeProviderThreadId: ProviderThreadId.make("provider-thread-1"),
         pendingRuntimeRequest: {
           id: RuntimeRequestId.make("request-1"),
@@ -553,6 +554,7 @@ describe("mobile SQLite environment cache store", () => {
       });
       const [row] = home.snapshot.threads;
       expect(isThreadShell(row)).toBe(true);
+      expect(row?.activityRunPausedAt).toEqual(NOW);
       expect(row).not.toHaveProperty("opens");
       // Lists keep a row that says the same, so the full shell redraws none of them.
       const full = Option.getOrThrow(yield* store.loadShell(ENVIRONMENT_ID)).threads[0]!;
