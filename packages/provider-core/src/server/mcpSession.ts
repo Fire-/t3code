@@ -59,6 +59,12 @@ export interface McpCommandHost {
   readonly environment: NodeJS.ProcessEnv;
 }
 
+/** When a credential's MCP client last sent `initialize` and `tools/list`, in epoch ms. */
+export interface McpClientConnection {
+  readonly initializedAt?: number;
+  readonly toolsListedAt?: number;
+}
+
 export interface McpProviderSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -73,6 +79,8 @@ export interface McpProviderSessionConfig {
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
+  /** How far the agent's MCP client got with this credential, for agents that do not report it. */
+  readonly clientConnection?: Effect.Effect<McpClientConnection>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (
     thread: OrchestrationV2AppThread,

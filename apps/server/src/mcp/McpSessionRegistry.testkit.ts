@@ -24,5 +24,6 @@ export const layer = Layer.succeed(
     revokeProviderSession: () => Effect.void,
     revokeThread: () => Effect.void,
     revokeAll: Effect.void,
+    noteClientMethod: () => Effect.void,
   }),
 );

@@ -40,6 +40,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
@@ -97,7 +98,11 @@ const T3_MCP_ENDPOINT = "http://127.0.0.1:3773/mcp";
  * Issues a thread's T3 MCP credential, as the session manager does before it opens a session, and
  * returns the `mcpServers` Droid should then be passed.
  */
-export const issueT3Mcp = Effect.fnUntraced(function* (threadId = THREAD_ID, token = "test-token") {
+export const issueT3Mcp = Effect.fnUntraced(function* (
+  threadId = THREAD_ID,
+  token = "test-token",
+  clientConnection?: McpProviderSessionConfig["clientConnection"],
+) {
   const sessions = yield* McpProviderSessions.McpProviderSessions;
   yield* sessions.set({
     environmentId: EnvironmentId.make("environment-droid-test"),
@@ -107,6 +112,7 @@ export const issueT3Mcp = Effect.fnUntraced(function* (threadId = THREAD_ID, tok
     endpoint: T3_MCP_ENDPOINT,
     authorizationHeader: `Bearer ${token}`,
     browserToolsAvailable: false,
+    ...(clientConnection === undefined ? {} : { clientConnection }),
   });
   return [
     {

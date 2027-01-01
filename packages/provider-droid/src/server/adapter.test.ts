@@ -4,6 +4,7 @@ import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts/orchestrationV2";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -750,6 +751,73 @@ describe("DroidAdapterV2", () => {
           loadAllMessages: true,
           mcpServers,
         });
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+    );
+    it.effect.each([
+      { client: "asked to connect and never listed the tools", asks: true, wait: 12_000 },
+      { client: "never asked to connect", asks: false, wait: 60_000 },
+    ])("a Droid that $client gets one new process before its next turn", ({ asks, wait }) => {
+      const logs = captureLogs();
+      return logs.provide(
+        Effect.gen(function* () {
+          let connection: { initializedAt?: number; toolsListedAt?: number } = {};
+          const mcpServers = yield* issueT3Mcp(
+            THREAD_ID,
+            "test-token",
+            Effect.sync(() => connection),
+          );
+          const fake = yield* makeFakeDroid();
+          const opened = yield* openRuntime(fake);
+          const thread = yield* ensure(opened);
+          const connect = Effect.gen(function* () {
+            connection = asks ? { initializedAt: yield* Clock.currentTimeMillis } : {};
+          });
+          yield* connect;
+
+          yield* TestClock.adjust(wait - 1);
+          yield* runTurn(opened, fake, thread, { runOrdinal: 1 });
+          assert.lengthOf(fake.processes(), 1, "Droid may still connect");
+          yield* TestClock.adjust(1);
+          yield* runTurn(opened, fake, thread, { runOrdinal: 2 });
+          assert.lengthOf(fake.processes(), 2);
+          assert.deepStrictEqual(methodsOf(fake), [
+            "droid.load_session",
+            "droid.update_session_settings",
+            "droid.add_user_message",
+          ]);
+          assert.deepStrictEqual(
+            requestsOf(fake, "droid.load_session")[0]?.params["mcpServers"],
+            mcpServers,
+          );
+
+          // The new process fails the same way, and is left alone.
+          yield* connect;
+          yield* TestClock.adjust(wait);
+          yield* runTurn(opened, fake, thread, { runOrdinal: 3 });
+          assert.lengthOf(fake.processes(), 2);
+          assert.lengthOf(
+            logs.entries.filter((entry) => entry.text.includes("has no T3 tools")),
+            1,
+          );
+        }).pipe(Effect.scoped, Effect.provide(layerTest)),
+      );
+    });
+    it.effect("a Droid that listed T3's tools keeps its process", () =>
+      Effect.gen(function* () {
+        let connection: { initializedAt?: number; toolsListedAt?: number } = {};
+        yield* issueT3Mcp(
+          THREAD_ID,
+          "test-token",
+          Effect.sync(() => connection),
+        );
+        const fake = yield* makeFakeDroid();
+        const opened = yield* openRuntime(fake);
+        const thread = yield* ensure(opened);
+        const at = yield* Clock.currentTimeMillis;
+        connection = { initializedAt: at, toolsListedAt: at };
+        yield* TestClock.adjust("1 hour");
+        yield* runTurn(opened, fake, thread);
+        assert.lengthOf(fake.processes(), 1);
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
     );
   });

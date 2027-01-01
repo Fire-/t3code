@@ -287,6 +287,12 @@ const LONG_RATE_LIMIT_WAIT_MILLIS = 5 * 60 * 1000;
 /** How long the interrupt that precedes a watchdog kill may take. */
 const WATCHDOG_INTERRUPT_TIMEOUT = "2 seconds";
 
+/** Droid gives an MCP server 10 s to connect; past this it has given up on T3's. */
+const T3_MCP_CONNECT_DEADLINE_MILLIS = 12_000;
+
+/** A process that has not even asked to connect by now never will. */
+const T3_MCP_SILENT_LIMIT_MILLIS = 60_000;
+
 /** Droid answers `get_context_stats` from memory; a slow answer is not worth holding a resume for. */
 const CONTEXT_STATS_TIMEOUT = "10 seconds";
 
@@ -773,8 +779,12 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           Scope.provide(processScope),
           Effect.onError(() => Scope.close(processScope, Exit.void)),
         );
-        return { scope: processScope, rpc, privateRun };
+        /** The T3 MCP credential this process was handed, and when. */
+        const t3Mcp: { given?: { readonly providerSessionId: string; readonly at: number } } = {};
+        return { scope: processScope, rpc, privateRun, t3Mcp };
       });
+      /** Set by a restart for T3's tools and cleared once a process lists them, so it never loops. */
+      let restartedForT3Mcp = false;
       let process = yield* openProcess(
         threadPrivate || (yield* modelIsPrivate(input.modelSelection)),
       );
@@ -871,8 +881,45 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
             ),
           );
       /** `threadId` is the app thread the session will serve; its T3 tools act on that thread. */
-      const t3McpServers = (threadId: ThreadId | null) =>
-        mcpSessions.read(threadId ?? input.threadId).pipe(Effect.map(droidT3McpServers));
+      const t3McpServers = Effect.fnUntraced(function* (threadId: ThreadId | null) {
+        const session = yield* mcpSessions.read(threadId ?? input.threadId);
+        if (
+          session !== undefined &&
+          process.t3Mcp.given?.providerSessionId !== session.providerSessionId
+        ) {
+          const at = yield* Clock.currentTimeMillis;
+          process.t3Mcp.given = { providerSessionId: session.providerSessionId, at };
+        }
+        return droidT3McpServers(session);
+      });
+      /**
+       * Why this process has no T3 tools, or undefined while it may still get them. Droid reports
+       * this nowhere: loading a large session blocks its event loop past its own connect timeout,
+       * and it does not try again.
+       */
+      const failedT3McpConnection = Effect.fnUntraced(function* (threadId: ThreadId) {
+        const session = yield* mcpSessions.read(threadId);
+        const { given } = process.t3Mcp;
+        if (
+          session?.clientConnection === undefined ||
+          given?.providerSessionId !== session.providerSessionId
+        ) {
+          return undefined;
+        }
+        const { initializedAt, toolsListedAt } = yield* session.clientConnection;
+        if (toolsListedAt !== undefined && toolsListedAt >= given.at) {
+          restartedForT3Mcp = false;
+          return undefined;
+        }
+        if (restartedForT3Mcp) return undefined;
+        const now = yield* Clock.currentTimeMillis;
+        if (initializedAt !== undefined && initializedAt >= given.at) {
+          return now - initializedAt >= T3_MCP_CONNECT_DEADLINE_MILLIS
+            ? `asked to connect ${Math.round((now - initializedAt) / 1000)} s ago and never listed them`
+            : undefined;
+        }
+        return now - given.at >= T3_MCP_SILENT_LIMIT_MILLIS ? "never asked to connect" : undefined;
+      });
       const loadSession = (sessionId: string, threadId: ThreadId | null) =>
         t3McpServers(threadId).pipe(
           Effect.flatMap((servers) =>
@@ -2500,12 +2547,19 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
           ))
             ? desired.value
             : undefined;
-        if (!privacyChange && identity === undefined) return;
+        const mcpFailure = yield* failedT3McpConnection(turnInput.threadId);
+        if (!privacyChange && identity === undefined && mcpFailure === undefined) return;
 
         yield* restartGate.withPermits(1)(
           Effect.uninterruptible(
             Effect.gen(function* () {
               if (ended || closing) return;
+              if (mcpFailure !== undefined) {
+                restartedForT3Mcp = true;
+                yield* logWarning(
+                  `Droid has no T3 tools (it ${mcpFailure}), so this thread gets a new Droid process.`,
+                );
+              }
               const restarted = yield* replaceProcess(
                 privacyChange ? privateRun : process.privateRun,
               ).pipe(
@@ -2514,7 +2568,7 @@ export const makeDroidAdapterV2 = Effect.fn("makeDroidAdapterV2")(function* (
                   mustAddFlags
                     ? Effect.fail(error)
                     : logWarning(
-                        `Droid could not restart to apply thread identity: ${describeFailure(error)}`,
+                        `Droid could not start a new process before this turn: ${describeFailure(error)}`,
                       ).pipe(Effect.as(false)),
                 ),
               );

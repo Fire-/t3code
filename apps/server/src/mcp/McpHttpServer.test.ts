@@ -1084,6 +1084,10 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
         result: { protocolVersion: string };
       };
       expect(initialized.result.protocolVersion).toBe("2025-06-18");
+      expect(yield* issued.config.clientConnection!).toEqual({
+        initializedAt: expect.any(Number),
+        toolsListedAt: expect.any(Number),
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
