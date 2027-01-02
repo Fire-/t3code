@@ -32,6 +32,7 @@ import type {
 } from "@t3tools/contracts/git";
 import { DEFAULT_AUTOMATIC_GIT_FETCH_INTERVAL } from "@t3tools/contracts/settings";
 import { mergeGitStatusParts } from "@t3tools/shared/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { routineSpan, withoutRoutineSpans } from "@t3tools/shared/observability";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -58,6 +59,8 @@ const CHECKOUT_REFRESH_RETRY = Schedule.exponential(Duration.seconds(1)).pipe(
 const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
 const GIT_INIT_PROBE_INTERVAL = Duration.millis(100);
 const GIT_INIT_PROBE_RETRY = 50;
+// macOS closes a watch slowly, and a phone that left often returns within seconds.
+const MACOS_IDLE_HEAD_WATCH_TTL = Duration.seconds(45);
 
 function boundedDiagnosticValue(value: string): string {
   return value.slice(0, MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH);
@@ -225,6 +228,8 @@ interface ActiveHeadWatcher {
   readonly ready: Deferred.Deferred<void>;
   readonly watching: Deferred.Deferred<void>;
   readonly subscriberCount: number;
+  /** Names the release that left the watch unheld; only its expiry may close it. */
+  readonly idleToken: symbol | null;
 }
 
 /** Remote reads one HEAD watch owes after its local reads; equal counts mean none is owed. */
@@ -516,6 +521,7 @@ export const make = Effect.gen(function* () {
     );
   const pollersRef = yield* SynchronizedRef.make(new Map<string, ActiveRemotePoller>());
   const headWatchersRef = yield* SynchronizedRef.make(new Map<string, ActiveHeadWatcher>());
+  const keepsIdleHeadWatches = (yield* HostProcess.Platform) === "darwin";
   // A refresh that started after a request saw every change that request could mean, so queued
   // callers share it instead of each running git status again.
   const localRefreshRequests = new Map<string, number>();
@@ -673,6 +679,7 @@ export const make = Effect.gen(function* () {
       Effect.map((watchers) => {
         const watcher = watchers.get(cwd);
         return watcher &&
+          watcher.subscriberCount > 0 &&
           watcher.fiber.pollUnsafe() === undefined &&
           Deferred.isDoneUnsafe(watcher.watching)
           ? watcher.fiber
@@ -1614,6 +1621,7 @@ export const make = Effect.gen(function* () {
         const nextWatchers = new Map(activeWatchers).set(cwd, {
           ...existing,
           subscriberCount: existing.subscriberCount + 1,
+          idleToken: null,
         });
         return Effect.succeed([existing.ready, nextWatchers] as const);
       }
@@ -1637,6 +1645,7 @@ export const make = Effect.gen(function* () {
           ready,
           watching,
           subscriberCount: (existing?.subscriberCount ?? 0) + 1,
+          idleToken: null,
         });
         return [ready, nextWatchers] as const;
       });
@@ -1644,26 +1653,49 @@ export const make = Effect.gen(function* () {
     yield* Deferred.await(ready);
   });
 
-  const releaseHeadWatcher = Effect.fn("VcsStatusBroadcaster.releaseHeadWatcher")(function* (
+  const closeIdleHeadWatcher = Effect.fn("VcsStatusBroadcaster.closeIdleHeadWatcher")(function* (
     cwd: string,
+    idleToken: symbol,
   ) {
     const watcherToInterrupt = yield* SynchronizedRef.modify(headWatchersRef, (activeWatchers) => {
       const existing = activeWatchers.get(cwd);
-      if (!existing) return [null, activeWatchers] as const;
+      if (existing?.idleToken !== idleToken) return [null, activeWatchers] as const;
       const nextWatchers = new Map(activeWatchers);
-      if (existing.subscriberCount > 1) {
-        nextWatchers.set(cwd, { ...existing, subscriberCount: existing.subscriberCount - 1 });
-        return [null, nextWatchers] as const;
-      }
       nextWatchers.delete(cwd);
       // In this step, so a watch that registers next for cwd cannot lose its generation.
-      if (branchConfirmedUnder.get(cwd) === existing.fiber) branchConfirmedUnder.delete(cwd);
       headGenerations.delete(cwd);
       return [existing.fiber, nextWatchers] as const;
     });
     if (watcherToInterrupt) {
       yield* Fiber.interrupt(watcherToInterrupt).pipe(Effect.ignore);
     }
+  });
+
+  const releaseHeadWatcher = Effect.fn("VcsStatusBroadcaster.releaseHeadWatcher")(function* (
+    cwd: string,
+  ) {
+    const idleToken = Symbol();
+    const idle = yield* SynchronizedRef.modify(headWatchersRef, (activeWatchers) => {
+      const existing = activeWatchers.get(cwd);
+      if (!existing) return [false, activeWatchers] as const;
+      const subscriberCount = existing.subscriberCount - 1;
+      const nextWatchers = new Map(activeWatchers).set(cwd, {
+        ...existing,
+        subscriberCount,
+        idleToken: subscriberCount === 0 ? idleToken : null,
+      });
+      if (subscriberCount > 0) return [false, nextWatchers] as const;
+      // The next reader checks the branch again rather than relying on an unheld watch.
+      if (branchConfirmedUnder.get(cwd) === existing.fiber) branchConfirmedUnder.delete(cwd);
+      return [true, nextWatchers] as const;
+    });
+    if (!idle) return;
+    const close = closeIdleHeadWatcher(cwd, idleToken);
+    if (!keepsIdleHeadWatches) return yield* close;
+    yield* Effect.sleep(MACOS_IDLE_HEAD_WATCH_TTL).pipe(
+      Effect.andThen(close),
+      Effect.forkIn(broadcasterScope),
+    );
   });
 
   const streamStatus: VcsStatusBroadcaster["Service"]["streamStatus"] = (input) =>

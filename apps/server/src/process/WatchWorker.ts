@@ -109,7 +109,9 @@ class WatchWorker {
         watcher.emit("close");
         resolve();
       });
-      this.#post({ type: "close", id });
+      // The worker takes messages in order and a close can take seconds, so only the oldest
+      // queued close is sent: a new watch then waits behind that one, not behind all of them.
+      if (this.#closing.size === 1) this.#post({ type: "close", id });
     });
   }
 
@@ -117,6 +119,8 @@ class WatchWorker {
     if (message.type === "close") {
       const closed = this.#closing.get(message.id);
       this.#closing.delete(message.id);
+      const [next] = this.#closing.keys();
+      if (next !== undefined) this.#post({ type: "close", id: next });
       closed?.();
       return;
     }
