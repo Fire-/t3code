@@ -16,9 +16,10 @@ import * as Stream from "effect/Stream";
 import { rawAsset } from "../rawAsset.ts";
 import { DirectoryWatchBackend } from "../watchDirectoryReplacements.ts";
 
-// For each change in a watched folder, libuv on Windows looks the file up on the watching thread,
-// and NTFS holds that lookup while the file is being flushed. The server watches the folders its
-// own and Codex's databases live in, so a slow disk would stall every request for whole seconds.
+// A native watch can stall the thread holding it for whole seconds, and with it every request.
+// Windows: libuv looks each changed file up on that thread, which NTFS holds while the file is being
+// flushed, as happens to the server's and Codex's databases. macOS: closing a watch waits while
+// libuv rebuilds the FSEvents stream for every other watched path.
 
 type ToWorker =
   | {
@@ -226,11 +227,14 @@ const makeBackend = (
   },
 });
 
-/** Moves the server's watches to the worker on Windows. */
+/** Moves the server's watches to the worker on Windows and macOS. */
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    if (!(yield* HostProcess.isWindows)) return Context.make(FileSystem.FileSystem, fileSystem);
+    const platform = yield* HostProcess.Platform;
+    if (platform !== "win32" && platform !== "darwin") {
+      return Context.make(FileSystem.FileSystem, fileSystem);
+    }
     const watch = yield* makeWatch;
     const backend = makeBackend(fileSystem, watch);
     return Context.make(
