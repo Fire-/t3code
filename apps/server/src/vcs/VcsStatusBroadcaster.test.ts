@@ -30,6 +30,7 @@ import * as References from "effect/References";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { applyGitStatusStreamEvent } from "@t3tools/shared/git";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as VcsAutomaticFetchInterval from "./VcsAutomaticFetchInterval.ts";
 import * as VcsStatusBroadcaster from "./VcsStatusBroadcaster.ts";
@@ -1887,7 +1888,11 @@ describe("VcsStatusBroadcaster", () => {
     }),
   );
 
-  it.effect("subscribers share one HEAD watch and branch check until the last leaves", () =>
+  // macOS keeps an unheld watch for 45 seconds, so a client that returns reuses it.
+  it.effect.each([
+    { platform: "linux" as const, watchesAfterReturn: 2, watchesAfterExpiry: 3 },
+    { platform: "darwin" as const, watchesAfterReturn: 1, watchesAfterExpiry: 2 },
+  ])("subscribers share one HEAD watch and branch check until the last leaves ($platform)", (row) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -1932,13 +1937,36 @@ describe("VcsStatusBroadcaster", () => {
         yield* Fiber.interrupt(first);
         yield* Fiber.interrupt(second);
         const localCalls = state.localStatusCalls;
-        yield* subscribe;
-        yield* subscribe;
-        assert.strictEqual(state.headPathCalls, 2);
-        // Nothing watched the index in between, so the first subscriber reads status again.
+        const third = yield* subscribe;
+        const fourth = yield* subscribe;
+        assert.strictEqual(state.headPathCalls, row.watchesAfterReturn);
+        // Nobody read the index in between, so the first subscriber reads status again.
         assert.strictEqual(state.localStatusCalls, localCalls + 1);
         assert.strictEqual(branchReads, 0);
-      }).pipe(Effect.provide(layerTestFor(state)), Effect.scoped);
+
+        // The first release's expiry must not close a watch that is held again.
+        yield* TestClock.adjust("45 seconds");
+        const fifth = yield* subscribe;
+        assert.strictEqual(state.headPathCalls, row.watchesAfterReturn);
+
+        yield* Fiber.interrupt(third);
+        yield* Fiber.interrupt(fourth);
+        yield* Fiber.interrupt(fifth);
+        // The first read fills in what the subscribers did not ask for. The second is served from
+        // the cache, and an unheld watch must not spare it the branch check.
+        yield* broadcaster.getStatus({ cwd: "/repo" });
+        const readsBefore = branchReads;
+        yield* broadcaster.getStatus({ cwd: "/repo" });
+        assert.strictEqual(branchReads, readsBefore + 1);
+
+        yield* TestClock.adjust("45 seconds");
+        yield* subscribe;
+        assert.strictEqual(state.headPathCalls, row.watchesAfterExpiry);
+      }).pipe(
+        Effect.provide(layerTestFor(state)),
+        Effect.provideService(HostProcess.Platform, row.platform),
+        Effect.scoped,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
