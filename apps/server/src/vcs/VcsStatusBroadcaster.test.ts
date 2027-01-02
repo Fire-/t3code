@@ -1890,8 +1890,18 @@ describe("VcsStatusBroadcaster", () => {
 
   // macOS keeps an unheld watch for 45 seconds, so a client that returns reuses it.
   it.effect.each([
-    { platform: "linux" as const, watchesAfterReturn: 2, watchesAfterExpiry: 3 },
-    { platform: "darwin" as const, watchesAfterReturn: 1, watchesAfterExpiry: 2 },
+    {
+      platform: "linux" as const,
+      watchesAfterReturn: 2,
+      watchesAfterSecondRelease: 4,
+      watchesAfterExpiry: 5,
+    },
+    {
+      platform: "darwin" as const,
+      watchesAfterReturn: 1,
+      watchesAfterSecondRelease: 1,
+      watchesAfterExpiry: 2,
+    },
   ])("subscribers share one HEAD watch and branch check until the last leaves ($platform)", (row) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1959,6 +1969,16 @@ describe("VcsStatusBroadcaster", () => {
         yield* broadcaster.getStatus({ cwd: "/repo" });
         assert.strictEqual(branchReads, readsBefore + 1);
 
+        // A later release starts its own 45 seconds, which the earlier expiry must not cut short.
+        yield* TestClock.adjust("10 seconds");
+        const returned = yield* subscribe;
+        yield* TestClock.adjust("10 seconds");
+        yield* Fiber.interrupt(returned);
+        yield* TestClock.adjust("30 seconds");
+        const again = yield* subscribe;
+        assert.strictEqual(state.headPathCalls, row.watchesAfterSecondRelease);
+
+        yield* Fiber.interrupt(again);
         yield* TestClock.adjust("45 seconds");
         yield* subscribe;
         assert.strictEqual(state.headPathCalls, row.watchesAfterExpiry);

@@ -89,3 +89,23 @@ it.live("reports a file's creation, update and removal in a folder that can then
     expect(yield* fs.exists(folder)).toBe(false);
   }).pipe(Effect.provide(layer)),
 );
+
+it.live("finishes watches that are closed together", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-watch-worker-" });
+    const watching = yield* Effect.forEach([1, 2, 3], () =>
+      Effect.gen(function* () {
+        const ready = yield* Deferred.make<void>();
+        // Detached, so a close that never finishes fails the test instead of holding it open.
+        const fiber = yield* fs
+          .watch(root, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) })
+          .pipe(Stream.runDrain, Effect.forkDetach);
+        yield* Deferred.await(ready);
+        return fiber;
+      }),
+    );
+    const closed = yield* Fiber.interruptAll(watching).pipe(Effect.timeoutOption("3 seconds"));
+    expect(closed._tag).toBe("Some");
+  }).pipe(Effect.provide(layer)),
+);
